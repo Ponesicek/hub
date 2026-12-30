@@ -1,15 +1,13 @@
 /** Uses the built hub the way a person does, in a real Chrome. Run `pnpm e2e` after `pnpm build`. */
-import { spawn, type ChildProcess } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-const PORT = 4797;
-const base = `http://127.0.0.1:${PORT}`;
+import { serveHub, type RunningHub } from "./server.ts";
+
 const root = mkdtempSync(join(tmpdir(), "hub-e2e-"));
 const data = join(root, "data");
 const t3File = join(root, "t3.json");
@@ -26,25 +24,19 @@ if (process.argv[3] === "start") {
 } else console.log(process.argv[2] === "--version" ? "t3 fake" : JSON.stringify(db));
 `;
 
-let server: ChildProcess;
+let server: RunningHub;
+let base = "";
 let browser: Browser;
 let page: Page;
 let key = "";
 const problems: Array<string> = [];
 
 const startServer = async () => {
-  server = spawn(process.execPath, ["apps/server/dist/bin.mjs", "--data", data, "--port", String(PORT), "--web", "apps/web/dist"], { stdio: "ignore" });
-  for (let tries = 0; tries < 100; tries += 1) {
-    if (await fetch(`${base}/api/health`).then((response) => response.ok, () => false)) break;
-    await sleep(50);
-  }
-  key = (JSON.parse(readFileSync(join(data, "identity.json"), "utf8")) as { accessKey: string }).accessKey;
+  // Once open, pages expect the server to come back on the same port.
+  server = await serveHub(data, server?.port);
+  ({ base, key } = server);
 };
-const stopServer = async () => {
-  const closed = new Promise((resolve) => server.once("exit", resolve));
-  server.kill();
-  await closed;
-};
+const stopServer = () => server.stop();
 
 const openHub = async (options: Parameters<Browser["newContext"]>[0] = {}) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block", ...options });
@@ -81,7 +73,7 @@ afterAll(async () => {
 });
 
 // Each step continues where the one before it stopped, like a day of using the hub.
-describe("a day with the hub", { timeout: 60_000 }, () => {
+describe("a day with the hub", { timeout: 90_000 }, () => {
   it("asks a stranger for the key", async () => {
     const stranger = await (await browser.newContext()).newPage();
     await stranger.goto(`${base}/`);

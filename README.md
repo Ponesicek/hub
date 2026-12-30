@@ -73,4 +73,10 @@ pnpm build && pnpm e2e           # a day of use in a real Chrome
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
 ```
 
+[Vite+](https://viteplus.dev) (`vp`) supplies Vite, Vitest, the linter and the type checker; pnpm installs it with the rest. `pnpm build` skips what hasn't changed.
+
+### Several worktrees at once
+
+In a linked git worktree, `pnpm dev` uses ports between 20000 and 29999 that follow from the worktree's path, so each worktree can run beside the others and keeps its address. Its data is in the worktree's own `.data`. `pnpm desktop` gets its own data and port there too, instead of your real hub. `HUB_DEV_PORT` (server) and `HUB_DEV_WEB_PORT` (web client) choose the ports of `pnpm dev` yourself.
+
 [docs/architecture.md](docs/architecture.md) explains how it fits together, including the interface.

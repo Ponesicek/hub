@@ -11,7 +11,7 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as RpcServer from "effect/rpc/RpcServer";
 import { strToU8, zipSync } from "fflate";
 
-import { Auth, type Credentials } from "./Auth.ts";
+import { Auth, sessionCookieName, sessionFrom, type Credentials } from "./Auth.ts";
 import { ObjectStore } from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
 
@@ -23,7 +23,7 @@ export const credentialsOf = (request: HttpServerRequest.HttpServerRequest): Cre
   host: request.headers["host"],
   origin: request.headers["origin"],
   authorization: request.headers["authorization"],
-  cookie: request.cookies[SESSION_COOKIE],
+  cookie: sessionFrom(request.cookies, request.headers["host"]),
 });
 
 const openPaths = new Set(["/api/health", "/api/session"]);
@@ -71,7 +71,7 @@ const session = HttpRouter.use(
         }
         return HttpServerResponse.setCookieUnsafe(
           HttpServerResponse.empty({ status: 204 }),
-          SESSION_COOKIE,
+          sessionCookieName(request.headers["host"]),
           yield* auth.sessionCookie,
           { ...cookieOptions(request), maxAge: "400 days" },
         );
@@ -86,10 +86,10 @@ const session = HttpRouter.use(
       "DELETE",
       "/api/session",
       Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
-        HttpServerResponse.setCookieUnsafe(HttpServerResponse.empty({ status: 204 }), SESSION_COOKIE, "", {
-          ...cookieOptions(request),
-          maxAge: 0,
-        }),
+        [sessionCookieName(request.headers["host"]), SESSION_COOKIE].reduce(
+          (response, name) => HttpServerResponse.setCookieUnsafe(response, name, "", { ...cookieOptions(request), maxAge: 0 }),
+          HttpServerResponse.empty({ status: 204 }),
+        ),
       ),
     );
   }),

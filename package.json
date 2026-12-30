@@ -8,27 +8,26 @@
   },
   "scripts": {
     "dev": "node scripts/dev.ts",
-    "build": "pnpm --filter @hub/web build && pnpm --filter @hub/server build && pnpm --filter @hub/desktop build",
-    "desktop": "pnpm build && pnpm --filter @hub/desktop start",
+    "build": "vp run -r --parallel --cache build",
+    "desktop": "pnpm build && node scripts/desktop.ts",
     "dist:linux": "pnpm build && pnpm --filter @hub/desktop dist:linux",
     "dist:win": "pnpm build && pnpm --filter @hub/desktop dist:win",
-    "cloud:dev": "pnpm --filter @hub/web build && pnpm --filter @hub/worker dev",
-    "cloud:deploy": "pnpm --filter @hub/web build && pnpm --filter @hub/worker run deploy",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/worker/tsconfig.json",
-    "test": "vitest run",
-    "e2e": "vitest run -c vitest.e2e.config.ts e2e/hub.e2e.ts e2e/keys.e2e.ts",
-    "e2e:desktop": "vitest run -c vitest.e2e.config.ts e2e/desktop.e2e.ts",
-    "lint": "oxlint",
-    "fmt": "oxfmt .",
-    "check": "pnpm typecheck && pnpm lint && pnpm test"
+    "cloud:dev": "vp run --cache --filter @hub/web build && pnpm --filter @hub/worker dev",
+    "cloud:deploy": "vp run --cache --filter @hub/web build && pnpm --filter @hub/worker run deploy",
+    "typecheck": "vp check --no-fmt --no-lint",
+    "test": "vp test run",
+    "e2e": "vp test run -c vitest.e2e.config.ts e2e/hub.e2e.ts e2e/keys.e2e.ts",
+    "e2e:desktop": "vp test run -c vitest.e2e.config.ts e2e/desktop.e2e.ts",
+    "lint": "vp lint",
+    "fmt": "vp fmt",
+    "check": "vp check --no-fmt && vp test run"
   },
   "devDependencies": {
     "@effect/vitest": "catalog:",
     "@types/node": "^26.0.0",
-    "oxfmt": "^0.85.0",
-    "oxlint": "^1.100.0",
     "playwright-core": "^1.66.1",
     "typescript": "^7.1.2",
-    "vitest": "^5.1.2"
+    "vite-plus": "catalog:",
+    "vitest": "catalog:"
   }
 }

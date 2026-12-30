@@ -1,5 +1,5 @@
 import type { Change } from "@hub/contracts/model";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { parseCapture, suggestProject } from "./capture.ts";
 import { makeClock } from "./clock.ts";

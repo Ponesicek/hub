@@ -1,18 +1,17 @@
 /** Uses the built hub without a mouse, in a real Chrome. Runs beside `hub.e2e.ts`, with its own server. */
-import { spawn, type ChildProcess } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { setTimeout as sleep } from "node:timers/promises";
 
 import { chromium, type Browser, type Locator, type Page } from "playwright-core";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vite-plus/test";
 
-const PORT = 4798;
-const base = `http://127.0.0.1:${PORT}`;
+import { serveHub, type RunningHub } from "./server.ts";
+
 const data = mkdtempSync(join(tmpdir(), "hub-keys-"));
 
-let server: ChildProcess;
+let server: RunningHub;
+let base = "";
 let browser: Browser;
 let page: Page;
 const problems: Array<string> = [];
@@ -28,17 +27,13 @@ const cursor = () => page.evaluate(() => (document.activeElement?.matches("[data
 const gone = (locator: Locator) => locator.waitFor({ state: "detached" });
 
 beforeAll(async () => {
-  server = spawn(process.execPath, ["apps/server/dist/bin.mjs", "--data", data, "--port", String(PORT), "--web", "apps/web/dist"], { stdio: "ignore" });
-  for (let tries = 0; tries < 100; tries += 1) {
-    if (await fetch(`${base}/api/health`).then((response) => response.ok, () => false)) break;
-    await sleep(50);
-  }
-  const { accessKey } = JSON.parse(readFileSync(join(data, "identity.json"), "utf8")) as { accessKey: string };
+  server = await serveHub(data);
+  base = server.base;
   browser = await chromium.launch({ channel: "chrome" });
   page = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block" })).newPage();
   page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => problems.push(error.message));
-  await page.goto(`${base}/#key=${encodeURIComponent(accessKey)}`);
+  await page.goto(`${base}/#key=${encodeURIComponent(server.key)}`);
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByLabel("Name").fill("Cave game");
   await press("Enter");
@@ -47,9 +42,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await browser?.close();
-  const closed = new Promise((resolve) => server.once("exit", resolve));
-  server.kill();
-  await closed;
+  await server?.stop();
   rmSync(data, { recursive: true, force: true });
 });
 
