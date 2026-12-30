@@ -16,6 +16,7 @@ export type AfterProject = "next" | "today" | "t3" | "note";
 
 export type DialogState =
   | { readonly type: "capture" }
+  | { readonly type: "keys" }
   | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string }
   | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject }
   | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject }

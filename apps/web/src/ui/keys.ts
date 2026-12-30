@@ -1,0 +1,109 @@
+import { getHotkeyManager, hotkey, useHotkeys, type HotkeyChord, type RegisterableHotkey, type UseHotkeyDefinition } from "@tanstack/react-hotkeys";
+
+interface Key {
+  readonly hotkey: RegisterableHotkey;
+  readonly name: string;
+  /** Goes on while you hold it. Everything else happens once for each press. */
+  readonly repeats?: true;
+  /** Text fields and editors keep this one, because it already means something there. */
+  readonly notInFields?: true;
+  /** Enter and Space, which a focused button or link needs for itself. */
+  readonly needsPlace?: true;
+}
+
+const define = <Id extends string>(keys: Record<Id, Key>) => keys;
+
+/** Every key in the hub. Labels, tooltips, the help and the bindings all read this. */
+export const keys = define({
+  down: { hotkey: hotkey({ default: "J", alternates: ["ArrowDown"] }), name: "Down", repeats: true },
+  up: { hotkey: hotkey({ default: "K", alternates: ["ArrowUp"] }), name: "Up", repeats: true },
+  first: { hotkey: hotkey({ default: ["G", "G"], alternates: ["Home"] }), name: "First" },
+  last: { hotkey: hotkey({ default: "Shift+G", alternates: ["End"] }), name: "Last" },
+  halfDown: { hotkey: "Control+D", name: "Half a page down", repeats: true, notInFields: true },
+  halfUp: { hotkey: "Control+U", name: "Half a page up", repeats: true, notInFields: true },
+  open: { hotkey: hotkey({ default: "Enter", alternates: ["L"] }), name: "Open", needsPlace: true },
+  close: { hotkey: hotkey({ default: "Escape", alternates: ["H"] }), name: "Close, or stop typing" },
+
+  done: { hotkey: "Space", name: "Done", needsPlace: true },
+  today: { hotkey: "T", name: "Put in Today" },
+  t3: { hotkey: "A", name: "Give to T3 Code" },
+  putBack: { hotkey: "B", name: "Put back in Next" },
+  date: { hotkey: "S", name: "Set a date" },
+  edit: { hotkey: "I", name: "Edit" },
+  remove: { hotkey: hotkey({ default: ["D", "D"], alternates: ["Delete"] }), name: "Delete" },
+  newTask: { hotkey: "O", name: "New task" },
+
+  accept: { hotkey: "Enter", name: "Move to the suggested project", needsPlace: true },
+  note: { hotkey: "N", name: "Save as a note" },
+
+  goToday: { hotkey: hotkey(["G", "T"]), name: "Today" },
+  goInbox: { hotkey: hotkey(["G", "I"]), name: "Inbox" },
+  goProjects: { hotkey: hotkey(["G", "P"]), name: "Projects" },
+  goSettings: { hotkey: hotkey(["G", "S"]), name: "Settings" },
+  goQuestion: { hotkey: hotkey(["G", "Q"]), name: "Where did you stop?" },
+  back: { hotkey: "Control+O", name: "Back", notInFields: true },
+  forward: { hotkey: "Control+I", name: "Forward", notInFields: true },
+
+  search: { hotkey: hotkey({ default: "/", alternates: [":", "Mod+K"] }), name: "Search and commands" },
+  capture: { hotkey: "Mod+Shift+Space", name: "Add from anywhere" },
+  undo: { hotkey: hotkey({ default: "U", alternates: ["Mod+Z"] }), name: "Undo", notInFields: true },
+  help: { hotkey: "?", name: "Show these keys" },
+
+  /** In the search box, where letters are text. */
+  resultDown: { hotkey: hotkey({ default: "Control+N", alternates: ["Control+J"] }), name: "Next result", repeats: true },
+  resultUp: { hotkey: "Control+P", name: "Previous result", repeats: true },
+  /** The note editor handles this one itself. */
+  lineToTask: { hotkey: "Mod+Enter", name: "Line of a note to task" },
+});
+
+export type KeyId = keyof typeof keys;
+
+/** Long enough to read what can come next. The keys on screen show that the hub is waiting. */
+const SEQUENCE_MS = 3000;
+
+/** Whether you're halfway through something like `g t`. */
+const isMidSequence = (): boolean =>
+  [...getHotkeyManager().registrations.state.values()].some((item) => item.kind === "sequence" && item.currentIndex > 0);
+
+/** Rows and panes take the focus only to mark where you are, so no key is theirs. */
+const isOnPlace = (): boolean => {
+  const { activeElement } = document;
+  return activeElement === null || activeElement === document.body || activeElement.matches("[data-row], [data-place]");
+};
+
+/** Whether a dialog or menu has the keyboard. */
+export const keysAreTaken = (): boolean => getHotkeyManager().scopes.state.exclusive !== null;
+
+const always = (): boolean => true;
+
+const definition = ({ hotkey, name, repeats, notInFields, needsPlace }: Key, run: () => void, when = always): UseHotkeyDefinition => ({
+  hotkey,
+  callback: (event, { kind }) => {
+    if (event.repeat && repeats !== true) return;
+    // As in Vim, a key that doesn't continue what you started only cancels it. `g a` must not hand over a task.
+    if (kind === "sequence" || !isMidSequence()) run();
+  },
+  options: {
+    meta: { name },
+    ignoreDefaultPrevented: true,
+    ...(needsPlace === true ? { ignoreInputs: false } : notInFields === true ? { ignoreInputs: true } : {}),
+    enabled: () => (needsPlace !== true || isOnPlace()) && when(),
+  },
+});
+
+export type Binding = readonly [id: KeyId, run: () => void, when?: () => boolean];
+
+/**
+ * Turns on keys while the component is there. A page's keys win over the hub's own, and an open
+ * dialog or menu turns off everything outside it.
+ */
+export const useKeys = (bindings: ReadonlyArray<Binding>): void => {
+  useHotkeys(bindings.map(([id, run, when]) => definition(keys[id], run, when)), { timeout: SEQUENCE_MS });
+};
+
+const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const satisfies ReadonlyArray<HotkeyChord>;
+
+/** The keys 1 to 9, for a list whose items show their number. */
+export const useNumbers = (picks: ReadonlyArray<() => void>, when?: () => boolean): void => {
+  useHotkeys(digits.slice(0, picks.length).map((digit, index) => definition({ hotkey: digit, name: `Choose ${digit}` }, () => picks[index]?.(), when)));
+};

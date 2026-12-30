@@ -1,0 +1,224 @@
+/** Uses the built hub without a mouse, in a real Chrome. Runs beside `hub.e2e.ts`, with its own server. */
+import { spawn, type ChildProcess } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { chromium, type Browser, type Locator, type Page } from "playwright-core";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+
+const PORT = 4798;
+const base = `http://127.0.0.1:${PORT}`;
+const data = mkdtempSync(join(tmpdir(), "hub-keys-"));
+
+let server: ChildProcess;
+let browser: Browser;
+let page: Page;
+const problems: Array<string> = [];
+
+const press = async (...names: ReadonlyArray<string>) => {
+  for (const name of names) await page.keyboard.press(name);
+};
+const row = (name: string): Locator => page.locator("main [data-row]").filter({ hasText: name });
+const panel = (name: string) => page.getByRole("complementary", { name: `Task: ${name}` });
+const heading = (name: string) => page.getByRole("main").getByRole("heading", { level: 1, name, exact: true }).waitFor();
+/** The row that has the keyboard. */
+const cursor = () => page.evaluate(() => (document.activeElement?.matches("[data-row]") === true ? document.activeElement.textContent : null));
+const gone = (locator: Locator) => locator.waitFor({ state: "detached" });
+
+beforeAll(async () => {
+  server = spawn(process.execPath, ["apps/server/dist/bin.mjs", "--data", data, "--port", String(PORT), "--web", "apps/web/dist"], { stdio: "ignore" });
+  for (let tries = 0; tries < 100; tries += 1) {
+    if (await fetch(`${base}/api/health`).then((response) => response.ok, () => false)) break;
+    await sleep(50);
+  }
+  const { accessKey } = JSON.parse(readFileSync(join(data, "identity.json"), "utf8")) as { accessKey: string };
+  browser = await chromium.launch({ channel: "chrome" });
+  page = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block" })).newPage();
+  page.setDefaultTimeout(3000);
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto(`${base}/#key=${encodeURIComponent(accessKey)}`);
+  await page.getByRole("button", { name: "New project" }).click();
+  await page.getByLabel("Name").fill("Cave game");
+  await press("Enter");
+  await heading("Cave game");
+}, 30_000);
+
+afterAll(async () => {
+  await browser?.close();
+  const closed = new Promise((resolve) => server.once("exit", resolve));
+  server.kill();
+  await closed;
+  rmSync(data, { recursive: true, force: true });
+});
+
+describe("a project from the keyboard", { timeout: 15_000 }, () => {
+  // Three new tasks for each test: a, b and c.
+  beforeEach(async () => {
+    await press("g", "p");
+    await heading("Projects");
+    await press("j", "l");
+    await heading("Cave game");
+    for (const name of ["task a", "task b", "task c"]) {
+      await press("o");
+      await page.keyboard.type(name);
+      await press("Enter", "Escape");
+      await row(name).waitFor();
+    }
+  });
+  afterEach(async () => {
+    await page.goto(`${base}/`);
+    await heading("Today");
+    await page.getByRole("link", { name: "Cave game" }).first().click();
+    await heading("Cave game");
+    for (let left = await row("").count(); left > 0; left -= 1) {
+      await row("").first().focus();
+      await press("Delete");
+      await expect.poll(() => row("").count()).toBe(left - 1);
+    }
+  });
+
+  it("moves, and stops at the ends", async () => {
+    await press("Shift+G");
+    expect(await cursor()).toContain("task c");
+    await press("j", "k");
+    expect(await cursor()).toContain("task b");
+    await press("g", "g", "ArrowUp");
+    expect(await cursor()).toContain("task a");
+    await press("Control+d");
+    expect(await cursor()).toContain("task c");
+  });
+
+  it("does nothing for a key that doesn't follow what you started", async () => {
+    await press("Shift+G", "g", "t");
+    await heading("Today");
+    await press("Control+o");
+    await heading("Cave game");
+    await press("Shift+G", "g");
+    await page.getByRole("status").filter({ hasText: "Inbox" }).waitFor();
+    // Neither hands over the task nor deletes it.
+    await press("a", "d", "Escape", "Backspace");
+    expect(await page.getByRole("dialog").count()).toBe(0);
+    expect(await cursor()).toContain("task c");
+  });
+
+  it("deletes with dd and keeps the cursor in the list", async () => {
+    await press("g", "g", "j", "d", "d");
+    await gone(row("task b"));
+    await expect.poll(cursor).toContain("task c");
+    await press("u");
+    await row("task b").waitFor();
+  });
+
+  it("has the same keys in an open task", async () => {
+    await press("g", "g", "Enter");
+    await panel("task a").waitFor();
+    await press("j");
+    await panel("task b").waitFor();
+    await press("i");
+    await page.keyboard.type(" renamed");
+    await press("Escape");
+    await panel("task b renamed").waitFor();
+    await press("t");
+    await panel("task b renamed").getByRole("button", { name: "Today" }).waitFor();
+    await press("Escape");
+    await gone(panel("task b renamed"));
+    await expect.poll(cursor).toContain("task b renamed");
+  });
+
+  it("leaves the keys to a dialog or menu", async () => {
+    await press("g", "g", "s");
+    await page.getByRole("dialog").getByRole("button", { name: /Tomorrow/ }).waitFor();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.textContent)).toContain("Tomorrow");
+    await press("d", "d", "j", "Enter");
+    await gone(page.getByRole("dialog"));
+    await row("task a").waitFor();
+    await press("Enter");
+    await panel("task a").getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("menu").waitFor();
+    await press("d", "d", "Escape");
+    await gone(page.getByRole("menu"));
+    // Esc closed the menu only.
+    expect(await panel("task a").count()).toBe(1);
+  });
+
+  it("finishes one task however long you hold Space", async () => {
+    await press("g", "g");
+    for (let times = 0; times < 6; times += 1) await page.keyboard.down("Space");
+    await page.keyboard.up("Space");
+    await gone(row("task a"));
+    await expect.poll(cursor).toContain("task b");
+    expect(await row("").count()).toBe(2);
+  });
+
+  it("answers or skips where you stopped", async () => {
+    const question = page.getByRole("textbox", { name: /Where did you stop/ });
+    await press("g", "g", "Space");
+    await question.waitFor();
+    await press("Escape");
+    await gone(question);
+
+    await press("Space");
+    await question.waitFor();
+    await press("g", "q");
+    await page.keyboard.type("walls half done");
+    // Esc keeps a half-typed answer, and `gq` goes back to it.
+    await press("Escape");
+    expect(await question.inputValue()).toBe("walls half done");
+    await press("g", "q", "Enter");
+    await gone(question);
+    await expect.poll(() => page.getByRole("textbox", { name: "Where I stopped" }).inputValue()).toBe("walls half done");
+    await expect.poll(cursor).toContain("task c");
+  });
+
+  it("searches, and closes again", async () => {
+    await press("/");
+    const highlighted = page.locator("[role=option][data-highlighted]");
+    await highlighted.waitFor();
+    const top = await highlighted.innerText();
+    await press("Control+n");
+    await expect.poll(() => highlighted.innerText()).not.toBe(top);
+    await press("Control+p");
+    await expect.poll(() => highlighted.innerText()).toBe(top);
+    await press("Control+k");
+    await gone(page.getByRole("dialog"));
+    await press("?");
+    await page.getByRole("dialog", { name: "Keyboard" }).waitFor();
+    await press("Escape");
+    await gone(page.getByRole("dialog"));
+  });
+});
+
+describe("the Inbox from the keyboard", { timeout: 15_000 }, () => {
+  it("brings up the next task, not the first", async () => {
+    for (const name of ["sort a", "sort b", "sort c", "sort d"]) {
+      await press("Control+Shift+Space");
+      await page.getByLabel("What do you want to remember?").fill(name);
+      await press("Enter");
+      await gone(page.getByRole("dialog"));
+    }
+    await press("g", "i");
+    const items = page.locator("[data-pick]");
+    const current = page.locator("[data-pick][aria-current=true]");
+    await expect.poll(() => items.count()).toBe(4);
+    const names = await items.allInnerTexts();
+    await press("j");
+    await expect.poll(() => current.innerText()).toBe(names[1]);
+    await press("d", "d");
+    await expect.poll(() => current.innerText()).toBe(names[2]);
+    // Hidden until later, so it's out of the way as well.
+    await press("s");
+    await page.getByRole("dialog").waitFor();
+    await press("1");
+    await gone(page.getByRole("dialog"));
+    await expect.poll(() => current.innerText()).toBe(names[3]);
+    await press("1");
+    await page.getByText("Moved to Cave game").waitFor();
+    await expect.poll(() => current.innerText()).toBe(names[0]);
+  });
+});
+
+it("never threw an error in the browser", () => {
+  expect(problems).toEqual([]);
+});

@@ -1,76 +1,25 @@
 import type { PullRequest } from "@hub/contracts/model";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
-import { useNavigate } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpRight, GitMerge, GitPullRequest, GitPullRequestClosed, Paperclip, Undo2 } from "lucide-react";
-import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { memo, type MouseEvent, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
+import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
-import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { finish, handOver, putBack, remove, reopen, toToday } from "../actions.ts";
+import { finish, handOver, putBack, reopen, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
+import { noTaskOpen } from "../ui/cursor.ts";
 import { relativeDay } from "../ui/format.ts";
-
-/** Whether a dialog or menu is open and owns the keyboard. */
-export const isBlocked = (): boolean => document.querySelector("dialog[open], [role='dialog'], [role='menu']") !== null;
 
 /** Opens a task beside the current page, so closing it returns you to where you were. */
 export const useOpenTask = () => {
   const navigate = useNavigate();
-  return (id: string | undefined) => void navigate({ to: ".", search: id === undefined ? {} : { task: id } });
-};
-
-const rows = () => [...document.querySelectorAll<HTMLElement>("[data-task-row]")].filter((row) => row.offsetParent !== null);
-
-/** Moves the keyboard to the row above or below, or to the first row. */
-export const focusRow = (step: 1 | -1): void => {
-  const all = rows();
-  const index = all.findIndex((row) => row === document.activeElement);
-  all[index === -1 ? 0 : Math.min(all.length - 1, Math.max(0, index + step))]?.focus();
-};
-
-/** After a task leaves its list, the next one takes the keyboard. */
-const keepFocus = (row: HTMLElement, action: () => void): void => {
-  const all = rows();
-  const index = all.indexOf(row);
-  const heir = (all[index + 1] ?? all[index - 1])?.dataset["taskRow"];
-  const own = row.dataset["taskRow"];
-  action();
-  requestAnimationFrame(() => {
-    // Only when the row took the focus away with it; you may already be somewhere else.
-    if (document.activeElement !== document.body || isBlocked()) return;
-    const find = (id: string | undefined) => rows().find((item) => item.dataset["taskRow"] === id);
-    (find(own) ?? find(heir))?.focus();
-  });
-};
-
-/** One key per action, the same on every list. */
-export const taskKeys = (event: KeyboardEvent<HTMLElement>, task: TaskRec, open: (id: string) => void): void => {
-  if (event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
-  const row = event.currentTarget;
-  const actions: Record<string, (() => void) | undefined> = {
-    " ": () => (task.place === "done" ? reopen(task) : finish(task)),
-    a: task.place === "done" ? undefined : () => handOver(task),
-    t: task.place === "today" ? undefined : () => toToday(task),
-    b: task.place === "today" || task.place === "t3" ? () => putBack(task) : undefined,
-    delete: () => remove(task),
-    backspace: () => remove(task),
-  };
-  const key = event.key.toLowerCase();
-  if (key === "enter") {
-    event.preventDefault();
-    open(task.id);
-  } else if (key === "arrowdown" || key === "j" || key === "arrowup" || key === "k") {
-    event.preventDefault();
-    focusRow(key === "arrowdown" || key === "j" ? 1 : -1);
-  } else if (actions[key] !== undefined) {
-    event.preventDefault();
-    event.stopPropagation();
-    keepFocus(row, actions[key]);
-  }
+  // Going from one open task to the next is still one step, so Back closes it.
+  return (id: string | undefined) => void navigate({ to: ".", search: id === undefined ? {} : { task: id }, replace: id !== undefined && !noTaskOpen() });
 };
 
 const only = (action: () => void) => (event: MouseEvent) => {
@@ -164,16 +113,17 @@ interface TaskRowProps {
 export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note }: TaskRowProps) => {
   const open = useOpenTask();
   const today = useToday();
+  const isOpen = useSearch({ strict: false, select: (search) => search.task === task.id });
   const isOver = task.place === "done";
   return (
     <div
       role="button"
       tabIndex={0}
-      data-task-row={task.id}
+      data-row={task.id}
+      aria-current={isOpen || undefined}
       aria-label={task.title}
       onClick={() => open(task.id)}
-      onKeyDown={(event) => taskKeys(event, task, open)}
-      className="group relative flex h-9 cursor-default items-center gap-2.5 px-5 outline-none hover:bg-hover focus-visible:bg-selected focus-visible:shadow-[inset_2px_0_0_var(--ring)] max-md:h-12 max-md:gap-3 max-md:px-4"
+      className="group relative flex h-9 scroll-my-9 cursor-default items-center gap-2.5 px-5 outline-none hover:bg-hover aria-current:bg-selected focus-visible:bg-selected focus-visible:shadow-[inset_2px_0_0_var(--ring)] max-md:h-12 max-md:gap-3 max-md:px-4"
     >
       {handle}
       <StatusButton task={task} />
@@ -182,16 +132,16 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
         <span className="hidden shrink-0 items-center gap-0.5 reveal:flex max-md:hidden!">
           {task.place === "next" && (
             <Button size="sm" variant="ghost" tabIndex={-1} onClick={only(() => toToday(task))}>
-              Today <Kbd>T</Kbd>
+              Today <KeyHint of="today" />
             </Button>
           )}
           {(task.place !== "t3" || task.handoff?.status === "failed") && (
             <Button size="sm" variant="ghost" tabIndex={-1} onClick={only(() => handOver(task))}>
-              T3 Code <Kbd>A</Kbd>
+              T3 Code <KeyHint of="t3" />
             </Button>
           )}
           {(task.place === "today" || task.place === "t3") && (
-            <IconButton label="Put back in Next" shortcut="B" size="icon-sm" tabIndex={-1} onClick={only(() => putBack(task))}>
+            <IconButton label="Put back in Next" shortcut="putBack" size="icon-sm" tabIndex={-1} onClick={only(() => putBack(task))}>
               <Undo2 />
             </IconButton>
           )}

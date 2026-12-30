@@ -7,7 +7,7 @@ import * as Rules from "@hub/domain/rules";
 import { activityOf, projectNotes, taskAttachments, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ChevronRight, Code, Ellipsis, FileText, GitCommitHorizontal, GitMerge, Github, Globe, GripVertical, Plus } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
@@ -17,7 +17,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 import { dialog, drop, openProjectFolder, resume } from "../actions.ts";
 import { authorName, hub, useHubState, useServer, useToday } from "../hub.ts";
+import { noTaskOpen } from "../ui/cursor.ts";
 import { relativeDay } from "../ui/format.ts";
+import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
 import { sayDone } from "../ui/toast.ts";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
@@ -89,6 +91,8 @@ const NextList = ({ tasks }: { readonly tasks: ReadonlyArray<TaskRec> }) => {
 
 const AddTask = ({ projectId }: { readonly projectId: string }) => {
   const [title, setTitle] = useState("");
+  const input = useRef<HTMLInputElement>(null);
+  useKeys([["newTask", () => input.current?.focus(), noTaskOpen]]);
   return (
     <form
       onSubmit={(event) => {
@@ -101,6 +105,7 @@ const AddTask = ({ projectId }: { readonly projectId: string }) => {
     >
       <Plus size={14} className="shrink-0 text-fg-4" />
       <input
+        ref={input}
         value={title}
         onChange={(event) => setTitle(event.target.value)}
         aria-label="New task"

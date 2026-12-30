@@ -1,16 +1,17 @@
 import type { Place } from "@hub/contracts/model";
 import { search, visibleProjects, type SearchResult } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { Box, Code, FileText, Inbox, CircleDot, Moon, Play, Plus, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
+import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Moon, Play, Plus, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
+import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "~/components/ui/command.tsx";
-import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { carryOn, dialog, drop, openProjectFolder, resume } from "../actions.ts";
 import { useHubState, useServer } from "../hub.ts";
+import { useKeys, type KeyId } from "../ui/keys.ts";
 import { makeCell } from "../ui/store.ts";
 import { undoLast } from "../ui/toast.ts";
 import { useOpenTask } from "./TaskRow.tsx";
@@ -30,22 +31,23 @@ const useCommands = (): ReadonlyArray<Entry> => {
   const server = useServer();
   const navigate = useNavigate();
   return useMemo(() => {
-    const command = (title: string, icon: ReactNode, run: () => void, keys?: string): Entry => ({
+    const command = (title: string, icon: ReactNode, run: () => void, key?: KeyId): Entry => ({
       id: `command:${title}`,
       title,
       icon,
       run,
-      ...(keys === undefined ? {} : { hint: keys.split(" ").map((key) => <Kbd key={key}>{key}</Kbd>) }),
+      ...(key === undefined ? {} : { hint: <KeyHint of={key} /> }),
     });
     return [
-      command("Add something", <SquarePen />, () => dialog.set({ type: "capture" }), "Ctrl Shift Space"),
+      command("Add something", <SquarePen />, () => dialog.set({ type: "capture" }), "capture"),
       command("New project", <Plus />, () => dialog.set({ type: "new-project" })),
-      command("Go to Today", <CircleDot />, () => void navigate({ to: "/" })),
-      command("Go to Inbox", <Inbox />, () => void navigate({ to: "/inbox" })),
-      command("Go to Projects", <Box />, () => void navigate({ to: "/projects" })),
-      command("Settings", <Settings />, () => void navigate({ to: "/settings" })),
+      command("Go to Today", <CircleDot />, () => void navigate({ to: "/" }), "goToday"),
+      command("Go to Inbox", <Inbox />, () => void navigate({ to: "/inbox" }), "goInbox"),
+      command("Go to Projects", <Box />, () => void navigate({ to: "/projects" }), "goProjects"),
+      command("Settings", <Settings />, () => void navigate({ to: "/settings" }), "goSettings"),
       command("Bin", <Trash2 />, () => void navigate({ to: "/bin" })),
-      command("Undo", <Undo2 />, undoLast, "Ctrl Z"),
+      command("Undo", <Undo2 />, undoLast, "undo"),
+      command("Keyboard", <Keyboard />, () => dialog.set({ type: "keys" }), "help"),
       ...visibleProjects(state).flatMap((project) => [
         ...(project.status === "dropped"
           ? []
@@ -68,10 +70,17 @@ const PaletteContent = () => {
   const openTask = useOpenTask();
   const commands = useCommands();
   const [query, setQuery] = useState("");
+  // The list only knows the arrow keys.
+  const press = (key: "ArrowDown" | "ArrowUp") => () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
+  useKeys([
+    ["resultDown", press("ArrowDown")],
+    ["resultUp", press("ArrowUp")],
+    ["search", () => palette.set(false)],
+  ]);
 
   const groups = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter((term) => term !== "");
-    if (terms.length === 0) return [{ heading: "Commands", entries: commands.slice(0, 8) }];
+    if (terms.length === 0) return [{ heading: "Commands", entries: commands.slice(0, 9) }];
     const matching = commands.filter((item) => terms.every((term) => item.title.toLowerCase().includes(term)));
     const open = (result: SearchResult) => {
       if (result.kind === "task") openTask(result.id);

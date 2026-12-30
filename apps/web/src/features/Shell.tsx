@@ -1,15 +1,19 @@
-import { activeProjects, activityOf, inboxView } from "@hub/domain/views";
-import { Link, Outlet, useSearch } from "@tanstack/react-router";
+import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain/views";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
+import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleDot, CloudOff, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
+import { NextKeys } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog } from "../actions.ts";
+import { dialog, finish, handOver, putBack, remove, reopen, stoppedQuestion, toToday } from "../actions.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
+import { currentId, editName, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
+import { useKeys } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
@@ -17,7 +21,7 @@ import { Palette, palette } from "./Palette.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
 import { TaskPanel } from "./TaskPanel.tsx";
-import { focusRow, isBlocked } from "./TaskRow.tsx";
+import { useOpenTask } from "./TaskRow.tsx";
 
 const navItem =
   "group flex h-7 items-center gap-2 rounded-md px-2 text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-selected data-[status=active]:font-medium data-[status=active]:text-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3 data-[status=active]:[&>svg]:text-foreground";
@@ -48,8 +52,8 @@ const Sidebar = () => {
       <div className="mb-3 flex h-7 items-center gap-0.5 pl-1.5">
         <img src="/icon.svg" alt="" className="mr-2 size-5" />
         <span className="flex-1 font-semibold">Hub</span>
-        <IconButton label="Search" shortcut="Ctrl K" onClick={() => palette.set(true)}><Search /></IconButton>
-        <IconButton label="Add" shortcut="Ctrl Shift Space" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
+        <IconButton label="Search" shortcut="search" onClick={() => palette.set(true)}><Search /></IconButton>
+        <IconButton label="Add" shortcut="capture" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
       </div>
       <div className="grid gap-px">
         <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><CircleDot strokeWidth={1.75} /> Today</Link>
@@ -108,35 +112,54 @@ const TabBar = () => {
   );
 };
 
-const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']") !== null;
+/** The hub's own keys. Those of a page or a dialog win over them. */
+const useHubKeys = () => {
+  const navigate = useNavigate();
+  const openTask = useOpenTask();
+  const current = () => hub.store.state.task.get(currentId() ?? "");
+  const is = (test: (task: TaskRec) => boolean) => () => {
+    const task = current();
+    return task !== undefined && test(task);
+  };
+  const act = (run: (task: TaskRec) => void) => () => {
+    const task = current();
+    if (task !== undefined) keepCursor(() => run(task));
+  };
+  useKeys([
+    ["down", () => moveBy(1)],
+    ["up", () => moveBy(-1)],
+    ["first", () => moveToEnd("first")],
+    ["last", () => moveToEnd("last")],
+    ["halfDown", () => moveHalfPage(1)],
+    ["halfUp", () => moveHalfPage(-1)],
+    ["open", openRow, () => noTaskOpen() && isOnRow()],
+    ["close", () => {
+      if (leaveField()) return;
+      if (noTaskOpen()) stoppedQuestion.set(null);
+      else openTask(undefined);
+    }],
 
-/** Places where the arrow keys already mean something. */
-const ownsArrows = (target: EventTarget | null): boolean =>
-  isTyping(target) || (target instanceof HTMLElement && target.closest("[data-task-row], [data-owns-arrows], [role='menu'], [role='listbox']") !== null);
+    ["done", act((task) => { if (task.place === "done") return reopen(task); openTask(undefined); finish(task); }), is(() => true)],
+    ["today", act(toToday), is((task) => task.place !== "today")],
+    ["t3", act(handOver), is((task) => task.place !== "done")],
+    ["putBack", act(putBack), is((task) => task.place === "today" || task.place === "t3")],
+    ["date", act((task) => dialog.set({ type: "date", taskId: task.id })), is((task) => task.place !== "done")],
+    ["edit", editName, is(() => true)],
+    ["remove", act((task) => { openTask(undefined); remove(task); }), is(() => true)],
+    ["newTask", () => dialog.set({ type: "capture" })],
 
-const useGlobalKeys = () => {
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      const command = event.ctrlKey || event.metaKey;
-      const blocked = isBlocked();
-      if (command && event.shiftKey && event.code === "Space") {
-        event.preventDefault();
-        if (!blocked) dialog.set({ type: "capture" });
-      } else if (command && !event.shiftKey && event.key.toLowerCase() === "k") {
-        event.preventDefault();
-        if (palette.get() || !blocked) palette.set(!palette.get());
-      } else if (command && !event.shiftKey && event.key.toLowerCase() === "z" && !isTyping(event.target)) {
-        event.preventDefault();
-        undoLast();
-      } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !blocked && !ownsArrows(event.target)) {
-        event.preventDefault();
-        focusRow(1);
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, []);
+    ["goToday", () => void navigate({ to: "/" })],
+    ["goInbox", () => void navigate({ to: "/inbox" })],
+    ["goProjects", () => void navigate({ to: "/projects" })],
+    ["goSettings", () => void navigate({ to: "/settings" })],
+    ["back", () => window.history.back()],
+    ["forward", () => window.history.forward()],
+
+    ["search", () => palette.set(true)],
+    ["capture", () => dialog.set({ type: "capture" })],
+    ["undo", undoLast],
+    ["help", () => dialog.set({ type: "keys" })],
+  ]);
 };
 
 interface Shared {
@@ -172,7 +195,7 @@ export const Shell = () => {
   const { task } = useSearch({ strict: false });
   const selected = useHubState().task.get(task ?? "");
   const [shared, clearShared] = useShared();
-  useGlobalKeys();
+  useHubKeys();
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && hub.wake();
     document.addEventListener("visibilitychange", onVisible);
@@ -189,7 +212,9 @@ export const Shell = () => {
       {/* The page is a panel set into the window, and the sidebar is part of the window. */}
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:mr-2 md:rounded-lg md:border">
         <div className="flex min-h-0 flex-1">
-          <main id="main" className="@container min-w-0 flex-1">{loaded && <Outlet />}</main>
+          <main id="main" className="@container min-w-0 flex-1">
+            <HotkeysProvider scope="page">{loaded && <Outlet />}</HotkeysProvider>
+          </main>
           {selected !== undefined && selected.deletedAt === null && <TaskPanel key={selected.id} taskId={selected.id} />}
         </div>
         <StoppedQuestion />
@@ -199,6 +224,7 @@ export const Shell = () => {
       <Palette />
       <Reminders />
       <CaptureDialog open={shared !== null} {...(shared === null ? {} : { shared })} onDone={(message) => { clearShared(); if (message !== undefined) say(message); }} />
+      <NextKeys />
       <Toaster align="end" />
     </div>
   );

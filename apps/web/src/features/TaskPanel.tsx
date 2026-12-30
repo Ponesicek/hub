@@ -2,17 +2,18 @@ import { visibleProjects, type TaskRec } from "@hub/domain/views";
 import type { Place } from "@hub/contracts/model";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Calendar, FileText, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
+import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
-import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { dialog, finish, handOver, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
+import { enterPane, returnToList } from "../ui/cursor.ts";
 import { relativeDay } from "../ui/format.ts";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 import { PullRequestLink, useOpenTask } from "./TaskRow.tsx";
@@ -68,13 +69,23 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
   const task = state.task.get(taskId);
   const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
 
-  useEffect(() => {
-    const returnTo = document.activeElement;
-    panel.current?.focus();
-    return () => {
-      if (returnTo instanceof HTMLElement && returnTo.isConnected) returnTo.focus();
-    };
+  const returnTo = useRef<Element>(null);
+
+  // Before the panel shows, so a key pressed right after it opens isn't lost.
+  useLayoutEffect(() => {
+    returnTo.current = document.activeElement;
+    enterPane(panel.current);
   }, []);
+  useEffect(
+    () => () => {
+      // You may already be somewhere else, such as on the next row.
+      if (document.activeElement !== document.body) return;
+      const before = returnTo.current;
+      if (before instanceof HTMLElement && before !== document.body && before.isConnected) before.focus();
+      else returnToList();
+    },
+    [],
+  );
 
   if (task === undefined || task.deletedAt !== null) return null;
   const project = task.projectId === null ? undefined : state.project.get(task.projectId);
@@ -85,10 +96,8 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
     <aside
       ref={panel}
       tabIndex={-1}
+      data-place
       aria-label={`Task: ${task.title}`}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") open(undefined);
-      }}
       {...pictureHandlers(task.id)}
       className="fixed inset-0 z-30 flex animate-in flex-col bg-background duration-150 ease-out outline-none fade-in-0 slide-in-from-right-3 lg:static lg:z-auto lg:w-105 lg:shrink-0 lg:border-l"
     >
@@ -97,8 +106,8 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
           {project !== undefined && <ProjectMark color={project.color} />}
           <span className="truncate">{project?.name ?? "Inbox"}</span>
         </span>
-        <IconButton label="Delete task" onClick={() => { open(undefined); remove(task); }}><Trash2 /></IconButton>
-        <IconButton label="Close" shortcut="Esc" onClick={() => open(undefined)}><X /></IconButton>
+        <IconButton label="Delete task" shortcut="remove" onClick={() => { open(undefined); remove(task); }}><Trash2 /></IconButton>
+        <IconButton label="Close" shortcut="close" onClick={() => open(undefined)}><X /></IconButton>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-8 max-md:px-4">
@@ -114,7 +123,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
                 {(["next", "today", "t3", "done"] as const).map((place) => (
                   <DropdownMenuItem key={place} onSelect={() => place !== task.place && moveTo[place](task)}>
                     <StatusIcon place={place} /> <span className="flex-1">{placeNames[place]}</span>
-                    <Kbd>{{ next: "B", today: "T", t3: "A", done: "Space" }[place]}</Kbd>
+                    <KeyHint of={({ next: "putBack", today: "today", t3: "t3", done: "done" } as const)[place]} />
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>

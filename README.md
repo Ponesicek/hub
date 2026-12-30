@@ -27,6 +27,10 @@ Your data is in `~/.hub`. Set `HUB_HOME` to use another folder.
 
 Some Linux desktops don't let programs register shortcuts. Add a shortcut in your system's settings that runs the app with `--capture`.
 
+### Keys
+
+The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
+
 ## Put it on Cloudflare
 
 This gives you the hub on your phone and keeps several computers the same. It needs a Cloudflare account with R2 turned on (R2 asks for a payment method, also for its free allowance).

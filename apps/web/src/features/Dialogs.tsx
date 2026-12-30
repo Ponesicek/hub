@@ -3,9 +3,10 @@ import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
 import { visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 
 import { Field, Modal, Toggle } from "~/components/form.tsx";
+import { KeyList } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -15,6 +16,7 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 import { chooseProject, dialog, freeColor, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
 import { nextMondayAfter, relativeDay } from "../ui/format.ts";
+import { useKeys, useNumbers } from "../ui/keys.ts";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
@@ -23,16 +25,45 @@ const close = () => dialog.set(null);
 const choice =
   "flex min-h-8.5 w-full items-center gap-2.5 rounded-md px-2 text-left text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:bg-selected focus-visible:text-foreground pointer-coarse:min-h-11";
 
+interface Choice {
+  readonly id: string;
+  readonly content: ReactNode;
+  readonly pick: () => void;
+}
+
+/** A question with a list of answers. Move with the usual keys, or press an answer's number. */
+const Choices = ({ choices }: { readonly choices: ReadonlyArray<Choice> }) => {
+  const list = useRef<HTMLDivElement>(null);
+  const move = (step: 1 | -1) => () => {
+    const buttons = [...(list.current?.querySelectorAll("button") ?? [])];
+    const index = buttons.findIndex((button) => button === document.activeElement);
+    buttons[Math.min(buttons.length - 1, Math.max(0, index + step))]?.focus();
+  };
+  useKeys([["down", move(1)], ["up", move(-1)]]);
+  useNumbers(choices.map(({ pick }) => pick));
+  return (
+    <div ref={list} className="-mx-2">
+      {choices.map(({ id, content, pick }, index) => (
+        <button key={id} type="button" className={choice} onClick={pick}>
+          {content} {index < 9 && <Kbd>{index + 1}</Kbd>}
+        </button>
+      ))}
+    </div>
+  );
+};
+
 const SwapDialog = ({ taskId, projectId }: Extract<DialogState, { type: "swap" }>) => {
   const state = useHubState();
   return (
     <Modal onClose={close} title="Today is full">
       <p className="text-pretty text-fg-3">Which one goes back to Next to make room for “{state.task.get(taskId)?.title}”?</p>
-      <div className="-mx-2">{Rules.todayTasks(state).map((task) => (
-        <button key={task.id} type="button" className={choice} onClick={() => { close(); swapToday(taskId, task.id, projectId); }}>
-          <StatusIcon place="today" /> <span className="min-w-0 wrap-anywhere">{task.title}</span>
-        </button>
-      ))}</div>
+      <Choices
+        choices={Rules.todayTasks(state).map((task) => ({
+          id: task.id,
+          content: <><StatusIcon place="today" /> <span className="min-w-0 flex-1 wrap-anywhere">{task.title}</span></>,
+          pick: () => { close(); swapToday(taskId, task.id, projectId); },
+        }))}
+      />
     </Modal>
   );
 };
@@ -47,24 +78,24 @@ const titles: Record<AfterProject, string> = {
 const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project" }>) => {
   const state = useHubState();
   const projects = visibleProjects(state).filter((project) => project.status !== "dropped");
-  const pick = (projectId: string | undefined) => {
+  const pick = (projectId: string) => {
     const task = state.task.get(taskId);
-    if (projectId === undefined || task === undefined) return;
+    if (task === undefined) return;
     close();
     chooseProject(task, projectId, after);
   };
   return (
     <Modal onClose={close} title={titles[after]}>
-      <div className="-mx-2" onKeyDown={(event) => /^[1-9]$/.test(event.key) && pick(projects[Number(event.key) - 1]?.id)}>
-        {projects.map((project, index) => (
-          <button key={project.id} type="button" className={choice} onClick={() => pick(project.id)}>
-            <ProjectMark color={project.color} /> <span className="flex-1">{project.name}</span> {index < 9 && <Kbd>{index + 1}</Kbd>}
-          </button>
-        ))}
-        <button type="button" className={`${choice} text-fg-3`} onClick={() => dialog.set({ type: "new-project", taskId, after })}>
-          <ProjectMark color={undefined} /> New project
-        </button>
-      </div>
+      <Choices
+        choices={[
+          ...projects.map((project) => ({
+            id: project.id,
+            content: <><ProjectMark color={project.color} /> <span className="flex-1">{project.name}</span></>,
+            pick: () => pick(project.id),
+          })),
+          { id: "new", content: <><ProjectMark color={undefined} /> <span className="flex-1 text-fg-3">New project</span></>, pick: () => dialog.set({ type: "new-project", taskId, after }) },
+        ]}
+      />
     </Modal>
   );
 };
@@ -179,14 +210,16 @@ const DayChoices = ({ onPick, more }: { readonly onPick: (day: string | null) =>
     { label: "In a month", day: addDays(today, 30) },
   ];
   return (
-    <div className="-mx-2">
-      {options.map(({ label, day }) => (
-        <button key={label} type="button" className={choice} onClick={() => onPick(day)}>
-          <span className="flex-1">{label}</span> <span className="text-xs text-fg-3">{relativeDay(day, today)}</span>
-        </button>
-      ))}
+    <div>
+      <Choices
+        choices={[...options, ...(more === undefined ? [] : [more])].map(({ label, day }) => ({
+          id: label,
+          content: <><span className="flex-1">{label}</span> {day !== null && <span className="text-xs text-fg-3">{relativeDay(day, today)}</span>}</>,
+          pick: () => onPick(day),
+        }))}
+      />
       <form
-        className="mt-1 flex gap-2 px-2"
+        className="mt-2 flex gap-2"
         onSubmit={(event) => {
           event.preventDefault();
           const day = String(new FormData(event.currentTarget).get("day") ?? "");
@@ -196,7 +229,6 @@ const DayChoices = ({ onPick, more }: { readonly onPick: (day: string | null) =>
         <Input type="date" name="day" aria-label="Another day" min={addDays(today, 1)} required />
         <Button type="submit" variant="outline" className="h-8">Choose</Button>
       </form>
-      {more !== undefined && <button type="button" className={`${choice} mt-2`} onClick={() => onPick(more.day)}>{more.label}</button>}
     </div>
   );
 };
@@ -238,6 +270,8 @@ export const Dialogs = () => {
   switch (current?.type) {
     case "capture":
       return <CaptureDialog open onDone={(message) => { close(); if (message !== undefined) say(message); }} />;
+    case "keys":
+      return <Modal onClose={close} title="Keyboard" className="max-w-3xl"><KeyList /></Modal>;
     case "swap":
       return <SwapDialog {...current} />;
     case "project":

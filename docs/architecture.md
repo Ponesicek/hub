@@ -70,6 +70,15 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 - `components/status-icon.tsx` draws the five places. Their shapes differ, so they work without colour.
 - The accent is for the main button, focus, and the T3 Code and Done icons. Nothing else.
 
+### Keys
+
+The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
+
+- `ui/keys.ts` lists every key once. The bindings, the labels on buttons, the `?` help and Settings all read it. Bind with `useKeys`, never with `keydown`.
+- The innermost place wins: an open dialog or menu turns off all keys outside it, a page's keys (scope `page`) win over the hub's own in `Shell.tsx`.
+- `ui/cursor.ts` knows where you are. A list takes part when its rows have `data-row`. Task keys act on the open task, or else on the row with the focus.
+- Holding a key repeats only movement. A key that doesn't continue a sequence cancels it and does nothing else.
+
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`).

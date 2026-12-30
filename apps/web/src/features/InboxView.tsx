@@ -1,9 +1,10 @@
 import { dayOf } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
-import { inboxView, isOldInboxTask, taskAttachments, visibleProjects, type TaskRec } from "@hub/domain/views";
+import { inboxView, isOldInboxTask, taskAttachments, visibleProjects, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { Calendar, FileText, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -11,13 +12,11 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { dialog, finish, handOver, remove, suggestionFor, toNote, toProject, toToday } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
+import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
 import { relativeDay } from "../ui/format.ts";
+import { keysAreTaken, useKeys, useNumbers, type Binding } from "../ui/keys.ts";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
-import { isBlocked } from "./TaskRow.tsx";
-
-const isTyping = (target: EventTarget | null): boolean =>
-  target instanceof HTMLElement && target.closest("input, textarea, select, [contenteditable='true']") !== null;
 
 interface ListProps {
   readonly tasks: ReadonlyArray<TaskRec>;
@@ -33,6 +32,8 @@ const List = ({ tasks, current, onPick }: ListProps) => {
       key={task.id}
       type="button"
       aria-current={task.id === current?.id}
+      data-pick={task.id}
+      data-place={task.id === current?.id || undefined}
       onClick={() => onPick(task)}
       className="flex h-9 w-full items-center gap-2.5 px-4 text-left outline-none hover:bg-hover focus-visible:shadow-[inset_2px_0_0_var(--ring)] aria-current:bg-selected max-md:h-12"
     >
@@ -44,53 +45,41 @@ const List = ({ tasks, current, onPick }: ListProps) => {
   ));
 };
 
-const Triage = ({ task, onStep }: { readonly task: TaskRec; readonly onStep: (step: 1 | -1) => void }) => {
-  const state = useHubState();
-  const today = useToday();
-  const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
-  const suggested = useMemo(() => suggestionFor(task), [task]);
-  const pane = useRef<HTMLDivElement>(null);
-  const saveNote = () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "note" }) : toNote(task, suggested.id));
-  const later = () => dialog.set({ type: "date", taskId: task.id });
+/** Decides about one task. The keys do the same as the buttons. */
+const useDecisions = (task: TaskRec | undefined) => {
+  const suggested = useMemo(() => (task === undefined ? undefined : suggestionFor(task)), [task]);
+  if (task === undefined) return undefined;
+  return {
+    suggested,
+    accept: () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "next" }) : toProject(task, suggested.id)),
+    move: (projectId: string) => toProject(task, projectId),
+    today: () => toToday(task, suggested?.id ?? null),
+    t3: () => handOver(task, suggested?.id ?? null),
+    note: () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "note" }) : toNote(task, suggested.id)),
+    later: () => dialog.set({ type: "date", taskId: task.id }),
+    finish: () => finish(task),
+    remove: () => remove(task),
+  };
+};
 
-  // The keys belong to this task, not to the sidebar link that was just clicked.
+interface TriageProps {
+  readonly task: TaskRec;
+  readonly projects: ReadonlyArray<ProjectRec>;
+  readonly decide: NonNullable<ReturnType<typeof useDecisions>>;
+}
+
+const Triage = ({ task, projects, decide }: TriageProps) => {
+  const today = useToday();
+  const { suggested } = decide;
+  const pane = useRef<HTMLDivElement>(null);
+
+  // Enter and Space belong to this task, not to the sidebar link that was just clicked.
   useEffect(() => {
-    if (!isTyping(document.activeElement) && !isBlocked()) pane.current?.focus({ preventScroll: true });
+    if (document.activeElement?.matches("input, textarea, [contenteditable='true']") !== true && !keysAreTaken() && noTaskOpen()) enterPane(pane.current);
   }, []);
 
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (isTyping(event.target) || isBlocked() || event.ctrlKey || event.metaKey || event.altKey) return;
-      const key = event.key.toLowerCase();
-      const onButton = event.target instanceof HTMLElement && event.target.closest("button, a") !== null;
-      // A focused button keeps Enter and Space for itself.
-      if (onButton && (key === " " || key === "enter")) return;
-      const numbered = /^[1-9]$/.test(key) ? projects[Number(key) - 1] : undefined;
-      const actions: Record<string, (() => void) | undefined> = {
-        enter: suggested === undefined ? undefined : () => toProject(task, suggested.id),
-        t: () => (suggested === undefined ? toToday(task) : toToday(task, suggested.id)),
-        n: saveNote,
-        s: later,
-        a: () => handOver(task, suggested?.id ?? null),
-        " ": () => finish(task),
-        delete: () => remove(task),
-        backspace: () => remove(task),
-        arrowdown: () => onStep(1),
-        j: () => onStep(1),
-        arrowup: () => onStep(-1),
-        k: () => onStep(-1),
-      };
-      const action = numbered === undefined ? actions[key] : () => toProject(task, numbered.id);
-      if (action === undefined) return;
-      event.preventDefault();
-      action();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  });
-
   return (
-    <div ref={pane} tabIndex={-1} data-owns-arrows {...pictureHandlers(task.id)} className="flex min-h-0 flex-1 flex-col outline-none">
+    <div ref={pane} tabIndex={-1} data-place {...pictureHandlers(task.id)} className="flex min-h-0 flex-1 flex-col outline-none">
       <div className="min-h-0 flex-1 md:overflow-y-auto">
         <div className="mx-auto max-w-160 px-8 pt-8 pb-10 max-md:px-4 max-md:pt-5 max-md:pb-6">
           <TaskFields task={task} />
@@ -99,7 +88,7 @@ const Triage = ({ task, onStep }: { readonly task: TaskRec; readonly onStep: (st
             <div className="mt-5 flex flex-wrap items-center gap-1.5 rounded-md border py-1.5 pr-1.5 pl-3">
               <p className="mr-auto text-fg-2">This has waited a while. Do you still want it?</p>
               <Button size="sm" variant="outline" onClick={() => hub.act(Rules.keep(task.id, Date.now()), "Kept a task")}>Keep it</Button>
-              <Button size="sm" variant="ghost" onClick={() => remove(task)}>Delete it</Button>
+              <Button size="sm" variant="ghost" onClick={decide.remove}>Delete it</Button>
             </div>
           )}
 
@@ -109,13 +98,13 @@ const Triage = ({ task, onStep }: { readonly task: TaskRec; readonly onStep: (st
               <button
                 key={project.id}
                 type="button"
-                onClick={() => toProject(task, project.id)}
+                onClick={() => decide.move(project.id)}
                 className={`flex h-8.5 w-full items-center gap-2 rounded-md px-2 text-left text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 ${project.id === suggested?.id ? "bg-selected text-foreground" : ""}`}
               >
                 <ProjectMark color={project.color} />
                 <span className="min-w-0 flex-1 truncate">{project.name}</span>
                 {project.id === suggested?.id && <span className="text-xs text-fg-3">Suggested</span>}
-                {project.id === suggested?.id && <Kbd>Enter</Kbd>}
+                {project.id === suggested?.id && <KeyHint of="accept" />}
                 {index < 9 && <Kbd>{index + 1}</Kbd>}
               </button>
             ))}
@@ -130,11 +119,11 @@ const Triage = ({ task, onStep }: { readonly task: TaskRec; readonly onStep: (st
         </div>
       </div>
       <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-0.5 border-t px-4 py-2 max-md:justify-between max-md:gap-0 max-md:px-2">
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={() => toToday(task, suggested?.id ?? null)}><StatusIcon place="today" /> Today <Kbd>T</Kbd></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={() => handOver(task, suggested?.id ?? null)}><StatusIcon place="t3" /> T3 Code <Kbd>A</Kbd></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={saveNote}><FileText className="text-fg-3 max-md:hidden" /> Note <Kbd>N</Kbd></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={later}><Calendar className="text-fg-3 max-md:hidden" /> Later <Kbd>S</Kbd></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={() => remove(task)}><Trash2 className="text-fg-3 max-md:hidden" /> Delete <Kbd>Del</Kbd></Button>
+        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.today}><StatusIcon place="today" /> Today <KeyHint of="today" /></Button>
+        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.t3}><StatusIcon place="t3" /> T3 Code <KeyHint of="t3" /></Button>
+        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.note}><FileText className="text-fg-3 max-md:hidden" /> Note <KeyHint of="note" /></Button>
+        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.later}><Calendar className="text-fg-3 max-md:hidden" /> Later <KeyHint of="date" /></Button>
+        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.remove}><Trash2 className="text-fg-3 max-md:hidden" /> Delete <KeyHint of="remove" /></Button>
       </div>
     </div>
   );
@@ -145,11 +134,44 @@ export const InboxView = () => {
   const state = useHubState();
   const today = useToday();
   const { tasks, hidden } = useMemo(() => inboxView(state, today), [state, today]);
-  const [picked, setPicked] = useState<string | null>(null);
+  const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
   const all = [...tasks, ...hidden];
-  const current = all.find((task) => task.id === picked) ?? tasks[0];
-  const pick = (task: TaskRec | undefined) => task !== undefined && setPicked(task.id);
-  const step = (by: 1 | -1) => pick(all[all.findIndex((task) => task.id === current?.id) + by]);
+  // The place in the list is kept too: once you've decided about a task, the one after it takes its place.
+  const [picked, setPicked] = useState({ id: "", index: 0, isHidden: false });
+  const list = picked.isHidden ? hidden : tasks;
+  const current = list.find((task) => task.id === picked.id) ?? tasks[Math.min(picked.index, tasks.length - 1)];
+  const pick = (task: TaskRec) => setPicked({ id: task.id, index: Math.max(0, tasks.indexOf(task)), isHidden: hidden.includes(task) });
+  const goTo = (index: number) => {
+    const task = all[Math.min(all.length - 1, Math.max(0, index))];
+    if (task === undefined) return;
+    pick(task);
+    document.querySelector(`[data-pick="${task.id}"]`)?.scrollIntoView({ block: "nearest" });
+  };
+  const index = all.findIndex((task) => task.id === current?.id);
+  const decide = useDecisions(current);
+
+  const decisions: ReadonlyArray<Binding> =
+    decide === undefined
+      ? []
+      : [
+          ["accept", decide.accept, noTaskOpen],
+          ["today", decide.today, noTaskOpen],
+          ["t3", decide.t3, noTaskOpen],
+          ["note", decide.note, noTaskOpen],
+          ["date", decide.later, noTaskOpen],
+          ["done", decide.finish, noTaskOpen],
+          ["remove", decide.remove, noTaskOpen],
+          ["edit", editName, noTaskOpen],
+        ];
+  useKeys([
+    ["down", () => goTo(index + 1), noTaskOpen],
+    ["up", () => goTo(index - 1), noTaskOpen],
+    ["first", () => goTo(0), noTaskOpen],
+    ["last", () => goTo(all.length - 1), noTaskOpen],
+    ...decisions,
+  ]);
+  useNumbers(decide === undefined ? [] : projects.map((project) => () => decide.move(project.id)), noTaskOpen);
+
   return (
     <Page title={<><PageTitle>Inbox</PageTitle>{tasks.length > 0 && <span className="text-fg-3 tabular-nums">{tasks.length}</span>}</>}>
       {all.length === 0 ? (
@@ -161,7 +183,7 @@ export const InboxView = () => {
             {hidden.length > 0 && <h2 className="px-4 pt-4 pb-1.5 text-xs font-medium text-fg-3">Hidden until later</h2>}
             <List tasks={hidden} current={current} onPick={pick} />
           </div>
-          {current === undefined ? <div className="flex-1"><Empty title="Nothing to sort">The rest is hidden until its date.</Empty></div> : <Triage key={current.id} task={current} onStep={step} />}
+          {current === undefined || decide === undefined ? <div className="flex-1"><Empty title="Nothing to sort">The rest is hidden until its date.</Empty></div> : <Triage key={current.id} task={current} projects={projects} decide={decide} />}
         </div>
       )}
     </Page>

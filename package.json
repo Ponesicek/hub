@@ -16,7 +16,7 @@
     "cloud:deploy": "pnpm --filter @hub/web build && pnpm --filter @hub/worker run deploy",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p apps/worker/tsconfig.json",
     "test": "vitest run",
-    "e2e": "vitest run -c vitest.e2e.config.ts e2e/hub.e2e.ts",
+    "e2e": "vitest run -c vitest.e2e.config.ts e2e/hub.e2e.ts e2e/keys.e2e.ts",
     "e2e:desktop": "vitest run -c vitest.e2e.config.ts e2e/desktop.e2e.ts",
     "lint": "oxlint",
     "fmt": "oxfmt .",

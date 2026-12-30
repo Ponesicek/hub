@@ -1,11 +1,18 @@
 import * as React from "react"
+import { HotkeysProvider } from "@tanstack/react-hotkeys"
 import * as MenuPrimitive from "@ui-sdk/react/menu"
 import { cn } from "cn"
 
+/** While it's open, the page's keys are off, so typing a letter only searches the menu. */
 function DropdownMenu({
   ...props
-}: React.ComponentProps<typeof MenuPrimitive.Menu>) {
-  return <MenuPrimitive.Menu {...props} />
+}: Omit<React.ComponentProps<typeof MenuPrimitive.Menu>, "open" | "onOpenChange">) {
+  const [open, setOpen] = React.useState(false)
+  return (
+    <HotkeysProvider scope={React.useId()} exclusive enabled={open}>
+      <MenuPrimitive.Menu {...props} open={open} onOpenChange={(next) => setOpen(next)} />
+    </HotkeysProvider>
+  )
 }
 
 function DropdownMenuTrigger({

@@ -1,0 +1,123 @@
+/**
+ * Where you are in a list. The cursor is the row with the keyboard focus, or the row of the task
+ * that's open beside the list. It's remembered, so it survives a dialog, a panel or a row that leaves.
+ */
+
+const SCROLL_STEP = 60;
+
+let last: { readonly path: string; readonly id: string; readonly index: number } | undefined;
+
+const rows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => row.offsetParent !== null);
+const page = () => document.querySelector<HTMLElement>("#page");
+const inRange = (index: number, count: number) => Math.min(count - 1, Math.max(0, index));
+
+/** The task that's open beside the page. */
+export const openTaskId = (): string | undefined => new URLSearchParams(window.location.search).get("task") ?? undefined;
+export const noTaskOpen = (): boolean => openTaskId() === undefined;
+
+const remember = (row: HTMLElement): void => {
+  last = { path: window.location.pathname, id: row.dataset["row"] ?? "", index: rows().indexOf(row) };
+};
+document.addEventListener("focusin", ({ target }) => {
+  if (target instanceof HTMLElement && target.dataset["row"] !== undefined) remember(target);
+});
+
+const currentRow = (): HTMLElement | undefined => {
+  const all = rows();
+  const open = openTaskId();
+  return all.find((row) => (open === undefined ? row === document.activeElement : row.dataset["row"] === open));
+};
+
+/** The task or project the cursor is on. */
+export const currentId = (): string | undefined => openTaskId() ?? currentRow()?.dataset["row"];
+
+/** The row you were on, or the one that took its place. */
+const rememberedRow = (): HTMLElement | undefined => {
+  if (last?.path !== window.location.pathname) return undefined;
+  const { id, index } = last;
+  const all = rows();
+  return all.find((row) => row.dataset["row"] === id) ?? all[inRange(index, all.length)];
+};
+
+/** Puts the focus back on the list, if this page still has the row or its neighbours. */
+export const returnToList = (): void => rememberedRow()?.focus();
+
+const goTo = (row: HTMLElement | undefined): void => {
+  if (row === undefined) return;
+  const changes = row !== currentRow();
+  row.focus();
+  // An open task follows the cursor.
+  if (changes && !noTaskOpen()) row.click();
+};
+
+/** Moves by rows. A page without rows scrolls instead. */
+export const moveBy = (step: number): void => {
+  const all = rows();
+  const row = currentRow();
+  if (all.length === 0) page()?.scrollBy({ top: step * SCROLL_STEP });
+  // Coming from somewhere else, the first press only shows where you are.
+  else if (row === undefined) goTo(rememberedRow() ?? all[0]);
+  else goTo(all[inRange(all.indexOf(row) + step, all.length)]);
+};
+
+export const moveHalfPage = (direction: 1 | -1): void => {
+  const half = (page()?.clientHeight ?? 0) / 2;
+  moveBy(direction * Math.max(1, Math.round(half / (rows()[0]?.offsetHeight ?? SCROLL_STEP))));
+};
+
+export const moveToEnd = (end: "first" | "last"): void => {
+  const all = rows();
+  goTo(all.at(end === "first" ? 0 : -1));
+  if (end === "first") page()?.scrollTo({ top: 0 });
+  else if (all.length === 0) page()?.scrollTo({ top: page()?.scrollHeight ?? 0 });
+};
+
+/** Opens the row under the cursor, the same way a click does. */
+export const openRow = (): void => currentRow()?.click();
+export const isOnRow = (): boolean => currentRow() !== undefined;
+
+/** Does something that may take the row out of its list. The cursor follows the row, or moves to the next one. */
+export const keepCursor = (action: () => void): void => {
+  const row = currentRow();
+  if (row !== undefined) remember(row);
+  action();
+  requestAnimationFrame(() => {
+    // Only when the row took the focus away with it; you may already be somewhere else.
+    if (document.activeElement === document.body) returnToList();
+  });
+};
+
+let editsNext = false;
+
+const focusEnd = (field: HTMLTextAreaElement): void => {
+  field.focus();
+  field.setSelectionRange(field.value.length, field.value.length);
+};
+
+/** Starts editing the name in the open task or the Inbox, or opens the current row to do so. */
+export const editName = (): void => {
+  // An open task comes after the Inbox's pane, and the name is the first field in both.
+  const field = [...document.querySelectorAll("[data-place]")].at(-1)?.querySelector("textarea");
+  if (field != null) return focusEnd(field);
+  editsNext = isOnRow();
+  openRow();
+};
+
+/** Focuses a pane that just opened, or the name in it when that's what you asked for. */
+export const enterPane = (pane: HTMLElement | null): void => {
+  const field = editsNext ? pane?.querySelector("textarea") : undefined;
+  editsNext = false;
+  if (field == null) pane?.focus({ preventScroll: true });
+  else focusEnd(field);
+};
+
+/** Stops typing. What you typed is saved, and the keys work again. Says whether you were typing. */
+export const leaveField = (): boolean => {
+  const { activeElement } = document;
+  if (!(activeElement instanceof HTMLElement) || !activeElement.matches("input, textarea, select, [contenteditable='true']")) return false;
+  activeElement.blur();
+  const pane = activeElement.closest<HTMLElement>("[data-place]");
+  if (pane === null) returnToList();
+  else pane.focus({ preventScroll: true });
+  return true;
+};

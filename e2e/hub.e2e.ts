@@ -56,7 +56,7 @@ const openHub = async (options: Parameters<Browser["newContext"]>[0] = {}) => {
   return opened;
 };
 
-const row = (name: string, on = page): Locator => on.locator("[data-task-row]").filter({ hasText: name });
+const row = (name: string, on = page): Locator => on.locator("main [data-row]").filter({ hasText: name });
 const capture = async (text: string) => {
   await page.keyboard.press("Control+Shift+Space");
   await page.getByLabel("What do you want to remember?").fill(text);

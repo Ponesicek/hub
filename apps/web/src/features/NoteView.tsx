@@ -14,7 +14,9 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 
 import { finish, reopen } from "../actions.ts";
 import { authorName, hub, useHubState, useToday } from "../hub.ts";
+import { noTaskOpen } from "../ui/cursor.ts";
 import { clockTime, relativeDay } from "../ui/format.ts";
+import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { NoteEditor } from "./NoteEditor.tsx";
@@ -177,6 +179,7 @@ export const NoteView = ({ projectId, noteId }: { readonly projectId: string; re
   const open = useOpenTask();
   const { text, edit, save } = useNoteText(noteId);
   const [showsHistory, setShowsHistory] = useState(false);
+  useKeys([["edit", () => document.querySelector<HTMLElement>(".cm-content")?.focus(), noTaskOpen]]);
   const closeHistory = useCallback(() => setShowsHistory(false), []);
   const project = state.project.get(projectId);
   const note = state.note.get(noteId);

@@ -4,9 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Moon, Settings } from "lucide-react";
 import { useMemo } from "react";
 
+import { KeyHint } from "~/components/keys.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
-import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { carryOn, dialog, drop, handOver, putBack } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
@@ -91,7 +91,7 @@ export const TodayView = () => {
                   "Nothing waiting in Next"
                 ) : (
                   <span className="flex items-center gap-1.5">
-                    Pick something from Next <Kbd>T</Kbd>
+                    Pick something from Next <KeyHint of="today" />
                   </span>
                 )}
               </p>

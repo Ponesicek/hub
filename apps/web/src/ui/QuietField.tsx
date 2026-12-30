@@ -13,7 +13,7 @@ interface QuietFieldProps {
   readonly autoFocus?: boolean;
 }
 
-/** Text you edit in place. Saves when you leave it; Esc puts the old text back. */
+/** Text you edit in place. Saves when you leave it, also with Esc. Undo brings the old text back. */
 export const QuietField = ({
   value,
   onSave,
@@ -27,7 +27,6 @@ export const QuietField = ({
   const [draft, setDraft] = useState(value);
   const [editing, setEditing] = useState(false);
   const element = useRef<HTMLTextAreaElement>(null);
-  const cancelled = useRef(false);
   const latest = useRef({ draft, value, editing, onSave, required });
   useLayoutEffect(() => {
     latest.current = { draft, value, editing, onSave, required };
@@ -56,11 +55,7 @@ export const QuietField = ({
       onFocus={() => setEditing(true)}
       onChange={(event) => setDraft(multiline ? event.target.value : event.target.value.replaceAll("\n", " "))}
       onKeyDown={(event) => {
-        if (event.key === "Escape") {
-          event.stopPropagation();
-          cancelled.current = true;
-          event.currentTarget.blur();
-        } else if (event.key === "Enter" && !event.nativeEvent.isComposing && (!multiline || event.ctrlKey || event.metaKey)) {
+        if (event.key === "Enter" && !event.nativeEvent.isComposing && (!multiline || event.ctrlKey || event.metaKey)) {
           event.preventDefault();
           event.currentTarget.blur();
         }
@@ -68,9 +63,8 @@ export const QuietField = ({
       onBlur={() => {
         setEditing(false);
         const text = draft.trim();
-        if (cancelled.current || (required && text === "")) setDraft(value);
+        if (required && text === "") setDraft(value);
         else if (text !== value) onSave(text);
-        cancelled.current = false;
       }}
     />
   );

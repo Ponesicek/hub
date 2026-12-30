@@ -1,14 +1,21 @@
 import * as React from "react"
+import { HotkeysProvider } from "@tanstack/react-hotkeys"
 import * as DialogPrimitive from "@ui-sdk/react/dialog"
 import { cn } from "cn"
 
 import { Button } from "~/components/ui/button.tsx"
 import { XIcon } from "lucide-react"
 
+/** While it's open, only keys registered inside it work. */
 function Dialog({
+  open,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Dialog>) {
-  return <DialogPrimitive.Dialog {...props} />
+}: React.ComponentProps<typeof DialogPrimitive.Dialog> & { open: boolean }) {
+  return (
+    <HotkeysProvider scope={React.useId()} exclusive enabled={open}>
+      <DialogPrimitive.Dialog open={open} {...props} />
+    </HotkeysProvider>
+  )
 }
 
 function DialogTrigger({

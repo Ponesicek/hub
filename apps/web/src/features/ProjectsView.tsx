@@ -50,8 +50,9 @@ export const ProjectsView = () => {
           <ProjectMark color={project.color} />
           <button
             type="button"
+            data-row={project.id}
             onClick={go}
-            className="shrink-0 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:bg-selected focus-visible:after:shadow-[inset_2px_0_0_var(--ring)] max-md:shrink max-md:text-md"
+            className="shrink-0 scroll-my-9 truncate font-medium outline-none after:absolute after:inset-0 focus-visible:after:bg-selected focus-visible:after:shadow-[inset_2px_0_0_var(--ring)] max-md:shrink max-md:text-md"
           >
             {project.name}
           </button>

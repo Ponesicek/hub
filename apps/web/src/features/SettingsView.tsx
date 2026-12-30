@@ -6,9 +6,9 @@ import makeQrCode from "qrcode-generator";
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
 import { Modal } from "~/components/form.tsx";
+import { KeyList } from "~/components/keys.tsx";
 import { Button, buttonVariants } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
-import { Kbd } from "~/components/ui/kbd.tsx";
 import { Switch } from "~/components/ui/switch.tsx";
 
 import { desktop } from "../desktop.ts";
@@ -283,20 +283,6 @@ const Backups = () => {
   );
 };
 
-const shortcuts: ReadonlyArray<readonly [keys: ReadonlyArray<string>, what: string]> = [
-  [["Ctrl", "Shift", "Space"], "Add something"],
-  [["Ctrl", "K"], "Search and commands"],
-  [["Ctrl", "Z"], "Undo"],
-  [["↑", "↓"], "Move between tasks"],
-  [["Enter"], "Open a task"],
-  [["Space"], "Done"],
-  [["T"], "Put in Today"],
-  [["A"], "Give to T3 Code"],
-  [["B"], "Put back in Next"],
-  [["Del"], "Delete"],
-  [["Ctrl", "Enter"], "Line of a note to task"],
-];
-
 export const SettingsView = () => {
   const state = useHubState();
   const server = useServer();
@@ -323,14 +309,7 @@ export const SettingsView = () => {
         )}
         {connection === "online" && <Group title="Backup and export"><Backups /></Group>}
         <Group title="Keyboard">
-          <dl className="grid gap-x-8 gap-y-2 px-4 py-3.5 sm:grid-cols-2">
-            {shortcuts.map(([keys, what]) => (
-              <div key={what} className="flex items-center justify-between gap-4">
-                <dt className="text-fg-2">{what}</dt>
-                <dd className="flex shrink-0 gap-1">{keys.map((key) => <Kbd key={key}>{key}</Kbd>)}</dd>
-              </div>
-            ))}
-          </dl>
+          <div className="px-4 pt-3.5"><KeyList /></div>
         </Group>
         <Group title="More">
           <Row label="Bin" hint="What you deleted in the last 30 days."><Link to="/bin" className={buttonVariants({ variant: "outline" })}>Open</Link></Row>

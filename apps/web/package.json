@@ -21,6 +21,7 @@
     "@hub/contracts": "workspace:*",
     "@hub/domain": "workspace:*",
     "@lezer/highlight": "^1.2.0",
+    "@tanstack/react-hotkeys": "^1.1.0",
     "@tanstack/react-router": "^1.172.1",
     "@ui-sdk/core": "0.1.0-beta.26",
     "@ui-sdk/react": "0.1.0-beta.26",
