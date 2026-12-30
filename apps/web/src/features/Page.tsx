@@ -1,40 +1,56 @@
-import { Link } from "@tanstack/react-router";
-import { Settings } from "lucide-react";
 import type { ReactNode } from "react";
 
 interface PageProps {
+  /** The page's name or its breadcrumb. */
   readonly title: ReactNode;
-  readonly aside?: ReactNode;
+  readonly actions?: ReactNode;
   readonly children: ReactNode;
-  readonly wide?: boolean;
 }
 
-export const Page = ({ title, aside, children, wide = false }: PageProps) => (
-  <div className={`mx-auto w-full px-4 pt-6 pb-28 md:px-8 md:pt-10 md:pb-16 ${wide ? "max-w-6xl" : "max-w-3xl"}`}>
-    <header className="mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
-      <h1 className="text-3xl leading-tight font-bold tracking-tight md:text-4xl">{title}</h1>
-      <div className="flex items-center gap-2">
-        {aside}
-        {/* On a computer this is in the sidebar. */}
-        <Link to="/settings" aria-label="Settings" className="grid size-10 place-items-center rounded-lg text-muted hover:bg-hover md:hidden">
-          <Settings size={20} />
-        </Link>
-      </div>
+/** Every page is the same frame: a thin bar that says where you are, and content under it. */
+export const Page = ({ title, actions, children }: PageProps) => (
+  <div className="flex h-full min-h-0 flex-col">
+    <header className="flex h-11 shrink-0 items-center gap-2 border-b px-5 max-md:h-13 max-md:px-4">
+      <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
+      <div className="flex shrink-0 items-center gap-1">{actions}</div>
     </header>
-    {children}
+    <div id="page" className="min-h-0 flex-1 overflow-y-auto">
+      {children}
+    </div>
   </div>
 );
 
-export const Section = ({ title, aside, children }: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode }) => (
-  <section className="mt-9 first:mt-0">
-    <div className="mb-1.5 flex min-h-8 items-center justify-between gap-4 px-2">
-      <h2 className="text-lg font-bold">{title}</h2>
-      {aside}
+export const PageTitle = ({ children }: { readonly children: ReactNode }) => (
+  <h1 className="truncate text-sm font-medium max-md:text-base max-md:font-semibold">{children}</h1>
+);
+
+interface GroupProps {
+  readonly icon?: ReactNode;
+  readonly title: string;
+  readonly count?: ReactNode;
+  readonly aside?: ReactNode;
+  readonly children: ReactNode;
+}
+
+/** A named part of a list. Its header stays in view while you scroll through it. */
+export const Group = ({ icon, title, count, aside, children }: GroupProps) => (
+  <section>
+    <div className="sticky top-0 z-10 bg-background">
+      <div className="flex h-8.5 items-center gap-2.5 bg-group px-5 max-md:h-10 max-md:px-4">
+        {icon}
+        <h2 className="text-sm font-medium">{title}</h2>
+        {count !== undefined && <span className="text-fg-3 tabular-nums">{count}</span>}
+        <span className="flex-1" />
+        {aside}
+      </div>
     </div>
     {children}
   </section>
 );
 
-export const Empty = ({ children }: { readonly children: ReactNode }) => (
-  <p className="rounded-xl border border-dashed border-line px-4 py-6 text-center text-pretty text-muted">{children}</p>
+export const Empty = ({ title, children }: { readonly title: string; readonly children?: ReactNode }) => (
+  <div className="grid h-full min-h-60 place-content-center justify-items-center gap-1 px-6 text-center">
+    <p className="font-medium">{title}</p>
+    {children !== undefined && <div className="max-w-80 text-pretty text-fg-3">{children}</div>}
+  </div>
 );

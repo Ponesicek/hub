@@ -1,5 +1,5 @@
 /* Keeps the app itself available offline, and receives what other phone apps share. */
-const SHELL = "hub-shell-v1";
+const SHELL = "hub-shell-v2";
 const SHARED = "hub-shared";
 
 self.addEventListener("install", (event) => {

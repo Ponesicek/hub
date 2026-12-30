@@ -1,17 +1,7 @@
+@import "@ui-sdk/core/layer.css";
 @import "tailwindcss";
-
-@font-face {
-  font-family: Gabarito;
-  src: url("./assets/gabarito.woff2") format("woff2");
-  font-weight: 400 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: Figtree;
-  src: url("./assets/figtree.woff2") format("woff2");
-  font-weight: 300 900;
-  font-display: swap;
-}
+@import "tw-animate-css";
+@import "@fontsource-variable/inter";
 
 @custom-variant dark {
   @media (prefers-color-scheme: dark) {
@@ -24,77 +14,169 @@
   }
 }
 
+/*
+ * Neutral greys carry the hierarchy: four levels of text, and surfaces only a few steps apart. The
+ * accent is rare: the main button, focus, and the T3 Code and Done icons.
+ */
 :root {
   color-scheme: light;
-  --bg: #f3f8f4;
-  --surface: #ffffff;
-  --side: #e8f1eb;
-  --hover: #dbe9e1;
-  --ink: #0d2f2b;
-  --muted: #47645e;
-  --line: #d3e1d9;
-  --strong: #0d3b36;
-  --on-strong: #f2fbf6;
-  --focus: #157a5e;
-  --danger: #b3301c;
-  --coral: #ff7a62;
-  --gold: #ffc043;
-  --mint: #4fd6a8;
-  --sky: #6cbcff;
-  --pink: #ff9dcb;
-  --violet: #b7a1ff;
+  --sidebar: #f5f5f6;
+  --background: #ffffff;
+  --popover: #ffffff;
+  --control: #ffffff;
+  --group: #f8f8f9;
+  --hover: rgb(0 0 0 / 0.035);
+  --selected: rgb(0 0 0 / 0.06);
+  --border: rgb(0 0 0 / 0.08);
+  --border-strong: rgb(0 0 0 / 0.11);
+  --input: rgb(0 0 0 / 0.13);
+  --foreground: #1b1b1d;
+  --fg-2: #45464b;
+  --fg-3: #6c6e75;
+  --fg-4: #9a9ca3;
+  --primary: #5e6ad2;
+  --primary-hover: #525dc4;
+  --accent-text: #4f5bc4;
+  --ring: #7d88e3;
+  --destructive: #cf3a3a;
+  --amber: #d99a1c;
+  --green: #2f9e58;
+  --popover-shadow: 0 4px 20px rgb(0 0 0 / 0.1), 0 1px 3px rgb(0 0 0 / 0.06);
+  --dialog-shadow: 0 16px 60px rgb(0 0 0 / 0.2), 0 2px 8px rgb(0 0 0 / 0.06);
+  --coral: #e2694c;
+  --gold: #d39a1f;
+  --mint: #2fa678;
+  --sky: #3b8fe0;
+  --pink: #cf5a94;
+  --violet: #8069e0;
 }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --bg: #0a1a18;
-    --surface: #112925;
-    --side: #0d211e;
-    --hover: #17342f;
-    --ink: #e8f4ee;
-    --muted: #9ab8ae;
-    --line: #23433c;
-    --strong: #4fd6a8;
-    --on-strong: #08201c;
-    --focus: #4fd6a8;
-    --danger: #ff9682;
+    --sidebar: #08090a;
+    --background: #0f1011;
+    --popover: #1a1b1d;
+    --control: rgb(255 255 255 / 0.03);
+    --group: #151618;
+    --hover: rgb(255 255 255 / 0.04);
+    --selected: rgb(255 255 255 / 0.075);
+    --border: rgb(255 255 255 / 0.075);
+    --border-strong: rgb(255 255 255 / 0.11);
+    --input: rgb(255 255 255 / 0.11);
+    --foreground: #f7f8f8;
+    --fg-2: #d0d6e0;
+    --fg-3: #8a8f98;
+    --fg-4: #62666d;
+    --primary: #5e6ad2;
+    --primary-hover: #6d78dd;
+    --accent-text: #929bf5;
+    --ring: #7170ff;
+    --destructive: #f07272;
+    --amber: #f0bf00;
+    --green: #4cb782;
+    --popover-shadow: 0 6px 28px rgb(0 0 0 / 0.5);
+    --dialog-shadow: 0 16px 70px rgb(0 0 0 / 0.6);
+    --coral: #f0795c;
+    --gold: #e0b04a;
+    --mint: #4cb78f;
+    --sky: #4ea7fc;
+    --pink: #e07bb0;
+    --violet: #9d8cf5;
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0a1a18;
-  --surface: #112925;
-  --side: #0d211e;
-  --hover: #17342f;
-  --ink: #e8f4ee;
-  --muted: #9ab8ae;
-  --line: #23433c;
-  --strong: #4fd6a8;
-  --on-strong: #08201c;
-  --focus: #4fd6a8;
-  --danger: #ff9682;
+  --sidebar: #08090a;
+  --background: #0f1011;
+  --popover: #1a1b1d;
+  --control: rgb(255 255 255 / 0.03);
+  --group: #151618;
+  --hover: rgb(255 255 255 / 0.04);
+  --selected: rgb(255 255 255 / 0.075);
+  --border: rgb(255 255 255 / 0.075);
+  --border-strong: rgb(255 255 255 / 0.11);
+  --input: rgb(255 255 255 / 0.11);
+  --foreground: #f7f8f8;
+  --fg-2: #d0d6e0;
+  --fg-3: #8a8f98;
+  --fg-4: #62666d;
+  --primary: #5e6ad2;
+  --primary-hover: #6d78dd;
+  --accent-text: #929bf5;
+  --ring: #7170ff;
+  --destructive: #f07272;
+  --amber: #f0bf00;
+  --green: #4cb782;
+  --popover-shadow: 0 6px 28px rgb(0 0 0 / 0.5);
+  --dialog-shadow: 0 16px 70px rgb(0 0 0 / 0.6);
+  --coral: #f0795c;
+  --gold: #e0b04a;
+  --mint: #4cb78f;
+  --sky: #4ea7fc;
+  --pink: #e07bb0;
+  --violet: #9d8cf5;
 }
 
 @theme inline {
-  --font-sans: Figtree, system-ui, sans-serif;
-  --font-display: Gabarito, Figtree, system-ui, sans-serif;
-  --color-bg: var(--bg);
-  --color-surface: var(--surface);
-  --color-side: var(--side);
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+  --color-sidebar: var(--sidebar);
+  --color-background: var(--background);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--foreground);
+  --color-control: var(--control);
+  --color-group: var(--group);
   --color-hover: var(--hover);
-  --color-ink: var(--ink);
-  --color-muted: var(--muted);
-  --color-line: var(--line);
-  --color-strong: var(--strong);
-  --color-on-strong: var(--on-strong);
-  --color-focus: var(--focus);
-  --color-danger: var(--danger);
+  --color-selected: var(--selected);
+  --color-muted: var(--selected);
+  --color-secondary: var(--selected);
+  --color-secondary-foreground: var(--foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-foreground: var(--foreground);
+  --color-muted-foreground: var(--fg-3);
+  --color-fg-2: var(--fg-2);
+  --color-fg-3: var(--fg-3);
+  --color-fg-4: var(--fg-4);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: #ffffff;
+  --color-accent-text: var(--accent-text);
+  --color-ring: var(--ring);
+  --color-destructive: var(--destructive);
+  --color-amber: var(--amber);
+  --color-green: var(--green);
+  --shadow-popover: var(--popover-shadow);
+  --shadow-dialog: var(--dialog-shadow);
+}
+
+/* Almost everything is 13px. Nothing in the app is larger than a document's title. */
+@theme {
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.25rem;
+  --text-md: 0.875rem;
+  --text-md--line-height: 1.25rem;
+  --text-base: 0.9375rem;
+  --text-base--line-height: 1.5rem;
+  --text-title: 1.375rem;
+  --text-title--line-height: 1.75rem;
+  --font-weight-normal: 450;
+  --font-weight-medium: 510;
+  --font-weight-semibold: 590;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
 }
 
 @layer base {
   * {
+    border-color: var(--border);
     scrollbar-width: thin;
-    scrollbar-color: color-mix(in oklab, var(--muted) 45%, transparent) transparent;
+    scrollbar-color: color-mix(in oklab, var(--fg-4) 55%, transparent) transparent;
   }
   html {
     height: 100%;
@@ -102,9 +184,11 @@
   }
   body {
     height: 100%;
-    background: var(--bg);
-    color: var(--ink);
-    font: 400 0.9375rem/1.45 var(--font-sans);
+    background: var(--sidebar);
+    color: var(--foreground);
+    font: 450 0.8125rem/1.25rem var(--font-sans);
+    font-feature-settings: "cv01", "ss03";
+    letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
     overscroll-behavior: none;
   }
@@ -112,63 +196,35 @@
     height: 100%;
     isolation: isolate;
   }
-  h1,
-  h2,
-  h3 {
-    font-family: var(--font-display);
-    text-wrap: balance;
-  }
   :focus-visible {
-    outline: 2px solid var(--focus);
-    outline-offset: 2px;
+    outline: 2px solid var(--ring);
+    outline-offset: 1px;
   }
-  button:not(:disabled),
-  [role="button"],
-  summary,
-  select {
-    cursor: pointer;
+  button,
+  input,
+  textarea {
+    letter-spacing: inherit;
   }
   ::placeholder {
-    color: var(--muted);
+    color: var(--fg-4);
     opacity: 1;
   }
   ::selection {
-    background: color-mix(in oklab, var(--mint) 45%, transparent);
+    background: color-mix(in oklab, var(--primary) 40%, transparent);
   }
 }
 
-@utility field {
-  width: 100%;
-  border-radius: 0.625rem;
-  border: 1px solid var(--line);
-  background: var(--surface);
-  padding: 0.5rem 0.75rem;
-  color: var(--ink);
-  &:focus-visible {
-    outline-offset: -1px;
-  }
-}
-
-/* A line of text that turns into a field when you click it. */
+/* Text that turns into a field when you click it. */
 @utility quiet-field {
   width: 100%;
-  border-radius: 0.5rem;
   background: transparent;
-  padding: 0.25rem 0.5rem;
-  margin-inline: -0.5rem;
-  width: calc(100% + 1rem);
+  outline: none;
   resize: none;
   field-sizing: content;
-  &:hover {
-    background: var(--hover);
-  }
-  &:focus {
-    background: var(--surface);
-  }
 }
 
 @utility safe-bottom {
-  padding-bottom: max(0.5rem, env(safe-area-inset-bottom));
+  padding-bottom: env(safe-area-inset-bottom);
 }
 
 /* On touch screens there is no hover, so what hover reveals is always there. */
@@ -186,37 +242,35 @@
 
 .cm-editor {
   height: 100%;
-  font-size: 1rem;
+  font-size: 0.9375rem;
 }
 .cm-editor.cm-focused {
   outline: none;
 }
 .cm-editor .cm-scroller {
   font-family: var(--font-sans);
-  line-height: 1.65;
+  line-height: 1.6;
 }
 .cm-editor .cm-content {
-  padding: 0 0 40vh;
-  caret-color: var(--ink);
+  padding: 0 0 35vh;
+  caret-color: var(--foreground);
 }
 .cm-editor .cm-line {
-  padding: 0 2px;
+  padding: 0;
 }
 .cm-editor .cm-cursor {
-  border-left-color: var(--ink);
+  border-left-color: var(--foreground);
+}
+.cm-editor .cm-placeholder {
+  color: var(--fg-4);
 }
 
-@keyframes rise {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   ::before,
   ::after {
     animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
   }
 }

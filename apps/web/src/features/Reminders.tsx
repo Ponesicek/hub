@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { desktop } from "../desktop.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { count } from "../ui/format.ts";
-import { say } from "../ui/Toast.tsx";
+import { say } from "../ui/toast.ts";
 
 const FIRST_HOUR = 8;
 

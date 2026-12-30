@@ -23,16 +23,16 @@ export interface NoteEditorProps {
 const external = Annotation.define<boolean>();
 
 const highlight = HighlightStyle.define([
-  { tag: tags.heading1, fontFamily: "var(--font-display)", fontWeight: "700", fontSize: "1.5em" },
-  { tag: tags.heading2, fontFamily: "var(--font-display)", fontWeight: "700", fontSize: "1.25em" },
-  { tag: [tags.heading3, tags.heading4, tags.heading5, tags.heading6], fontFamily: "var(--font-display)", fontWeight: "700", fontSize: "1.1em" },
-  { tag: tags.strong, fontWeight: "700" },
+  { tag: tags.heading1, fontWeight: "600", fontSize: "1.267em", letterSpacing: "-0.014em" },
+  { tag: tags.heading2, fontWeight: "600", fontSize: "1.133em", letterSpacing: "-0.012em" },
+  { tag: [tags.heading3, tags.heading4, tags.heading5, tags.heading6], fontWeight: "600" },
+  { tag: tags.strong, fontWeight: "600" },
   { tag: tags.emphasis, fontStyle: "italic" },
   { tag: tags.strikethrough, textDecoration: "line-through" },
-  { tag: [tags.link, tags.url], color: "var(--focus)", textDecoration: "underline" },
+  { tag: [tags.link, tags.url], color: "var(--accent-text)" },
   { tag: tags.monospace, fontFamily: "ui-monospace, monospace", fontSize: "0.92em" },
-  { tag: tags.quote, color: "var(--muted)" },
-  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: "var(--muted)" },
+  { tag: tags.quote, color: "var(--fg-3)" },
+  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: "var(--fg-4)", fontWeight: "400" },
 ]);
 
 class CheckboxWidget extends WidgetType {
@@ -52,7 +52,7 @@ class CheckboxWidget extends WidgetType {
     box.checked = this.task?.place === "done";
     box.disabled = this.task === undefined;
     box.setAttribute("aria-label", `Done: ${this.task?.title ?? "deleted task"}`);
-    box.style.cssText = "width:1.05em;height:1.05em;margin:0 .15em 0 0;vertical-align:-.15em;accent-color:var(--strong);cursor:pointer";
+    box.style.cssText = "width:1.05em;height:1.05em;margin:0 .15em 0 0;vertical-align:-.15em;accent-color:var(--primary)";
     box.addEventListener("mousedown", (event) => event.preventDefault());
     box.addEventListener("click", (event) => {
       event.preventDefault();
@@ -81,7 +81,7 @@ class OpenWidget extends WidgetType {
     button.type = "button";
     button.textContent = this.label;
     button.style.cssText =
-      "margin-left:.6em;padding:0 .5em;border-radius:.4em;background:var(--hover);color:var(--muted);font-size:.8125rem;line-height:1.5rem";
+      "margin-left:.6em;padding:0 .45em;border-radius:4px;background:var(--selected);color:var(--fg-3);font-size:.75rem;line-height:1.25rem";
     button.addEventListener("click", this.open);
     return button;
   }
@@ -108,7 +108,7 @@ const taskLines = (tasks: ReadonlyMap<string, TaskRec>, handlers: { readonly cur
         const found = tasks.get(id);
         const task = found?.deletedAt === null ? found : undefined;
         if (task?.place === "done") {
-          builder.add(line.from, line.from, Decoration.line({ attributes: { style: "color:var(--muted);text-decoration:line-through" } }));
+          builder.add(line.from, line.from, Decoration.line({ attributes: { style: "color:var(--fg-3)" } }));
         }
         const box = line.from + bullet.length;
         builder.add(line.from + bullet.search(/\S/), box + 3, Decoration.replace({ widget: new CheckboxWidget(task, () => handlers.current.onToggle(id)) }));
@@ -191,7 +191,7 @@ export const NoteEditor = ({ value, onChange, onTask, onToggle, onOpen }: NoteEd
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
           EditorView.contentAttributes.of({ "aria-label": "Note", spellcheck: "true" }),
-          placeholder("Write here. Ctrl Enter turns a line into a task."),
+          placeholder("Write something. Ctrl Enter turns a line into a task…"),
           part.of(taskLines(initial.current.tasks, handlers)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((item) => item.annotation(external) === true)) {

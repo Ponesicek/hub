@@ -1,33 +1,38 @@
-import { activityOf, activeProjects, inboxView } from "@hub/domain/views";
+import { activeProjects, activityOf, inboxView } from "@hub/domain/views";
 import { Link, Outlet, useSearch } from "@tanstack/react-router";
-import { CalendarCheck, CloudOff, Folder, Inbox, Plus, Search, Settings } from "lucide-react";
+import { CircleDot, CloudOff, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
+
+import { IconButton } from "~/components/icon-button.tsx";
+import { ProjectMark } from "~/components/project-mark.tsx";
+import { StatusIcon } from "~/components/status-icon.tsx";
+import { Toaster } from "~/components/ui/toast.tsx";
 
 import { dialog } from "../actions.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
-import { Key } from "../ui/Button.tsx";
-import { Dialog } from "../ui/Dialog.tsx";
-import { Ribbon } from "../ui/Ribbon.tsx";
-import { say, Toaster, undoLast } from "../ui/Toast.tsx";
-import { CaptureBox } from "./CaptureBox.tsx";
+import { say, undoLast } from "../ui/toast.ts";
+import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
 import { Palette, palette } from "./Palette.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
 import { TaskPanel } from "./TaskPanel.tsx";
-import { focusRow } from "./TaskRow.tsx";
+import { focusRow, isBlocked } from "./TaskRow.tsx";
 
-const item = "flex min-h-9 items-center gap-3 rounded-lg px-2.5 hover:bg-hover data-[status=active]:bg-hover data-[status=active]:font-semibold";
+const navItem =
+  "group flex h-7 items-center gap-2 rounded-md px-2 text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-selected data-[status=active]:font-medium data-[status=active]:text-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3 data-[status=active]:[&>svg]:text-foreground";
 
 const ConnectionNote = () => {
   const { connection, unsent } = useSnapshot();
   const server = useServer();
   if (connection !== "offline") return null;
   return (
-    <p role="status" className="flex items-start gap-2 px-2.5 py-2 text-sm text-pretty text-muted">
-      <CloudOff size={16} className="mt-0.5 shrink-0" />
-      {server?.kind === "device" ? "The hub on this computer isn’t running." : "Offline."}{" "}
-      {unsent > 0 ? "Your changes are saved here and sent later." : ""}
+    <p role="status" className="flex items-start gap-2 px-2 py-2 text-xs text-pretty text-fg-3">
+      <CloudOff size={14} className="mt-px shrink-0" />
+      <span>
+        {server?.kind === "device" ? "The hub on this computer isn’t running." : "Offline."}{" "}
+        {unsent > 0 ? "Your changes are saved here and sent later." : ""}
+      </span>
     </p>
   );
 };
@@ -39,38 +44,49 @@ const Sidebar = () => {
   const projects = useMemo(() => activeProjects(state, today), [state, today]);
   const activity = useMemo(() => activityOf(state), [state]);
   return (
-    <nav aria-label="Main" className="hidden w-60 shrink-0 flex-col border-r border-line bg-side p-3 md:flex">
-      <button type="button" onClick={() => dialog.set({ type: "capture" })} className="mb-1 flex min-h-10 items-center gap-3 rounded-lg bg-strong px-2.5 font-semibold text-on-strong hover:opacity-90">
-        <Plus size={18} /> Add
-      </button>
-      <button type="button" onClick={() => palette.set(true)} className={`${item} mb-3 text-muted`}>
-        <Search size={17} /> <span className="flex-1 text-left">Search</span> <Key>Ctrl K</Key>
-      </button>
-      <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className={item}><CalendarCheck size={17} className="text-muted" /> Today</Link>
-      <Link to="/inbox" activeOptions={{ includeSearch: false }} className={item}>
-        <Inbox size={17} className="text-muted" /> <span className="flex-1">Inbox</span>
-        {inbox > 0 && <span className="text-sm font-semibold text-muted tabular-nums">{inbox}</span>}
-      </Link>
-      <Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} className={item}><Folder size={17} className="text-muted" /> Projects</Link>
-      <div className="mt-4 min-h-0 flex-1 overflow-y-auto">
-        {projects.map((project) => (
-          <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} className={item}>
-            <Ribbon color={project.color} className="mx-1.5 h-5 w-1.5" />
-            <span className="min-w-0 flex-1 truncate">{project.name}</span>
-            {(activity.get(project.id)?.inT3 ?? 0) > 0 && (
-              <span className="text-sm text-muted" title="In T3 Code">{activity.get(project.id)?.inT3}</span>
-            )}
-          </Link>
-        ))}
+    <nav aria-label="Main" className="hidden w-61 shrink-0 flex-col px-3 pt-2.5 pb-2 md:flex">
+      <div className="mb-3 flex h-7 items-center gap-0.5 pl-1.5">
+        <img src="/icon.svg" alt="" className="mr-2 size-5" />
+        <span className="flex-1 font-semibold">Hub</span>
+        <IconButton label="Search" shortcut="Ctrl K" onClick={() => palette.set(true)}><Search /></IconButton>
+        <IconButton label="Add" shortcut="Ctrl Shift Space" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
+      </div>
+      <div className="grid gap-px">
+        <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><CircleDot strokeWidth={1.75} /> Today</Link>
+        <Link to="/inbox" activeOptions={{ includeSearch: false }} className={navItem}>
+          <Inbox strokeWidth={1.75} /> <span className="flex-1">Inbox</span>
+          {inbox > 0 && <span className="text-xs text-fg-3 tabular-nums">{inbox}</span>}
+        </Link>
+        <Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><Box strokeWidth={1.75} /> Projects</Link>
+      </div>
+      {projects.length > 0 && <p className="mt-5 mb-1 px-2 text-xs font-medium text-fg-3">Your projects</p>}
+      <div className="-mx-1 grid min-h-0 flex-1 content-start gap-px overflow-y-auto px-1 pb-2">
+        {projects.map((project) => {
+          const inT3 = activity.get(project.id)?.inT3 ?? 0;
+          return (
+            <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} className={navItem}>
+              <ProjectMark color={project.color} />
+              <span className="min-w-0 flex-1 truncate">{project.name}</span>
+              {inT3 > 0 && (
+                <span className="flex items-center gap-1 text-xs text-fg-3 tabular-nums" title={`${inT3} in T3 Code`}>
+                  <StatusIcon place="t3" className="size-3" /> {inT3}
+                </span>
+              )}
+            </Link>
+          );
+        })}
       </div>
       <ConnectionNote />
-      <Link to="/settings" className={item}><Settings size={17} className="text-muted" /> Settings</Link>
+      <Link to="/settings" activeOptions={{ includeSearch: false }} className={navItem}><Settings strokeWidth={1.75} /> Settings</Link>
     </nav>
   );
 };
 
-const Tab = ({ to, label, children }: { readonly to: "/" | "/inbox" | "/projects" | "/settings"; readonly label: string; readonly children: ReactNode }) => (
-  <Link to={to} activeOptions={{ exact: to === "/", includeSearch: false }} className="flex min-h-13 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted data-[status=active]:font-semibold data-[status=active]:text-ink">
+const tab =
+  "flex h-13 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] leading-none text-fg-3 data-[status=active]:font-medium data-[status=active]:text-foreground [&>svg]:size-5";
+
+const Tab = ({ to, label, children }: { readonly to: "/" | "/inbox" | "/projects"; readonly label: string; readonly children: ReactNode }) => (
+  <Link to={to} activeOptions={{ exact: to === "/", includeSearch: false }} className={tab}>
     {children}
     {label}
   </Link>
@@ -79,16 +95,14 @@ const Tab = ({ to, label, children }: { readonly to: "/" | "/inbox" | "/projects
 const TabBar = () => {
   const { connection } = useSnapshot();
   return (
-    <div className="border-t border-line bg-side safe-bottom md:hidden">
-      {connection === "offline" && <p role="status" className="pt-1.5 text-center text-xs text-muted">Offline. Changes are sent later.</p>}
-      <nav aria-label="Main" className="flex items-center px-1">
-        <Tab to="/" label="Today"><CalendarCheck size={21} /></Tab>
-        <Tab to="/inbox" label="Inbox"><Inbox size={21} /></Tab>
-        <button type="button" aria-label="Add" onClick={() => dialog.set({ type: "capture" })} className="mx-2 grid size-12 place-items-center rounded-2xl bg-strong text-on-strong">
-          <Plus size={24} />
-        </button>
-        <Tab to="/projects" label="Projects"><Folder size={21} /></Tab>
-        <button type="button" onClick={() => palette.set(true)} className="flex min-h-13 flex-1 flex-col items-center justify-center gap-0.5 text-xs text-muted"><Search size={21} /> Search</button>
+    <div className="shrink-0 border-t bg-background safe-bottom md:hidden">
+      {connection === "offline" && <p role="status" className="pt-1.5 text-center text-xs text-fg-3">Offline. Changes are sent later.</p>}
+      <nav aria-label="Main" className="flex items-center">
+        <Tab to="/" label="Today"><CircleDot strokeWidth={1.75} /></Tab>
+        <Tab to="/inbox" label="Inbox"><Inbox strokeWidth={1.75} /></Tab>
+        <button type="button" onClick={() => dialog.set({ type: "capture" })} className={tab}><Plus strokeWidth={1.75} /> Add</button>
+        <Tab to="/projects" label="Projects"><Box strokeWidth={1.75} /></Tab>
+        <button type="button" onClick={() => palette.set(true)} className={tab}><Search strokeWidth={1.75} /> Search</button>
       </nav>
     </div>
   );
@@ -99,13 +113,13 @@ const isTyping = (target: EventTarget | null): boolean =>
 
 /** Places where the arrow keys already mean something. */
 const ownsArrows = (target: EventTarget | null): boolean =>
-  isTyping(target) || (target instanceof HTMLElement && target.closest("[data-task-row], [role='menu'], [role='listbox']") !== null);
+  isTyping(target) || (target instanceof HTMLElement && target.closest("[data-task-row], [data-owns-arrows], [role='menu'], [role='listbox']") !== null);
 
 const useGlobalKeys = () => {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       const command = event.ctrlKey || event.metaKey;
-      const blocked = document.querySelector('[role="dialog"]') !== null;
+      const blocked = isBlocked();
       if (command && event.shiftKey && event.code === "Space") {
         event.preventDefault();
         if (!blocked) dialog.set({ type: "capture" });
@@ -172,9 +186,10 @@ export const Shell = () => {
   return (
     <div className="flex h-full flex-col md:flex-row">
       <Sidebar />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {/* The page is a panel set into the window, and the sidebar is part of the window. */}
+      <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden bg-background md:my-2 md:mr-2 md:rounded-lg md:border">
         <div className="flex min-h-0 flex-1">
-          <main id="main" className="min-w-0 flex-1 overflow-y-auto">{loaded && <Outlet />}</main>
+          <main id="main" className="@container min-w-0 flex-1">{loaded && <Outlet />}</main>
           {selected !== undefined && selected.deletedAt === null && <TaskPanel key={selected.id} taskId={selected.id} />}
         </div>
         <StoppedQuestion />
@@ -183,12 +198,8 @@ export const Shell = () => {
       <Dialogs />
       <Palette />
       <Reminders />
-      {shared !== null && (
-        <Dialog open onClose={clearShared} title="Add to the hub">
-          <CaptureBox shared={shared} onDone={(message) => { clearShared(); if (message !== undefined) say(message); }} />
-        </Dialog>
-      )}
-      <Toaster />
+      <CaptureDialog open={shared !== null} {...(shared === null ? {} : { shared })} onDone={(message) => { clearShared(); if (message !== undefined) say(message); }} />
+      <Toaster align="end" />
     </div>
   );
 };

@@ -61,7 +61,7 @@ const capture = async (text: string) => {
   await page.keyboard.press("Control+Shift+Space");
   await page.getByLabel("What do you want to remember?").fill(text);
   await page.keyboard.press("Enter");
-  await page.getByRole("dialog").waitFor({ state: "detached" });
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
 };
 const go = (name: string, on = page) => on.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).first().click();
 
@@ -111,13 +111,13 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await capture("darker walls for the cave");
     await capture("buy milk");
     await go("Inbox");
-    await page.getByRole("button", { name: "Darker walls for the cave" }).first().waitFor();
+    await page.getByRole("button", { name: "Darker walls for the cave", exact: false }).first().waitFor();
     await page.keyboard.press("Enter");
     await page.getByText("Moved to Cave game").waitFor();
-    await page.locator("p", { hasText: "1 of 1" }).waitFor();
+    await page.getByRole("textbox", { name: "Task name" }).filter({ hasText: "Buy milk" }).waitFor();
     await page.keyboard.press("s");
     await page.getByRole("button", { name: /Tomorrow/ }).click();
-    await page.getByText("Nothing to sort").waitFor();
+    await page.getByText("The rest is hidden until its date.").waitFor();
     await page.getByRole("heading", { name: "Hidden until later" }).waitFor();
   });
 
@@ -125,7 +125,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await page.keyboard.press("Control+Shift+Space");
     await page.getByLabel("What do you want to remember?").fill("half a th");
     await page.keyboard.press("Escape");
-    await page.getByRole("dialog").waitFor({ state: "detached" });
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
     await page.keyboard.press("Control+Shift+Space");
     expect(await page.getByLabel("What do you want to remember?").inputValue()).toBe("half a th");
     await page.getByLabel("What do you want to remember?").fill("");
@@ -157,7 +157,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
 
   it("gives a task to T3 Code and follows its pull request to done", async () => {
     await go("Settings");
-    await page.getByLabel("T3 Code command").fill(`"${process.execPath}" "${join(root, "t3.mjs")}"`);
+    await page.getByLabel("T3 Code command", { exact: true }).fill(`"${process.execPath}" "${join(root, "t3.mjs")}"`);
     await page.getByRole("button", { name: "Save", exact: true }).first().click();
     await page.getByRole("button", { name: "Test T3 Code" }).click();
     await page.getByText("Found t3 fake").waitFor();
@@ -183,7 +183,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     // The hub looks every 30 seconds; starting it again makes it look now.
     await stopServer();
     await startServer();
-    await row("Bats follow").getByText("#42, open").waitFor({ timeout: 15_000 });
+    await row("Bats follow").getByRole("link", { name: "Pull request #42, open" }).waitFor({ timeout: 15_000 });
     pullRequest("merged");
     await stopServer();
     await startServer();
@@ -217,7 +217,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await page.getByRole("complementary", { name: /Darker walls/ }).waitFor();
     await page.getByLabel("Details").fill("Much darker");
     await page.keyboard.press("Control+Enter");
-    await page.getByRole("button", { name: "Close (Esc)" }).click();
+    await page.getByRole("button", { name: "Close", exact: true }).click();
     await page.keyboard.press("Control+k");
     await page.getByRole("combobox").fill("pause cave");
     await page.keyboard.press("Enter");

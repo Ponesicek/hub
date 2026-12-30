@@ -5,31 +5,35 @@ import { visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { useState } from "react";
 
+import { Field, Modal, Toggle } from "~/components/form.tsx";
+import { ProjectMark } from "~/components/project-mark.tsx";
+import { StatusIcon } from "~/components/status-icon.tsx";
+import { Button } from "~/components/ui/button.tsx";
+import { Input } from "~/components/ui/input.tsx";
+import { Kbd } from "~/components/ui/kbd.tsx";
+
 import { chooseProject, dialog, freeColor, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
-import { Button, Key } from "../ui/Button.tsx";
-import { Dialog } from "../ui/Dialog.tsx";
 import { nextMondayAfter, relativeDay } from "../ui/format.ts";
-import { Ribbon } from "../ui/Ribbon.tsx";
-import { Switch } from "../ui/Switch.tsx";
-import { say, sayDone, sayProblem } from "../ui/Toast.tsx";
-import { CaptureBox } from "./CaptureBox.tsx";
+import { say, sayDone, sayProblem } from "../ui/toast.ts";
+import { CaptureDialog } from "./CaptureBox.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
 const close = () => dialog.set(null);
-const choice = "flex min-h-11 w-full items-center gap-3 rounded-xl px-3 text-left hover:bg-hover";
+const choice =
+  "flex min-h-8.5 w-full items-center gap-2.5 rounded-md px-2 text-left text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:bg-selected focus-visible:text-foreground pointer-coarse:min-h-11";
 
 const SwapDialog = ({ taskId, projectId }: Extract<DialogState, { type: "swap" }>) => {
   const state = useHubState();
   return (
-    <Dialog open onClose={close} title="Today is full">
-      <p className="mb-2 text-muted">Which one goes back to Next to make room for “{state.task.get(taskId)?.title}”?</p>
-      {Rules.todayTasks(state).map((task) => (
+    <Modal onClose={close} title="Today is full">
+      <p className="text-pretty text-fg-3">Which one goes back to Next to make room for “{state.task.get(taskId)?.title}”?</p>
+      <div className="-mx-2">{Rules.todayTasks(state).map((task) => (
         <button key={task.id} type="button" className={choice} onClick={() => { close(); swapToday(taskId, task.id, projectId); }}>
-          <Ribbon color={state.project.get(task.projectId ?? "")?.color} /> <span className="min-w-0 wrap-anywhere">{task.title}</span>
+          <StatusIcon place="today" /> <span className="min-w-0 wrap-anywhere">{task.title}</span>
         </button>
-      ))}
-    </Dialog>
+      ))}</div>
+    </Modal>
   );
 };
 
@@ -50,18 +54,18 @@ const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project"
     chooseProject(task, projectId, after);
   };
   return (
-    <Dialog open onClose={close} title={titles[after]}>
-      <div onKeyDown={(event) => /^[1-9]$/.test(event.key) && pick(projects[Number(event.key) - 1]?.id)}>
+    <Modal onClose={close} title={titles[after]}>
+      <div className="-mx-2" onKeyDown={(event) => /^[1-9]$/.test(event.key) && pick(projects[Number(event.key) - 1]?.id)}>
         {projects.map((project, index) => (
           <button key={project.id} type="button" className={choice} onClick={() => pick(project.id)}>
-            <Ribbon color={project.color} /> <span className="flex-1">{project.name}</span> {index < 9 && <Key>{index + 1}</Key>}
+            <ProjectMark color={project.color} /> <span className="flex-1">{project.name}</span> {index < 9 && <Kbd>{index + 1}</Kbd>}
           </button>
         ))}
-        <button type="button" className={`${choice} text-muted`} onClick={() => dialog.set({ type: "new-project", taskId, after })}>
-          <Ribbon color={undefined} /> New project
+        <button type="button" className={`${choice} text-fg-3`} onClick={() => dialog.set({ type: "new-project", taskId, after })}>
+          <ProjectMark color={undefined} /> New project
         </button>
       </div>
-    </Dialog>
+    </Modal>
   );
 };
 
@@ -92,7 +96,7 @@ const NewProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "new-p
     else void navigate({ to: "/projects/$projectId", params: { projectId: id } });
   };
   return (
-    <Dialog open onClose={close} title="New project">
+    <Modal onClose={close} title="New project">
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -100,18 +104,18 @@ const NewProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "new-p
           submit(new FormData(event.currentTarget)).catch(sayProblem);
         }}
       >
-        <label className="font-semibold">Name<input name="name" required maxLength={200} className="field mt-1 font-normal" /></label>
-        <label className="font-semibold">Goal<input name="goal" placeholder="One small game that friends finish" className="field mt-1 font-normal" /></label>
-        <label className="font-semibold">Finished when<input name="finishedWhen" placeholder="Three caves, one ending, a download page" className="field mt-1 font-normal" /></label>
+        <Field label="Name" name="name" required maxLength={200} />
+        <Field label="Goal" name="goal" placeholder="One small game that friends finish" />
+        <Field label="Finished when" name="finishedWhen" placeholder="Three caves, one ending, a download page" />
         <ColorPicker value={color} onChange={setColor} />
         {server?.kind === "device" && <FolderField value={folder} onChange={setFolder} />}
-        <Switch checked={asks} onChange={setAsks} hint="Adds “open a pull request” to the first message.">Ask T3 Code for a pull request</Switch>
+        <Toggle checked={asks} onChange={setAsks} label="Ask T3 Code for a pull request" hint="Adds “open a pull request” to the first message." />
         <div className="flex justify-end gap-2">
-          <Button look="quiet" onClick={close}>Cancel</Button>
-          <Button type="submit" look="strong">Create</Button>
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="submit">Create</Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 };
 
@@ -128,15 +132,15 @@ const FolderDialog = ({ projectId, handOver: taskId }: Extract<DialogState, { ty
     else await hub.call((rpc) => rpc.OpenProject({ projectId }));
   };
   return (
-    <Dialog open onClose={close} title={`Where is ${project?.name ?? "the project"}'s code?`}>
+    <Modal onClose={close} title={`Where is ${project?.name ?? "the project"}'s code?`}>
       <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); submit().catch(sayProblem); }}>
         <FolderField value={folder} onChange={setFolder} />
         <div className="flex justify-end gap-2">
-          <Button look="quiet" onClick={close}>Cancel</Button>
-          <Button type="submit" look="strong">{taskId === undefined ? "Save and open" : "Save and give to T3 Code"}</Button>
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="submit">{taskId === undefined ? "Save and open" : "Save and give to T3 Code"}</Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 };
 
@@ -144,7 +148,7 @@ const SplitDialog = ({ taskId }: Extract<DialogState, { type: "split" }>) => {
   const state = useHubState();
   const [text, setText] = useState("");
   return (
-    <Dialog open onClose={close} title="Split it up">
+    <Modal onClose={close} title="Split it up">
       <form
         className="grid gap-3"
         onSubmit={(event) => {
@@ -156,14 +160,14 @@ const SplitDialog = ({ taskId }: Extract<DialogState, { type: "split" }>) => {
           sayDone("The parts are at the top of Next");
         }}
       >
-        <p className="text-muted">Write the smaller steps of “{state.task.get(taskId)?.title}”, one on each line. They replace it.</p>
-        <textarea aria-label="Smaller steps" value={text} onChange={(event) => setText(event.target.value)} rows={5} className="field resize-y" />
+        <p className="text-fg-3">Write the smaller steps of “{state.task.get(taskId)?.title}”, one on each line. They replace it.</p>
+        <textarea aria-label="Smaller steps" value={text} onChange={(event) => setText(event.target.value)} rows={5} className="w-full resize-y rounded-md border border-input bg-control px-2.5 py-2 outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:text-base" />
         <div className="flex justify-end gap-2">
-          <Button look="quiet" onClick={close}>Cancel</Button>
-          <Button type="submit" look="strong">Split</Button>
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="submit">Split</Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 };
 
@@ -175,25 +179,25 @@ const DayChoices = ({ onPick, more }: { readonly onPick: (day: string | null) =>
     { label: "In a month", day: addDays(today, 30) },
   ];
   return (
-    <>
+    <div className="-mx-2">
       {options.map(({ label, day }) => (
         <button key={label} type="button" className={choice} onClick={() => onPick(day)}>
-          <span className="flex-1">{label}</span> <span className="text-sm text-muted">{relativeDay(day, today)}</span>
+          <span className="flex-1">{label}</span> <span className="text-xs text-fg-3">{relativeDay(day, today)}</span>
         </button>
       ))}
       <form
-        className="mt-2 flex gap-2 px-3"
+        className="mt-1 flex gap-2 px-2"
         onSubmit={(event) => {
           event.preventDefault();
           const day = String(new FormData(event.currentTarget).get("day") ?? "");
           if (/^\d{4}-\d{2}-\d{2}$/.test(day)) onPick(day);
         }}
       >
-        <input type="date" name="day" aria-label="Another day" min={addDays(today, 1)} required className="field" />
-        <Button type="submit">Choose</Button>
+        <Input type="date" name="day" aria-label="Another day" min={addDays(today, 1)} required />
+        <Button type="submit" variant="outline" className="h-8">Choose</Button>
       </form>
       {more !== undefined && <button type="button" className={`${choice} mt-2`} onClick={() => onPick(more.day)}>{more.label}</button>}
-    </>
+    </div>
   );
 };
 
@@ -201,7 +205,7 @@ const DateDialog = ({ taskId }: Extract<DialogState, { type: "date" }>) => {
   const task = useHubState().task.get(taskId);
   if (task === undefined) return null;
   return (
-    <Dialog open onClose={close} title={task.place === "inbox" ? "Hide it until when?" : "Remind you when?"}>
+    <Modal onClose={close} title={task.place === "inbox" ? "Hide it until when?" : "Remind you when?"}>
       <DayChoices
         onPick={(day) => {
           close();
@@ -209,14 +213,14 @@ const DateDialog = ({ taskId }: Extract<DialogState, { type: "date" }>) => {
         }}
         more={task.date === null ? undefined : { label: "Remove the date", day: null }}
       />
-    </Dialog>
+    </Modal>
   );
 };
 
 const PauseDialog = ({ projectId }: Extract<DialogState, { type: "pause" }>) => {
   const project = useHubState().project.get(projectId);
   return (
-    <Dialog open onClose={close} title={`Pause ${project?.name ?? "project"} until when?`}>
+    <Modal onClose={close} title={`Pause ${project?.name ?? "project"} until when?`}>
       <DayChoices
         onPick={(day) => {
           close();
@@ -225,7 +229,7 @@ const PauseDialog = ({ projectId }: Extract<DialogState, { type: "pause" }>) => 
         }}
         more={{ label: "Until I start it again", day: null }}
       />
-    </Dialog>
+    </Modal>
   );
 };
 
@@ -233,11 +237,7 @@ export const Dialogs = () => {
   const current = dialog.use();
   switch (current?.type) {
     case "capture":
-      return (
-        <Dialog open onClose={close} title="Add something">
-          <CaptureBox onDone={(message) => { close(); if (message !== undefined) say(message); }} />
-        </Dialog>
-      );
+      return <CaptureDialog open onDone={(message) => { close(); if (message !== undefined) say(message); }} />;
     case "swap":
       return <SwapDialog {...current} />;
     case "project":

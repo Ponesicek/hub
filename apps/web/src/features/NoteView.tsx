@@ -3,20 +3,23 @@ import { dayOf } from "@hub/domain/days";
 import { noteVersions, plainMarkdown } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
-import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronLeft, Ellipsis } from "lucide-react";
+import { useNavigate } from "@tanstack/react-router";
+import { Ellipsis } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import { Modal } from "~/components/form.tsx";
+import { IconButton } from "~/components/icon-button.tsx";
+import { Button } from "~/components/ui/button.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
 import { finish, reopen } from "../actions.ts";
 import { authorName, hub, useHubState, useToday } from "../hub.ts";
-import { Button, IconButton } from "../ui/Button.tsx";
-import { Dialog } from "../ui/Dialog.tsx";
 import { clockTime, relativeDay } from "../ui/format.ts";
-import { Menu, MenuItem, MenuLine } from "../ui/Menu.tsx";
 import { QuietField } from "../ui/QuietField.tsx";
-import { say, sayDone, sayProblem } from "../ui/Toast.tsx";
+import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { NoteEditor } from "./NoteEditor.tsx";
-import { Empty } from "./Page.tsx";
+import { Empty, Page, PageTitle } from "./Page.tsx";
+import { Crumbs } from "./ProjectView.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
 
 const SAVE_AFTER_MS = 900;
@@ -85,22 +88,22 @@ const Conflict = ({ noteId }: { readonly noteId: string }) => {
     sayDone(label);
   };
   return (
-    <section className="rounded-2xl border border-line p-4 md:p-6">
-      <h2 className="text-xl font-bold">This note was edited in two places</h2>
-      <p className="mt-1 max-w-prose text-muted">Both texts are here. Keep one, or keep both and tidy up afterwards.</p>
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
+    <section className="rounded-lg border p-4">
+      <h2 className="text-md font-semibold">This note was edited in two places</h2>
+      <p className="mt-0.5 text-fg-3">Both texts are here. Keep one, or keep both and tidy up afterwards.</p>
+      <div className="mt-4 grid gap-3 @2xl:grid-cols-2">
         {versions.map((version) => (
-          <article key={version.id} className="flex flex-col rounded-xl bg-surface p-4">
-            <h3 className="font-bold">{version.author || "Unknown device"}</h3>
-            <p className="text-sm text-muted">
+          <article key={version.id} className="flex flex-col rounded-md border bg-group p-3">
+            <h3 className="font-medium">{version.author || "Unknown device"}</h3>
+            <p className="text-xs text-fg-3">
               {relativeDay(dayOf(version.createdAt), today)}, {clockTime(version.createdAt)}
             </p>
             <pre className="my-3 max-h-96 flex-1 overflow-auto font-sans whitespace-pre-wrap wrap-anywhere">{plainMarkdown(state, version.body)}</pre>
-            <Button onClick={() => choose(version.body, "Kept one text")}>Keep this one</Button>
+            <Button variant="outline" onClick={() => choose(version.body, "Kept one text")}>Keep this one</Button>
           </article>
         ))}
       </div>
-      <Button className="mt-4" onClick={() => choose(versions.map((version) => version.body).join("\n\n---\n\n"), "Kept both texts")}>
+      <Button className="mt-3" variant="outline" onClick={() => choose(versions.map((version) => version.body).join("\n\n---\n\n"), "Kept both texts")}>
         Keep both
       </Button>
     </section>
@@ -125,11 +128,11 @@ const History = ({ noteId, onClose }: { readonly noteId: string; readonly onClos
   }, [noteId, onClose]);
   const version = versions?.[shown];
   return (
-    <Dialog open onClose={onClose} title="Older versions" wide>
+    <Modal onClose={onClose} title="Older versions" className="max-w-4xl">
       {versions === null ? (
-        <p className="py-10 text-center text-muted">Loading</p>
+        <p className="py-10 text-center text-fg-3">Loading</p>
       ) : (
-        <div className="grid gap-4 md:grid-cols-[14rem_1fr]">
+        <div className="grid gap-4 md:grid-cols-[13rem_1fr]">
           <ul className="max-h-40 overflow-y-auto md:max-h-[52vh]">
             {versions.map((item, index) => (
               <li key={item.id}>
@@ -137,16 +140,16 @@ const History = ({ noteId, onClose }: { readonly noteId: string; readonly onClos
                   type="button"
                   aria-pressed={index === shown}
                   onClick={() => setShown(index)}
-                  className={`w-full rounded-lg px-3 py-2 text-left hover:bg-hover ${index === shown ? "bg-hover font-semibold" : ""}`}
+                  className={`w-full rounded-md px-2.5 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring ${index === shown ? "bg-selected" : "text-fg-2"}`}
                 >
                   {relativeDay(dayOf(item.createdAt), today)}, {clockTime(item.createdAt)}
-                  <span className="block text-sm font-normal text-muted">{index === 0 ? "Now" : item.author}</span>
+                  <span className="block text-xs text-fg-3">{index === 0 ? "Now" : item.author}</span>
                 </button>
               </li>
             ))}
           </ul>
           <div>
-            <pre className="max-h-[46vh] overflow-auto rounded-xl bg-bg p-4 font-sans whitespace-pre-wrap wrap-anywhere">
+            <pre className="max-h-[46vh] overflow-auto rounded-md border p-4 text-base font-sans whitespace-pre-wrap wrap-anywhere">
               {version === undefined ? "" : plainMarkdown(state, version.body) || "Empty"}
             </pre>
             {version !== undefined && shown > 0 && (
@@ -164,7 +167,7 @@ const History = ({ noteId, onClose }: { readonly noteId: string; readonly onClos
           </div>
         </div>
       )}
-    </Dialog>
+    </Modal>
   );
 };
 
@@ -178,7 +181,7 @@ export const NoteView = ({ projectId, noteId }: { readonly projectId: string; re
   const project = state.project.get(projectId);
   const note = state.note.get(noteId);
   if (note === undefined || note.deletedAt !== null || project === undefined) {
-    return <div className="mx-auto max-w-3xl px-4 pt-10"><Empty>This note isn't here any more. If you deleted it, look in the bin.</Empty></div>;
+    return <Page title={<PageTitle>Note</PageTitle>}><Empty title="This note isn’t here any more">If you deleted it, look in the bin.</Empty></Page>;
   }
 
   const download = () => {
@@ -190,34 +193,37 @@ export const NoteView = ({ projectId, noteId }: { readonly projectId: string; re
   };
 
   return (
-    <div className="mx-auto w-full max-w-3xl px-4 pt-4 pb-24 md:px-8 md:pt-8">
-      <div className="mb-4 flex items-center justify-between">
-        <Link to="/projects/$projectId" params={{ projectId }} className="-ml-2 flex min-h-9 items-center gap-1 rounded-lg pr-3 pl-1 text-muted hover:bg-hover hover:text-ink">
-          <ChevronLeft size={18} /> {project.name}
-        </Link>
-        <Menu trigger={<IconButton label="More"><Ellipsis size={19} /></IconButton>}>
-          <MenuItem onSelect={() => { save(); setShowsHistory(true); }}>Older versions</MenuItem>
-          <MenuItem onSelect={download}>Download as Markdown</MenuItem>
-          <MenuLine />
-          <MenuItem
-            danger
-            onSelect={() => {
-              save();
-              hub.act(Rules.removeNote(noteId, Date.now()), `Deleted ${note.title}`);
-              sayDone("Moved to the bin");
-              void navigate({ to: "/projects/$projectId", params: { projectId } });
-            }}
-          >
-            Delete note
-          </MenuItem>
-        </Menu>
-      </div>
+    <Page
+      title={<Crumbs project={project}><PageTitle>{note.title}</PageTitle></Crumbs>}
+      actions={
+        <DropdownMenu>
+          <DropdownMenuTrigger render={<IconButton label="Note options"><Ellipsis /></IconButton>} />
+          <DropdownMenuContent align="end">
+            <DropdownMenuItem onSelect={() => { save(); setShowsHistory(true); }}>Older versions</DropdownMenuItem>
+            <DropdownMenuItem onSelect={download}>Download as Markdown</DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              variant="destructive"
+              onSelect={() => {
+                save();
+                hub.act(Rules.removeNote(noteId, Date.now()), `Deleted ${note.title}`);
+                sayDone("Moved to the bin");
+                void navigate({ to: "/projects/$projectId", params: { projectId } });
+              }}
+            >
+              Delete note
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      }
+    >
+      <div className="mx-auto max-w-180 px-8 pt-12 max-md:px-4 max-md:pt-6">
       <QuietField
         label="Note name"
         value={note.title}
         required
         onSave={(title) => hub.act(Rules.renameNote(noteId, title), "Renamed a note")}
-        className="mb-4 font-display text-3xl leading-tight font-bold tracking-tight"
+        className="mb-4 text-title font-semibold tracking-[-0.018em]"
       />
       {noteVersions(state, noteId).length > 1 ? (
         <Conflict noteId={noteId} />
@@ -240,7 +246,8 @@ export const NoteView = ({ projectId, noteId }: { readonly projectId: string; re
           onOpen={(id) => open(id)}
         />
       )}
+      </div>
       {showsHistory && <History noteId={noteId} onClose={closeHistory} />}
-    </div>
+    </Page>
   );
 };

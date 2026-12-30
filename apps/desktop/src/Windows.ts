@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { Backend } from "./Backend.ts";
 import { Preferences } from "./Preferences.ts";
 
-const CAPTURE = { width: 640, height: 118, maxHeight: 420 };
+const CAPTURE = { width: 640, height: 104, maxHeight: 420 };
 
 /** The main window and the capture box. Both stay loaded, so they appear at once. */
 export class Windows extends Context.Service<
@@ -39,7 +39,7 @@ const make = Effect.gen(function* () {
   const saved = yield* preferences.get;
   const runFork = Effect.runForkWith(yield* Effect.context<never>());
   const startsHidden = process.argv.includes("--hidden") || process.argv.includes("--capture");
-  const background = () => (nativeTheme.shouldUseDarkColors ? "#0a1a18" : "#f3f8f4");
+  const background = () => (nativeTheme.shouldUseDarkColors ? "#08090a" : "#f5f5f6");
 
   session.defaultSession.setPermissionRequestHandler((_contents, permission, decide) => {
     decide(permission === "clipboard-sanitized-write" || permission === "notifications");

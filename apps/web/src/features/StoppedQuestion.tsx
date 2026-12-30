@@ -2,10 +2,12 @@ import * as Rules from "@hub/domain/rules";
 import { X } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { IconButton } from "~/components/icon-button.tsx";
+import { ProjectMark } from "~/components/project-mark.tsx";
+import { Button } from "~/components/ui/button.tsx";
+
 import { stoppedQuestion } from "../actions.ts";
 import { hub, serverInfo, useHubState } from "../hub.ts";
-import { Button, IconButton } from "../ui/Button.tsx";
-import { Ribbon } from "../ui/Ribbon.tsx";
 
 const IGNORED_AFTER_MS = 25_000;
 
@@ -39,21 +41,21 @@ const Question = ({ projectId }: { readonly projectId: string }) => {
         event.stopPropagation();
         if (event.key === "Escape") stoppedQuestion.set(null);
       }}
-      className="flex animate-[rise_.18s_ease-out] items-center gap-3 border-t border-line bg-surface px-4 py-2.5 md:px-6"
+      className="flex min-h-11 shrink-0 items-center gap-2.5 border-t bg-group py-1.5 pr-2 pl-5 max-md:pl-4"
     >
-      <Ribbon color={project.color} className="h-6 w-1.5" />
+      <ProjectMark color={project.color} />
       <label className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3">
-        <span className="font-semibold">Where did you stop in {project.name}?</span>
+        <span className="font-medium">Where did you stop in {project.name}?</span>
         <input
           value={text}
           onFocus={() => setTouched(true)}
           onChange={(event) => setText(event.target.value)}
           placeholder={suggestion || "The second cave has walls but nothing in it"}
-          className="min-h-9 min-w-48 flex-1 bg-transparent outline-none"
+          className="h-7 min-w-48 flex-1 bg-transparent outline-none pointer-coarse:h-10 pointer-coarse:text-base"
         />
       </label>
-      <Button type="submit" size="small">Save</Button>
-      <IconButton label="Skip" onClick={() => stoppedQuestion.set(null)}><X size={17} /></IconButton>
+      <Button type="submit" size="sm" variant="outline">Save</Button>
+      <IconButton label="Skip" onClick={() => stoppedQuestion.set(null)}><X /></IconButton>
     </form>
   );
 };

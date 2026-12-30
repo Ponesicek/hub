@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 
+import { Button } from "~/components/ui/button.tsx";
+import { Input } from "~/components/ui/input.tsx";
+
 import { hub } from "../hub.ts";
-import { Button } from "../ui/Button.tsx";
 
 const messages = { "wrong-key": "That key isn’t right.", unreachable: "Couldn’t reach the hub. Try again." } as const;
 
@@ -21,7 +23,7 @@ export const SignIn = () => {
   return (
     <main className="grid min-h-full place-items-center p-6">
       <form
-        className="w-full max-w-sm"
+        className="w-full max-w-72"
         onSubmit={(event) => {
           event.preventDefault();
           setBusy(true);
@@ -33,12 +35,12 @@ export const SignIn = () => {
           });
         }}
       >
-        <img src="/icon.svg" alt="" className="size-14" />
-        <h1 className="mt-5 text-3xl font-bold tracking-tight">Open your hub</h1>
-        <p className="mt-1 mb-5 text-pretty text-muted">Scan the code in the hub’s settings on your computer, or type the key here.</p>
-        <label className="font-semibold">Key<input ref={input} type="password" autoComplete="current-password" required className="field mt-1 font-normal" /></label>
-        {problem !== null && <p role="alert" className="mt-2 text-danger">{messages[problem]}</p>}
-        <Button type="submit" look="strong" className="mt-4 w-full" disabled={busy}>Open</Button>
+        <img src="/icon.svg" alt="" className="size-10" />
+        <h1 className="mt-5 text-title font-semibold tracking-[-0.018em]">Open your hub</h1>
+        <p className="mt-1 mb-5 text-pretty text-fg-3">Scan the code in the hub’s settings on your computer, or type the key here.</p>
+        <label className="font-medium">Key<Input ref={input} type="password" autoComplete="current-password" required className="mt-1.5" /></label>
+        {problem !== null && <p role="alert" className="mt-2 text-destructive">{messages[problem]}</p>}
+        <Button type="submit" className="mt-3 h-8 w-full" disabled={busy}>Open</Button>
       </form>
     </main>
   );

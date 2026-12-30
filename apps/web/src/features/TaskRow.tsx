@@ -1,14 +1,21 @@
-import type { ProjectColor } from "@hub/contracts/model";
-import type { TaskRec } from "@hub/domain/views";
+import type { PullRequest } from "@hub/contracts/model";
+import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { ArrowUpRight, Calendar, Check, Image, Undo2 } from "lucide-react";
-import { memo, type KeyboardEvent, type ReactNode } from "react";
+import { ArrowUpRight, GitMerge, GitPullRequest, GitPullRequestClosed, Paperclip, Undo2 } from "lucide-react";
+import { memo, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+
+import { IconButton } from "~/components/icon-button.tsx";
+import { ProjectMark } from "~/components/project-mark.tsx";
+import { StatusIcon } from "~/components/status-icon.tsx";
+import { Button } from "~/components/ui/button.tsx";
+import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { finish, handOver, putBack, remove, reopen, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
-import { Button, IconButton, Key } from "../ui/Button.tsx";
 import { relativeDay } from "../ui/format.ts";
-import { Ribbon } from "../ui/Ribbon.tsx";
+
+/** Whether a dialog or menu is open and owns the keyboard. */
+export const isBlocked = (): boolean => document.querySelector("dialog[open], [role='dialog'], [role='menu']") !== null;
 
 /** Opens a task beside the current page, so closing it returns you to where you were. */
 export const useOpenTask = () => {
@@ -34,7 +41,7 @@ const keepFocus = (row: HTMLElement, action: () => void): void => {
   action();
   requestAnimationFrame(() => {
     // Only when the row took the focus away with it; you may already be somewhere else.
-    if (document.activeElement !== document.body || document.querySelector('[role="dialog"]') !== null) return;
+    if (document.activeElement !== document.body || isBlocked()) return;
     const find = (id: string | undefined) => rows().find((item) => item.dataset["taskRow"] === id);
     (find(own) ?? find(heir))?.focus();
   });
@@ -66,48 +73,77 @@ export const taskKeys = (event: KeyboardEvent<HTMLElement>, task: TaskRec, open:
   }
 };
 
-export const DoneBox = ({ task }: { readonly task: TaskRec }) => (
-  <button
-    type="button"
-    tabIndex={-1}
-    aria-label={task.place === "done" ? `Reopen ${task.title}` : `Finish ${task.title}`}
-    title={task.place === "done" ? "Reopen" : "Done (Space)"}
-    onClick={(event) => {
-      event.stopPropagation();
-      if (task.place === "done") reopen(task);
-      else finish(task);
-    }}
-    className="group/box -m-2 grid size-10 shrink-0 place-items-center"
-  >
-    <span
-      className={`grid size-5 place-items-center rounded-md border-2 transition-colors ${
-        task.place === "done" ? "border-strong bg-strong text-on-strong" : "border-muted/60 text-transparent group-hover/box:border-strong group-hover/box:text-strong"
-      }`}
-    >
-      <Check size={14} strokeWidth={3} />
-    </span>
-  </button>
-);
+const only = (action: () => void) => (event: MouseEvent) => {
+  event.stopPropagation();
+  action();
+};
 
-export const T3Status = ({ task }: { readonly task: TaskRec }) => {
+/** The status mark. Pressing it finishes the task, and pointing at it shows that it will. */
+export const StatusButton = ({ task }: { readonly task: TaskRec }) => {
+  const done = task.place === "done";
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      aria-label={done ? `Reopen ${task.title}` : `Finish ${task.title}`}
+      title={done ? "Reopen" : "Done (Space)"}
+      onClick={only(() => (done ? reopen(task) : finish(task)))}
+      className="group/status -m-1.5 grid size-6.5 shrink-0 place-items-center rounded-md pointer-coarse:-m-3 pointer-coarse:size-10"
+    >
+      <StatusIcon place={task.place} failed={task.handoff?.status === "failed" && task.place === "t3"} className={done ? "" : "group-hover/status:hidden pointer-coarse:block!"} />
+      {!done && <StatusIcon place="done" className="hidden opacity-70 group-hover/status:block pointer-coarse:hidden!" />}
+    </button>
+  );
+};
+
+const pullRequestLooks = {
+  open: { Icon: GitPullRequest, color: "text-green" },
+  merged: { Icon: GitMerge, color: "text-accent-text" },
+  closed: { Icon: GitPullRequestClosed, color: "text-destructive" },
+} as const;
+
+export const PullRequestLink = ({ pullRequest, long = false }: { readonly pullRequest: PullRequest; readonly long?: boolean }) => {
+  const { Icon, color } = pullRequestLooks[pullRequest.state];
+  return (
+    <a
+      href={pullRequest.url}
+      target="_blank"
+      rel="noreferrer"
+      aria-label={`Pull request #${pullRequest.number}, ${pullRequest.state}`}
+      title={`Pull request #${pullRequest.number}, ${pullRequest.state}`}
+      onClick={(event) => event.stopPropagation()}
+      className="flex h-6 shrink-0 items-center gap-1 rounded-md px-1.5 text-xs text-fg-2 tabular-nums hover:bg-selected hover:text-foreground"
+    >
+      <Icon size={14} strokeWidth={1.75} className={color} />#{pullRequest.number}
+      {long && <span className="text-fg-3 capitalize">{pullRequest.state}</span>}
+    </a>
+  );
+};
+
+const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
   const devices = useHubState().device;
   const { handoff, pullRequest } = task;
   if (handoff === null) return null;
-  const stop = (event: { stopPropagation: () => void }) => event.stopPropagation();
-  if (handoff.status === "failed") return <span className="text-sm font-semibold text-danger">Didn't start</span>;
+  if (handoff.status === "failed") return <span className="shrink-0 text-xs text-destructive">Didn’t start</span>;
   if (handoff.status !== "started") {
-    return <span className="text-sm text-muted">{handoff.status === "queued" ? `Waiting for ${devices.get(handoff.deviceId)?.name ?? "your computer"}` : "Starting"}</span>;
+    return (
+      <span className="shrink-0 text-xs text-fg-3">
+        {handoff.status === "queued" ? `Waiting for ${devices.get(handoff.deviceId)?.name ?? "your computer"}` : "Starting"}
+      </span>
+    );
   }
   return (
-    <span className="flex shrink-0 items-center gap-1 text-sm">
-      {pullRequest !== null && (
-        <a href={pullRequest.url} target="_blank" rel="noreferrer" onClick={stop} className="rounded-md px-1.5 py-1 font-semibold hover:bg-hover">
-          #{pullRequest.number}, {pullRequest.state}
-        </a>
-      )}
+    <span className="flex shrink-0 items-center">
+      {pullRequest !== null && <PullRequestLink pullRequest={pullRequest} />}
       {handoff.threadUrl !== null && (
-        <a href={handoff.threadUrl} target="_blank" rel="noreferrer" onClick={stop} className="flex items-center gap-0.5 rounded-md px-1.5 py-1 hover:bg-hover max-sm:hidden">
-          Thread <ArrowUpRight size={14} />
+        <a
+          href={handoff.threadUrl}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(event) => event.stopPropagation()}
+          className="flex h-6 items-center gap-0.5 rounded-md px-1.5 text-xs text-fg-2 hover:bg-selected hover:text-foreground max-sm:hidden"
+        >
+          Thread <ArrowUpRight size={13} strokeWidth={1.75} />
         </a>
       )}
     </span>
@@ -116,15 +152,19 @@ export const T3Status = ({ task }: { readonly task: TaskRec }) => {
 
 interface TaskRowProps {
   readonly task: TaskRec;
-  readonly project?: { readonly name: string; readonly color: ProjectColor } | undefined;
+  /** Shown where a list mixes projects. */
+  readonly project?: Pick<ProjectRec, "name" | "color"> | undefined;
   readonly pictures?: number;
   readonly handle?: ReactNode;
   readonly actions?: boolean;
+  /** A few words about the task, such as how long it has been in Today. */
+  readonly note?: ReactNode;
 }
 
-export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true }: TaskRowProps) => {
+export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note }: TaskRowProps) => {
   const open = useOpenTask();
   const today = useToday();
+  const isOver = task.place === "done";
   return (
     <div
       role="button"
@@ -133,44 +173,51 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       aria-label={task.title}
       onClick={() => open(task.id)}
       onKeyDown={(event) => taskKeys(event, task, open)}
-      className="group relative flex min-h-11 items-center gap-3 rounded-xl px-2 py-1.5 hover:bg-hover focus-visible:-outline-offset-2"
+      className="group relative flex h-9 cursor-default items-center gap-2.5 px-5 outline-none hover:bg-hover focus-visible:bg-selected focus-visible:shadow-[inset_2px_0_0_var(--ring)] max-md:h-12 max-md:gap-3 max-md:px-4"
     >
       {handle}
-      <DoneBox task={task} />
-      <span className={`min-w-0 flex-1 wrap-anywhere ${task.place === "done" ? "text-muted line-through decoration-muted/50" : ""}`}>{task.title}</span>
-      {task.place === "t3" && <T3Status task={task} />}
-      {pictures > 0 && <Image size={15} className="shrink-0 text-muted" aria-label="Has pictures" />}
-      {task.date !== null && task.place !== "done" && (
-        <span className={`flex shrink-0 items-center gap-1 text-sm ${task.date <= today ? "font-semibold text-ink" : "text-muted"}`}>
-          <Calendar size={14} /> {relativeDay(task.date, today)}
+      <StatusButton task={task} />
+      <span className={`min-w-0 flex-1 truncate font-medium max-md:text-md ${isOver ? "text-fg-3" : ""}`}>{task.title}</span>
+      {actions && !isOver && (
+        <span className="hidden shrink-0 items-center gap-0.5 reveal:flex max-md:hidden!">
+          {task.place === "next" && (
+            <Button size="sm" variant="ghost" tabIndex={-1} onClick={only(() => toToday(task))}>
+              Today <Kbd>T</Kbd>
+            </Button>
+          )}
+          {(task.place !== "t3" || task.handoff?.status === "failed") && (
+            <Button size="sm" variant="ghost" tabIndex={-1} onClick={only(() => handOver(task))}>
+              T3 Code <Kbd>A</Kbd>
+            </Button>
+          )}
+          {(task.place === "today" || task.place === "t3") && (
+            <IconButton label="Put back in Next" shortcut="B" size="icon-sm" tabIndex={-1} onClick={only(() => putBack(task))}>
+              <Undo2 />
+            </IconButton>
+          )}
         </span>
       )}
-      {actions && task.place !== "done" && (
-        <span className="hidden shrink-0 items-center gap-1 reveal:flex max-sm:hidden!">
-          {task.place === "next" && (
-            <Button size="small" look="quiet" tabIndex={-1} onClick={(event) => { event.stopPropagation(); toToday(task); }}>
-              Today <Key>T</Key>
-            </Button>
-          )}
-          {task.place === "today" || task.place === "t3" ? (
-            <IconButton label="Put back in Next (B)" tabIndex={-1} onClick={(event) => { event.stopPropagation(); putBack(task); }}>
-              <Undo2 size={16} />
-            </IconButton>
-          ) : null}
-          {(task.place !== "t3" || task.handoff?.status === "failed") && (
-            <Button size="small" look="quiet" tabIndex={-1} onClick={(event) => { event.stopPropagation(); handOver(task); }}>
-              T3 Code <Key>A</Key>
-            </Button>
-          )}
-        </span>
+      {note !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{note}</span>}
+      {task.place === "t3" && <HandoffNote task={task} />}
+      {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}
+      {task.date !== null && !isOver && (
+        <span className={`shrink-0 text-xs tabular-nums ${task.date <= today ? "text-amber" : "text-fg-3"}`}>{relativeDay(task.date, today)}</span>
       )}
       {project !== undefined && (
-        <span className="flex max-w-36 shrink-0 items-center gap-2 text-sm text-muted">
-          <Ribbon color={project.color} className="h-4 w-1.5" />
-          <span className="truncate max-sm:hidden">{project.name}</span>
+        <span className="flex w-32 shrink-0 items-center gap-1.5 text-xs text-fg-3 max-md:w-auto">
+          <ProjectMark color={project.color} />
+          <span className="truncate max-md:hidden">{project.name}</span>
         </span>
       )}
     </div>
   );
 });
 TaskRow.displayName = "TaskRow";
+
+/** A question about a row, right under it and in line with its title. */
+export const RowQuestion = ({ children, actions }: { readonly children: ReactNode; readonly actions: ReactNode }) => (
+  <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 py-1 pr-4 pl-11 text-fg-3 max-md:pl-10.5">
+    <p className="mr-auto min-w-0">{children}</p>
+    <div className="flex flex-wrap items-center gap-1.5 max-md:pb-2">{actions}</div>
+  </div>
+);

@@ -2,45 +2,50 @@ import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, us
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import { dayOf } from "@hub/domain/days";
-import { noteBody, plainMarkdown } from "@hub/domain/notes";
-import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
-import { activityOf, projectNotes, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
+import * as Rules from "@hub/domain/rules";
+import { activityOf, projectNotes, taskAttachments, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { Check, Ellipsis, FolderOpen, GitCommitHorizontal, GitPullRequest, Globe, GripVertical, Plus, SquareCode } from "lucide-react";
-import { useMemo, useState } from "react";
+import { ChevronRight, Code, Ellipsis, FileText, GitCommitHorizontal, GitMerge, Github, Globe, GripVertical, Plus } from "lucide-react";
+import { useMemo, useState, type ReactNode } from "react";
+
+import { IconButton } from "~/components/icon-button.tsx";
+import { ProjectMark } from "~/components/project-mark.tsx";
+import { StatusIcon } from "~/components/status-icon.tsx";
+import { Button, buttonVariants } from "~/components/ui/button.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
 import { dialog, drop, openProjectFolder, resume } from "../actions.ts";
 import { authorName, hub, useHubState, useServer, useToday } from "../hub.ts";
-import { Button, buttonClass, IconButton } from "../ui/Button.tsx";
 import { relativeDay } from "../ui/format.ts";
-import { Menu, MenuItem, MenuLine } from "../ui/Menu.tsx";
 import { QuietField } from "../ui/QuietField.tsx";
-import { colorOf } from "../ui/Ribbon.tsx";
-import { sayDone } from "../ui/Toast.tsx";
-import { Empty, Section } from "./Page.tsx";
+import { sayDone } from "../ui/toast.ts";
+import { Empty, Group, Page, PageTitle } from "./Page.tsx";
 import { ProjectSettings } from "./ProjectSettings.tsx";
 import { TaskRow, useOpenTask } from "./TaskRow.tsx";
 
-const HISTORY_PAGE = 20;
+const HISTORY_PAGE = 15;
 
 const Fact = ({ label, value, placeholder, onSave, readOnly }: { readonly label: string; readonly value: string; readonly placeholder: string; readonly onSave: (value: string) => void; readonly readOnly: boolean }) => (
-  <div className="grid gap-x-4 sm:grid-cols-[9rem_1fr]">
-    <dt className="pt-1 text-muted">{label}</dt>
-    <dd>{readOnly ? <p className="py-1">{value || "–"}</p> : <QuietField label={label} value={value} placeholder={placeholder} onSave={onSave} />}</dd>
+  <div className="py-1.5">
+    <dt className="text-xs text-fg-3">{label}</dt>
+    <dd className="mt-0.5 text-foreground">
+      {readOnly ? <p>{value || "–"}</p> : <QuietField label={label} value={value} placeholder={placeholder} onSave={onSave} />}
+    </dd>
   </div>
 );
 
-const SortableTask = ({ task }: { readonly task: TaskRec }) => {
+const SortableTask = ({ task, pictures }: { readonly task: TaskRec; readonly pictures: number }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={isDragging ? "relative z-10 rounded-xl bg-surface shadow-lg" : ""}
+      className={isDragging ? "relative z-20 bg-popover shadow-popover" : ""}
     >
       <TaskRow
         task={task}
+        pictures={pictures}
         handle={
           <button
             type="button"
@@ -49,9 +54,9 @@ const SortableTask = ({ task }: { readonly task: TaskRec }) => {
             tabIndex={-1}
             aria-label={`Move ${task.title}`}
             onClick={(event) => event.stopPropagation()}
-            className="absolute -left-3 cursor-grab touch-none rounded py-1 text-muted/60 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 pointer-coarse:opacity-100"
+            className="absolute left-0.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
           >
-            <GripVertical size={16} />
+            <GripVertical size={13} />
           </button>
         }
       />
@@ -60,6 +65,7 @@ const SortableTask = ({ task }: { readonly task: TaskRec }) => {
 };
 
 const NextList = ({ tasks }: { readonly tasks: ReadonlyArray<TaskRec> }) => {
+  const state = useHubState();
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
@@ -75,7 +81,7 @@ const NextList = ({ tasks }: { readonly tasks: ReadonlyArray<TaskRec> }) => {
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
       <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
-        {tasks.map((task) => <SortableTask key={task.id} task={task} />)}
+        {tasks.map((task) => <SortableTask key={task.id} task={task} pictures={taskAttachments(state, task.id).length} />)}
       </SortableContext>
     </DndContext>
   );
@@ -91,39 +97,42 @@ const AddTask = ({ projectId }: { readonly projectId: string }) => {
         hub.act(Rules.createTask(hub.store.state, { title: title.trim(), projectId }, Date.now()), `Added ${title.trim()}`);
         setTitle("");
       }}
-      className="mb-1 flex items-center gap-3 rounded-xl px-2 focus-within:bg-hover"
+      className="flex h-9 items-center gap-2.5 px-5 focus-within:bg-hover max-md:h-12 max-md:gap-3 max-md:px-4"
     >
-      <Plus size={18} className="mx-0.5 shrink-0 text-muted" />
+      <Plus size={14} className="shrink-0 text-fg-4" />
       <input
         value={title}
         onChange={(event) => setTitle(event.target.value)}
         aria-label="New task"
         placeholder="Add a task"
-        data-add-task
-        className="min-h-11 flex-1 bg-transparent outline-none"
+        className="h-full flex-1 bg-transparent outline-none pointer-coarse:text-base"
       />
     </form>
   );
 };
 
-const icons = { task: Check, commit: GitCommitHorizontal, "pull-request": GitPullRequest } as const;
-
 const HistoryRow = ({ item, today }: { readonly item: HistoryItem; readonly today: string }) => {
-  const Icon = icons[item.type];
   const open = useOpenTask();
   const content = (
     <>
-      <Icon size={16} className="mt-1 shrink-0 text-muted" />
-      <span className="min-w-0 flex-1 wrap-anywhere">{item.title}</span>
-      <span className="shrink-0 text-sm leading-6 text-muted">{relativeDay(dayOf(item.at), today)}</span>
+      {item.type === "commit" ? (
+        <GitCommitHorizontal size={14} className="shrink-0 text-fg-4" />
+      ) : item.type === "pull-request" ? (
+        <GitMerge size={14} className="shrink-0 text-accent-text" />
+      ) : (
+        <StatusIcon place="done" />
+      )}
+      <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title}</span>
+      <span className="shrink-0 text-xs text-fg-4">{relativeDay(dayOf(item.at), today)}</span>
     </>
   );
+  const row = "flex h-7.5 w-full items-center gap-2 text-left text-fg-2";
   return (
     <li>
       {item.taskId === null ? (
-        <div className="flex gap-3 px-2 py-1.5">{content}</div>
+        <div className={row}>{content}</div>
       ) : (
-        <button type="button" onClick={() => open(item.taskId ?? undefined)} className="flex w-full gap-3 rounded-lg px-2 py-1.5 text-left hover:bg-hover">
+        <button type="button" onClick={() => open(item.taskId ?? undefined)} className={`${row} -mx-2 w-[calc(100%+1rem)]! rounded-md px-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring`}>
           {content}
         </button>
       )}
@@ -131,26 +140,39 @@ const HistoryRow = ({ item, today }: { readonly item: HistoryItem; readonly toda
   );
 };
 
-const History = ({ projectId }: { readonly projectId: string }) => {
-  const state = useHubState();
-  const today = useToday();
-  const [shown, setShown] = useState(HISTORY_PAGE);
-  const history = useMemo(() => activityOf(state).get(projectId)?.history ?? [], [state, projectId]);
-  if (history.length === 0) return null;
-  return (
-    <Section title="History">
-      <ul>{history.slice(0, shown).map((item) => <HistoryRow key={item.id} item={item} today={today} />)}</ul>
-      {history.length > shown && <Button look="quiet" size="small" onClick={() => setShown(shown + 50)}>Show older</Button>}
-    </Section>
-  );
-};
+const RailSection = ({ title, aside, children }: { readonly title: string; readonly aside?: ReactNode; readonly children: ReactNode }) => (
+  <section className="border-t px-5 py-3 first:border-t-0 max-md:px-4">
+    <div className="flex h-7 items-center justify-between">
+      <h2 className="text-xs font-medium text-fg-3">{title}</h2>
+      {aside}
+    </div>
+    {children}
+  </section>
+);
 
 const statusLine = (project: ProjectRec, today: string): string | null =>
   project.status === "dropped"
-    ? "Dropped. It's read-only and hidden from every list."
+    ? "Dropped. It’s read-only and hidden from every list."
     : project.status === "paused" && !Rules.isActive(project, today)
-      ? `Paused${project.pausedUntil === null ? "" : ` until ${relativeDay(project.pausedUntil, today)}`}. Its tasks don't show on Today.`
+      ? `Paused${project.pausedUntil === null ? "" : ` until ${relativeDay(project.pausedUntil, today)}`}. Its tasks don’t show on Today.`
       : null;
+
+/** Where you are, and the way back up. */
+export const Crumbs = ({ project, children }: { readonly project?: ProjectRec; readonly children: ReactNode }) => (
+  <>
+    <Link to="/projects" className="text-fg-3 hover:text-foreground max-md:hidden">Projects</Link>
+    <ChevronRight size={14} className="shrink-0 text-fg-4 max-md:hidden" />
+    {project !== undefined && (
+      <>
+        <Link to="/projects/$projectId" params={{ projectId: project.id }} className="flex min-w-0 items-center gap-1.5 text-fg-3 hover:text-foreground">
+          <ProjectMark color={project.color} /> <span className="truncate">{project.name}</span>
+        </Link>
+        <ChevronRight size={14} className="shrink-0 text-fg-4" />
+      </>
+    )}
+    {children}
+  </>
+);
 
 export const ProjectView = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
@@ -158,18 +180,21 @@ export const ProjectView = ({ projectId }: { readonly projectId: string }) => {
   const server = useServer();
   const navigate = useNavigate();
   const [editing, setEditing] = useState(false);
+  const [shown, setShown] = useState(HISTORY_PAGE);
   const project = state.project.get(projectId);
   const tasks = useMemo(() => Rules.liveTasks(state).filter((task) => task.projectId === projectId && task.place !== "done"), [state, projectId]);
   const notes = useMemo(() => projectNotes(state, projectId), [state, projectId]);
+  const history = useMemo(() => activityOf(state).get(projectId)?.history ?? [], [state, projectId]);
 
   if (project === undefined || project.deletedAt !== null) {
-    return <div className="mx-auto max-w-3xl px-4 pt-10"><Empty>This project isn't here any more. If you deleted it, look in the bin.</Empty></div>;
+    return <Page title={<PageTitle>Project</PageTitle>}><Empty title="This project isn’t here any more">If you deleted it, look in the bin.</Empty></Page>;
   }
   const readOnly = project.status === "dropped";
   const save = (fields: Parameters<typeof Rules.editProject>[1]) => hub.act(Rules.editProject(projectId, fields), `Changed ${project.name}`);
+  const groups = (["today", "t3"] as const).map((place) => ({ place, tasks: tasks.filter((task) => task.place === place) })).filter((group) => group.tasks.length > 0);
   const next = tasks.filter((task) => task.place === "next");
-  const active = tasks.filter((task) => task.place === "today" || task.place === "t3");
   const status = statusLine(project, today);
+  const linkClass = buttonVariants({ variant: "ghost", size: "default" });
 
   const addNote = () => {
     const id = newId();
@@ -178,84 +203,88 @@ export const ProjectView = ({ projectId }: { readonly projectId: string }) => {
   };
 
   return (
-    <div className="mx-auto w-full max-w-6xl px-4 pt-6 pb-28 md:px-8 md:pt-10 md:pb-16">
-      <header className="flex gap-4 md:gap-5">
-        <span aria-hidden className="w-2.5 shrink-0 rounded-full" style={{ background: colorOf(project.color) }} />
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-            <h1 className="text-3xl leading-tight font-bold tracking-tight wrap-anywhere md:text-4xl">{project.name}</h1>
-            <div className="flex flex-wrap items-center gap-1.5">
-              {server?.kind === "device" && <Button size="small" onClick={() => openProjectFolder(project)}><SquareCode size={16} /> Open code</Button>}
-              {project.repoUrl !== "" && <a href={project.repoUrl} target="_blank" rel="noreferrer" className={buttonClass("normal", "small")}><FolderOpen size={16} /> Repo</a>}
-              {project.siteUrl !== "" && <a href={project.siteUrl} target="_blank" rel="noreferrer" className={buttonClass("normal", "small")}><Globe size={16} /> Website</a>}
-              <Menu trigger={<IconButton label="Project options"><Ellipsis size={19} /></IconButton>}>
-                <MenuItem onSelect={() => setEditing(true)}>Project settings</MenuItem>
-                {project.status === "active" ? (
-                  <MenuItem onSelect={() => dialog.set({ type: "pause", projectId })}>Pause</MenuItem>
-                ) : (
-                  <MenuItem onSelect={() => resume(project)}>Start again</MenuItem>
-                )}
-                {!readOnly && <MenuItem onSelect={() => drop(project)}>Drop</MenuItem>}
-                <MenuLine />
-                <MenuItem
-                  danger
-                  onSelect={() => {
-                    save({ deletedAt: Date.now() });
-                    sayDone("Moved to the bin");
-                    void navigate({ to: "/projects" });
-                  }}
-                >
-                  Delete project
-                </MenuItem>
-              </Menu>
-            </div>
-          </div>
-          <dl className="mt-3 max-w-3xl">
-            <Fact label="Goal" value={project.goal} placeholder="What is it for?" onSave={(goal) => save({ goal })} readOnly={readOnly} />
-            <Fact label="Finished when" value={project.finishedWhen} placeholder="How will you know it's done?" onSave={(finishedWhen) => save({ finishedWhen })} readOnly={readOnly} />
-            <Fact label="Where I stopped" value={project.stoppedAt} placeholder="What were you in the middle of?" onSave={(stoppedAt) => save({ stoppedAt })} readOnly={readOnly} />
-          </dl>
-        </div>
-      </header>
-
+    <Page
+      title={
+        <Crumbs>
+          <ProjectMark color={project.color} />
+          <PageTitle>{project.name}</PageTitle>
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<IconButton label="Project options" size="icon-sm"><Ellipsis /></IconButton>} />
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={() => setEditing(true)}>Project settings</DropdownMenuItem>
+              {project.status === "active" ? (
+                <DropdownMenuItem onSelect={() => dialog.set({ type: "pause", projectId })}>Pause</DropdownMenuItem>
+              ) : (
+                <DropdownMenuItem onSelect={() => resume(project)}>Start again</DropdownMenuItem>
+              )}
+              {!readOnly && <DropdownMenuItem onSelect={() => drop(project)}>Drop</DropdownMenuItem>}
+              <DropdownMenuSeparator />
+              <DropdownMenuItem
+                variant="destructive"
+                onSelect={() => {
+                  save({ deletedAt: Date.now() });
+                  sayDone("Moved to the bin");
+                  void navigate({ to: "/projects" });
+                }}
+              >
+                Delete project
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </Crumbs>
+      }
+      actions={
+        <>
+          {project.repoUrl !== "" && <a href={project.repoUrl} target="_blank" rel="noreferrer" className={linkClass}><Github className="text-fg-3" /> <span className="max-md:sr-only">Repo</span></a>}
+          {project.siteUrl !== "" && <a href={project.siteUrl} target="_blank" rel="noreferrer" className={linkClass}><Globe className="text-fg-3" /> <span className="max-md:sr-only">Website</span></a>}
+          {server?.kind === "device" && <Button variant="outline" onClick={() => openProjectFolder(project)}><Code className="text-fg-3" /> Open code</Button>}
+        </>
+      }
+    >
       {status !== null && (
-        <div className="mt-6 flex flex-wrap items-center gap-3 rounded-xl bg-hover px-4 py-2.5">
+        <div className="flex min-h-10 items-center gap-3 border-b px-5 py-1.5 text-fg-2 max-md:px-4">
           <p className="mr-auto">{status}</p>
-          <Button size="small" onClick={() => resume(project)}>Start again</Button>
+          <Button size="sm" variant="outline" onClick={() => resume(project)}>Start again</Button>
         </div>
       )}
-
-      <div className="mt-9 grid gap-x-12 gap-y-9 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div>
-          {active.length > 0 && <Section title="Working on">{active.map((task) => <TaskRow key={task.id} task={task} />)}</Section>}
-          <div className={active.length > 0 ? "mt-9" : ""}>
-            <Section title="Next">
-              {!readOnly && <AddTask projectId={projectId} />}
-              {readOnly ? next.map((task) => <TaskRow key={task.id} task={task} actions={false} />) : <NextList tasks={next} />}
-              {next.length === 0 && <p className="px-2 py-2 text-muted">{readOnly ? "Nothing was left." : "The top two tasks here show up on Today."}</p>}
-            </Section>
-          </div>
+      {/* The rail moves under the tasks when a task is open beside them or the window is narrow. */}
+      <div className="flex min-h-full flex-col @3xl:flex-row">
+        <div className="min-w-0 flex-1 pb-6">
+          {groups.map((group) => (
+            <Group key={group.place} icon={<StatusIcon place={group.place} />} title={group.place === "today" ? "Today" : "In T3 Code"} count={group.tasks.length}>
+              {group.tasks.map((task) => <TaskRow key={task.id} task={task} pictures={taskAttachments(state, task.id).length} />)}
+            </Group>
+          ))}
+          <Group icon={<StatusIcon place="next" />} title="Next" count={next.length}>
+            {readOnly ? next.map((task) => <TaskRow key={task.id} task={task} actions={false} />) : <NextList tasks={next} />}
+            {!readOnly && <AddTask projectId={projectId} />}
+          </Group>
         </div>
-        <div>
-          <Section title="Notes" aside={!readOnly && <Button size="small" onClick={addNote}><Plus size={16} /> New note</Button>}>
-            {notes.length === 0 && <p className="px-2 py-2 text-muted">No notes yet.</p>}
-            <ul>
-              {notes.map((note) => (
-                <li key={note.id}>
-                  <Link to="/projects/$projectId/notes/$noteId" params={{ projectId, noteId: note.id }} className="block rounded-xl px-2 py-2 hover:bg-hover">
-                    <span className="block truncate font-semibold">{note.title}</span>
-                    <span className="block truncate text-sm text-muted">
-                      {plainMarkdown(state, noteBody(state, note.id)).replace(/[#*_`>[\]-]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 140) || "Empty"}
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          </Section>
-          <div className="mt-9"><History projectId={projectId} /></div>
+        <div className="shrink-0 border-t @3xl:w-80 @3xl:border-t-0 @3xl:border-l">
+          <RailSection title="About">
+            <dl>
+              <Fact label="Goal" value={project.goal} placeholder="What is it for?" onSave={(goal) => save({ goal })} readOnly={readOnly} />
+              <Fact label="Finished when" value={project.finishedWhen} placeholder="How will you know it’s done?" onSave={(finishedWhen) => save({ finishedWhen })} readOnly={readOnly} />
+              <Fact label="Where I stopped" value={project.stoppedAt} placeholder="What were you in the middle of?" onSave={(stoppedAt) => save({ stoppedAt })} readOnly={readOnly} />
+            </dl>
+          </RailSection>
+          <RailSection title="Notes" aside={!readOnly && <IconButton label="New note" size="icon-sm" onClick={addNote}><Plus /></IconButton>}>
+            {notes.length === 0 && <p className="py-1 text-fg-4">No notes yet</p>}
+            {notes.map((note) => (
+              <Link key={note.id} to="/projects/$projectId/notes/$noteId" params={{ projectId, noteId: note.id }} className="-mx-2 flex h-7.5 items-center gap-2 rounded-md px-2 text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11">
+                <FileText size={14} className="shrink-0 text-fg-3" /> <span className="truncate">{note.title}</span>
+              </Link>
+            ))}
+          </RailSection>
+          {history.length > 0 && (
+            <RailSection title="History">
+              <ul>{history.slice(0, shown).map((item) => <HistoryRow key={item.id} item={item} today={today} />)}</ul>
+              {history.length > shown && <Button size="sm" variant="ghost" className="mt-1 -ml-2 text-fg-3" onClick={() => setShown(shown + 50)}>Show older</Button>}
+            </RailSection>
+          )}
         </div>
       </div>
       {editing && <ProjectSettings project={project} onClose={() => setEditing(false)} />}
-    </div>
+    </Page>
   );
 };

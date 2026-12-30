@@ -16,7 +16,8 @@
     "noImplicitOverride": true,
     "noUnusedLocals": true,
     "skipLibCheck": true,
-    "resolveJsonModule": true
+    "resolveJsonModule": true,
+    "paths": { "~/*": ["./apps/web/src/*"] }
   },
   "include": ["packages/*/src", "apps/server/src", "apps/web/src", "apps/desktop/src", "scripts", "apps/desktop/build.ts", "e2e", "vitest.e2e.config.ts", "apps/*/vite.config.ts", "vitest.config.ts"]
 }

@@ -69,4 +69,4 @@ pnpm build && pnpm e2e           # a day of use in a real Chrome
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
 ```
 
-[docs/architecture.md](docs/architecture.md) explains how it fits together.
+[docs/architecture.md](docs/architecture.md) explains how it fits together, including the interface.

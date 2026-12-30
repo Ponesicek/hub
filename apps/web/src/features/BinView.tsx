@@ -1,15 +1,17 @@
 import type { Change } from "@hub/contracts/model";
 import { dayOf } from "@hub/domain/days";
 import { binView, type BinItem } from "@hub/domain/views";
+import { Box, CircleDot, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
 
-import { hub, useHubState, useToday } from "../hub.ts";
-import { Button } from "../ui/Button.tsx";
-import { relativeDay } from "../ui/format.ts";
-import { sayDone } from "../ui/Toast.tsx";
-import { Empty, Page } from "./Page.tsx";
+import { Button } from "~/components/ui/button.tsx";
 
-const names = { task: "Task", note: "Note", project: "Project" } as const;
+import { hub, useHubState, useToday } from "../hub.ts";
+import { relativeDay } from "../ui/format.ts";
+import { sayDone } from "../ui/toast.ts";
+import { Empty, Page, PageTitle } from "./Page.tsx";
+
+const icons = { task: CircleDot, note: FileText, project: Box } as const;
 
 export const BinView = () => {
   const state = useHubState();
@@ -21,18 +23,20 @@ export const BinView = () => {
     sayDone("Restored");
   };
   return (
-    <Page title="Bin" aside={<p className="pb-1 text-muted">Kept for 30 days</p>}>
-      {items.length === 0 && <Empty>The bin is empty.</Empty>}
-      <ul>
-        {items.map((item) => (
-          <li key={`${item.kind}:${item.id}`} className="flex min-h-12 items-center gap-4 rounded-xl px-2 py-1 hover:bg-hover">
-            <span className="min-w-0 flex-1">
-              <span className="block wrap-anywhere">{item.title}</span>
-              <span className="block text-sm text-muted">{names[item.kind]}, deleted {relativeDay(dayOf(item.deletedAt), today)}</span>
-            </span>
-            <Button size="small" onClick={() => restore(item)}>Restore</Button>
-          </li>
-        ))}
+    <Page title={<PageTitle>Bin</PageTitle>} actions={<span className="text-fg-3">Kept for 30 days</span>}>
+      {items.length === 0 && <Empty title="The bin is empty">What you delete stays here for 30 days.</Empty>}
+      <ul className="pt-1.5">
+        {items.map((item) => {
+          const Icon = icons[item.kind];
+          return (
+            <li key={`${item.kind}:${item.id}`} className="flex h-9 items-center gap-2.5 px-5 hover:bg-hover max-md:h-12 max-md:px-4">
+              <Icon size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />
+              <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
+              <span className="text-xs text-fg-3">{relativeDay(dayOf(item.deletedAt), today)}</span>
+              <Button size="sm" variant="outline" onClick={() => restore(item)}>Restore</Button>
+            </li>
+          );
+        })}
       </ul>
     </Page>
   );

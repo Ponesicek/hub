@@ -1,5 +1,7 @@
 import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router";
 
+import { Toaster } from "~/components/ui/toast.tsx";
+
 import { desktop } from "./desktop.ts";
 import { BinView } from "./features/BinView.tsx";
 import { CaptureBox } from "./features/CaptureBox.tsx";
@@ -8,7 +10,7 @@ import { ProjectsView } from "./features/ProjectsView.tsx";
 import { ProjectView } from "./features/ProjectView.tsx";
 import { Shell } from "./features/Shell.tsx";
 import { TodayView } from "./features/TodayView.tsx";
-import { Toaster } from "./ui/Toast.tsx";
+
 
 const root = createRootRoute({
   component: Outlet,
@@ -42,9 +44,8 @@ const capture = createRoute({
   getParentRoute: () => root,
   path: "/capture",
   component: () => (
-    <div className="h-full overflow-y-auto border border-line bg-surface">
+    <div className="h-full overflow-y-auto border border-border-strong bg-popover">
       <div
-        className="p-5"
         ref={(element) => {
           if (element === null || desktop === undefined) return undefined;
           const { resizeCapture } = desktop;
@@ -64,7 +65,7 @@ export const router = createRouter({
   routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, note, settings, bin]), capture]),
   defaultPreload: false,
   scrollRestoration: true,
-  scrollToTopSelectors: ["#main"],
+  scrollToTopSelectors: ["#page"],
   defaultNotFoundComponent: () => <p className="p-10 text-center">There’s nothing at this address.</p>,
 });
 

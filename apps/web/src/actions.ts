@@ -6,8 +6,9 @@ import type { HubState } from "@hub/domain/state";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
-import { say, sayDone, sayProblem } from "./ui/Toast.tsx";
-import { colors } from "./ui/Ribbon.tsx";
+import { colors } from "~/components/project-mark.tsx";
+
+import { say, sayDone, sayProblem } from "./ui/toast.ts";
 import { makeCell } from "./ui/store.ts";
 
 /** What a task was waiting for while you choose its project. */

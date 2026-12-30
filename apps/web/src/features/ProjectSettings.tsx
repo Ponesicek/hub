@@ -3,34 +3,39 @@ import * as Rules from "@hub/domain/rules";
 import type { ProjectRec } from "@hub/domain/views";
 import { useState } from "react";
 
+import { Field, Modal, Toggle } from "~/components/form.tsx";
+import { colorOf, colors } from "~/components/project-mark.tsx";
+import { Button } from "~/components/ui/button.tsx";
+import { Input } from "~/components/ui/input.tsx";
+
 import { desktop } from "../desktop.ts";
 import { hub, useHubState, useServer } from "../hub.ts";
-import { Button } from "../ui/Button.tsx";
-import { Dialog } from "../ui/Dialog.tsx";
-import { colorOf, colors } from "../ui/Ribbon.tsx";
-import { Switch } from "../ui/Switch.tsx";
-import { sayProblem } from "../ui/Toast.tsx";
+import { sayProblem } from "../ui/toast.ts";
 
 export const ColorPicker = ({ value, onChange }: { readonly value: ProjectColor; readonly onChange: (color: ProjectColor) => void }) => (
-  <fieldset className="flex gap-1">
-    <legend className="mb-1 font-semibold">Colour</legend>
-    {colors.map((color) => (
-      <label key={color} className="grid size-11 cursor-pointer place-items-center rounded-xl has-checked:bg-hover has-focus-visible:outline-2 has-focus-visible:outline-focus">
-        <input type="radio" name="color" className="sr-only" aria-label={color} checked={color === value} onChange={() => onChange(color)} />
-        <span className={`w-2.5 rounded-full transition-[height] ${color === value ? "h-8" : "h-5"}`} style={{ background: colorOf(color) }} />
-      </label>
-    ))}
+  <fieldset>
+    <legend className="mb-1.5 font-medium">Colour</legend>
+    <div className="-ml-1.5 flex">
+      {colors.map((color) => (
+        <label key={color} className="grid size-8 place-items-center rounded-md hover:bg-hover has-checked:bg-selected has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-11">
+          <input type="radio" name="color" className="sr-only" aria-label={color} checked={color === value} onChange={() => onChange(color)} />
+          <span className="size-3.5 rounded-[4px]" style={{ background: colorOf(color) }} />
+        </label>
+      ))}
+    </div>
   </fieldset>
 );
 
 /** Asks for the project's folder on this computer. The desktop app can show a folder window. */
 export const FolderField = ({ value, onChange }: { readonly value: string; readonly onChange: (path: string) => void }) => (
   <div>
-    <label className="font-semibold" htmlFor="folder">Code folder on this computer</label>
-    <div className="mt-1 flex gap-2">
-      <input id="folder" value={value} onChange={(event) => onChange(event.target.value)} spellCheck={false} placeholder={desktop?.platform === "win32" ? "C:\\Code\\my-project" : "/home/you/Code/my-project"} className="field" />
+    <label className="font-medium" htmlFor="folder">Code folder on this computer</label>
+    <div className="mt-1.5 flex gap-2">
+      <Input id="folder" value={value} onChange={(event) => onChange(event.target.value)} spellCheck={false} placeholder={desktop?.platform === "win32" ? "C:\\Code\\my-project" : "/home/you/Code/my-project"} />
       {desktop !== undefined && (
         <Button
+          variant="outline"
+          className="h-8"
           onClick={() =>
             void desktop?.chooseFolder().then((path) => {
               if (path !== null) onChange(path);
@@ -84,7 +89,7 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
   };
 
   return (
-    <Dialog open onClose={onClose} title="Project settings">
+    <Modal onClose={onClose} title="Project settings">
       <form
         className="grid gap-4"
         onSubmit={(event) => {
@@ -92,17 +97,17 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
           submit().catch(sayProblem);
         }}
       >
-        <label className="font-semibold">Name<input value={name} onChange={(event) => setName(event.target.value)} className="field mt-1 font-normal" /></label>
+        <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} />
         <ColorPicker value={color} onChange={setColor} />
         {deviceId !== null && <FolderField value={folder} onChange={setFolder} />}
-        <label className="font-semibold">Repository<input value={repoUrl} onChange={(event) => setRepoUrl(event.target.value)} inputMode="url" placeholder="https://github.com/you/project" className="field mt-1 font-normal" /></label>
-        <label className="font-semibold">Website<input value={siteUrl} onChange={(event) => setSiteUrl(event.target.value)} inputMode="url" className="field mt-1 font-normal" /></label>
-        <Switch checked={asks} onChange={setAsks} hint="Adds “open a pull request” to the first message.">Ask T3 Code for a pull request</Switch>
-        <div className="flex justify-end gap-2">
-          <Button look="quiet" onClick={onClose}>Cancel</Button>
-          <Button type="submit" look="strong">Save</Button>
+        <Field label="Repository" value={repoUrl} onChange={(event) => setRepoUrl(event.target.value)} inputMode="url" placeholder="https://github.com/you/project" />
+        <Field label="Website" value={siteUrl} onChange={(event) => setSiteUrl(event.target.value)} inputMode="url" />
+        <Toggle checked={asks} onChange={setAsks} label="Ask T3 Code for a pull request" hint="Adds “open a pull request” to the first message." />
+        <div className="flex justify-end gap-2 pt-1">
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit">Save</Button>
         </div>
       </form>
-    </Dialog>
+    </Modal>
   );
 };

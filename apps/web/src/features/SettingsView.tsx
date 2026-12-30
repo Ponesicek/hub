@@ -3,23 +3,51 @@ import { dayOf } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { Link } from "@tanstack/react-router";
 import makeQrCode from "qrcode-generator";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
+
+import { Modal } from "~/components/form.tsx";
+import { Button, buttonVariants } from "~/components/ui/button.tsx";
+import { Input } from "~/components/ui/input.tsx";
+import { Kbd } from "~/components/ui/kbd.tsx";
+import { Switch } from "~/components/ui/switch.tsx";
 
 import { desktop } from "../desktop.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
-import { Button, buttonClass, Key } from "../ui/Button.tsx";
-import { Dialog } from "../ui/Dialog.tsx";
 import { clockTime, count, fileSize, relativeDay } from "../ui/format.ts";
-import { Switch } from "../ui/Switch.tsx";
-import { say, sayProblem } from "../ui/Toast.tsx";
-import { Page } from "./Page.tsx";
+import { say, sayProblem } from "../ui/toast.ts";
+import { Page, PageTitle } from "./Page.tsx";
 
-const Group = ({ title, children }: { readonly title: string; readonly children: ReactNode }) => (
-  <section className="mt-10 first:mt-0">
-    <h2 className="mb-2 text-xl font-bold">{title}</h2>
-    {children}
+/** One topic: a name, and its settings in one bordered list. */
+const Group = ({ title, hint, children }: { readonly title: string; readonly hint?: string; readonly children: ReactNode }) => (
+  <section className="mt-9 first:mt-0">
+    <h2 className="text-md font-semibold">{title}</h2>
+    {hint !== undefined && <p className="mt-0.5 text-pretty text-fg-3">{hint}</p>}
+    <div className="mt-3 divide-y rounded-lg border">{children}</div>
   </section>
 );
+
+interface RowProps {
+  readonly label: string;
+  readonly hint?: ReactNode;
+  readonly children?: ReactNode;
+  /** The id of the control this names. */
+  readonly htmlFor?: string;
+  /** The control needs the full width of a phone, so it goes under the label there. */
+  readonly wide?: boolean;
+}
+
+/** What a setting is on the left, and its control on the right. */
+const Row = ({ label, hint, children, htmlFor, wide = false }: RowProps) => (
+  <div className={`flex min-h-13 items-center justify-between gap-x-8 gap-y-2 px-4 py-2.5 ${wide ? "max-sm:flex-wrap" : ""}`}>
+    <div className="min-w-0">
+      <label htmlFor={htmlFor} className="font-medium">{label}</label>
+      {hint !== undefined && <div className="text-xs text-pretty text-fg-3">{hint}</div>}
+    </div>
+    <div className={`flex shrink-0 items-center gap-2 ${wide ? "max-sm:w-full" : ""}`}>{children}</div>
+  </div>
+);
+
+const RowInput = (props: ComponentProps<typeof Input>) => <Input spellCheck={false} className="w-60 max-sm:w-full" {...props} />;
 
 type Theme = "system" | "light" | "dark";
 
@@ -36,17 +64,16 @@ const Appearance = () => {
     }
   };
   return (
-    <fieldset className="flex items-center justify-between gap-6 py-1">
-      <legend className="float-left font-semibold">Theme</legend>
-      <div className="flex rounded-xl border border-line p-0.5">
+    <Row label="Theme">
+      <div role="radiogroup" aria-label="Theme" className="flex rounded-md border border-input p-0.5">
         {(["system", "light", "dark"] as const).map((value) => (
-          <label key={value} className="grid min-h-9 cursor-pointer place-items-center rounded-lg px-3 has-checked:bg-strong has-checked:font-semibold has-checked:text-on-strong has-focus-visible:outline-2 has-focus-visible:outline-focus">
+          <label key={value} className="grid h-6 place-items-center rounded-[4px] px-2.5 text-fg-3 hover:text-foreground has-checked:bg-selected has-checked:font-medium has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-9 pointer-coarse:px-4">
             <input type="radio" name="theme" className="sr-only" checked={theme === value} onChange={() => choose(value)} />
             {value === "system" ? "System" : value === "light" ? "Light" : "Dark"}
           </label>
         ))}
       </div>
-    </fieldset>
+    </Row>
   );
 };
 
@@ -65,28 +92,35 @@ const DesktopOptions = () => {
   const { setShortcut: save, setOpensAtLogin } = desktop;
   return (
     <>
-      <form
-        className="py-2"
-        onSubmit={(event) => {
-          event.preventDefault();
-          void save(shortcut).then((ok) => {
-            setWorks(ok);
-            if (ok) say("Shortcut saved");
-          });
-        }}
+      <Row
+        wide
+        label="Shortcut for the capture box"
+        htmlFor="shortcut"
+        hint={
+          works ? undefined : (
+            <span className="text-destructive">
+              This computer didn’t accept it. Try another one, or set your system’s own shortcut to run the hub with --capture.
+            </span>
+          )
+        }
       >
-        <label className="font-semibold" htmlFor="shortcut">Shortcut for the capture box</label>
-        <div className="mt-1 flex gap-2">
-          <input id="shortcut" value={shortcut} onChange={(event) => setShortcut(event.target.value)} spellCheck={false} className="field" />
-          <Button type="submit">Save</Button>
-        </div>
-        {!works && (
-          <p className="mt-1.5 text-sm text-pretty text-danger">
-            This computer didn’t accept that shortcut. Try another one, or set your system’s own shortcut to run the hub with --capture.
-          </p>
-        )}
-      </form>
-      <Switch checked={atLogin} onChange={(value) => { setAtLogin(value); setOpensAtLogin(value); }} hint="So the shortcut always works.">Start when you log in</Switch>
+        <form
+          className="flex gap-2 max-sm:w-full"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void save(shortcut).then((ok) => {
+              setWorks(ok);
+              if (ok) say("Shortcut saved");
+            });
+          }}
+        >
+          <RowInput id="shortcut" value={shortcut} onChange={(event) => setShortcut(event.target.value)} />
+          <Button type="submit" variant="outline" className="h-8">Save</Button>
+        </form>
+      </Row>
+      <Row label="Start when you log in" hint="So the shortcut always works." htmlFor="at-login">
+        <Switch id="at-login" checked={atLogin} onCheckedChange={(value: boolean) => { setAtLogin(value); setOpensAtLogin(value); }} />
+      </Row>
     </>
   );
 };
@@ -103,15 +137,13 @@ const ThisComputer = () => {
   };
   if (settings === null) return null;
   const field = (key: keyof DeviceSettings, label: string, hint?: string) => (
-    <label className="block font-semibold">
-      {label}
-      <input value={settings[key]} onChange={(event) => setSettings({ ...settings, [key]: event.target.value })} spellCheck={false} className="field mt-1 font-normal" />
-      {hint !== undefined && <span className="mt-1 block text-sm font-normal text-muted">{hint}</span>}
-    </label>
+    <Row wide label={label} hint={hint} htmlFor={`device-${key}`}>
+      <RowInput id={`device-${key}`} value={settings[key]} onChange={(event) => setSettings({ ...settings, [key]: event.target.value })} />
+    </Row>
   );
   return (
     <form
-      className="grid gap-4"
+      className="divide-y"
       onSubmit={(event) => {
         event.preventDefault();
         hub.call((rpc) => rpc.SaveDeviceSettings(settings)).then(() => say("Saved")).catch(sayProblem);
@@ -120,11 +152,11 @@ const ThisComputer = () => {
       {field("name", "Name", "What your other devices call this one.")}
       {field("editorCommand", "Program for Open code", "For example code, cursor, zed, or t3 app for T3 Code itself.")}
       {field("t3Command", "T3 Code command")}
-      {field("t3Model", "Model for new projects in T3 Code", "Used when a project has no default model there. Write provider/model, for example claudeAgent/claude-opus-5-6.")}
-      <div className="flex flex-wrap items-center gap-2">
-        <Button type="submit" look="strong">Save</Button>
-        <Button onClick={checkT3}>Test T3 Code</Button>
-        {t3 !== null && <span role="status" className="text-muted">{t3}</span>}
+      {field("t3Model", "Model for new projects in T3 Code", "For projects without a default model, as provider/model. For example claudeAgent/claude-opus-5-6.")}
+      <div className="flex min-h-13 flex-wrap items-center justify-end gap-2 px-4 py-2.5">
+        {t3 !== null && <span role="status" className="mr-auto text-fg-3">{t3}</span>}
+        <Button variant="outline" onClick={checkT3}>Test T3 Code</Button>
+        <Button type="submit">Save</Button>
       </div>
     </form>
   );
@@ -137,11 +169,11 @@ const Phone = ({ link, onClose }: { readonly link: string; readonly onClose: () 
   code.addData(link);
   code.make();
   return (
-    <Dialog open onClose={onClose} title="Open the hub on your phone">
-      <p className="text-pretty text-muted">Scan this with your phone’s camera. The code contains your key, so don’t show it to anyone else.</p>
-      <img src={code.createDataURL(8, 16)} alt="Code to scan with your phone" className="mx-auto my-4 w-64 rounded-xl [image-rendering:pixelated]" />
-      <p className="text-pretty text-muted">Then choose “Add to Home screen” in the browser’s menu. On Android, the hub also shows up when you share something.</p>
-    </Dialog>
+    <Modal onClose={onClose} title="Open the hub on your phone" className="max-w-sm">
+      <p className="text-pretty text-fg-3">Scan this with your phone’s camera. The code contains your key, so don’t show it to anyone else.</p>
+      <img src={code.createDataURL(8, 16)} alt="Code to scan with your phone" className="mx-auto w-56 rounded-lg [image-rendering:pixelated]" />
+      <p className="text-pretty text-fg-3">Then choose “Add to Home screen” in the browser’s menu. On Android, the hub also shows up when you share something.</p>
+    </Modal>
   );
 };
 
@@ -160,7 +192,7 @@ const Cloud = () => {
   if (status.url === null) {
     return (
       <form
-        className="grid gap-4"
+        className="divide-y"
         onSubmit={(event) => {
           event.preventDefault();
           const form = new FormData(event.currentTarget);
@@ -173,27 +205,31 @@ const Cloud = () => {
             .finally(() => setBusy(false));
         }}
       >
-        <p className="max-w-prose text-pretty text-muted">
-          Put the hub on Cloudflare to use it on your phone and keep several computers the same. The project’s README has the steps. Without it, everything stays on this computer.
-        </p>
-        <label className="font-semibold">Address<input name="url" required spellCheck={false} placeholder="https://hub.your-name.workers.dev" className="field mt-1 font-normal" /></label>
-        <label className="font-semibold">Key<input name="key" type="password" required autoComplete="off" className="field mt-1 font-normal" /></label>
-        <div><Button type="submit" look="strong" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button></div>
+        <Row wide label="Address" htmlFor="cloud-url"><RowInput id="cloud-url" name="url" required placeholder="https://hub.you.workers.dev" /></Row>
+        <Row wide label="Key" htmlFor="cloud-key"><RowInput id="cloud-key" name="key" type="password" required autoComplete="off" /></Row>
+        <div className="flex min-h-13 items-center justify-end px-4 py-2.5">
+          <Button type="submit" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
+        </div>
       </form>
     );
   }
   return (
     <>
-      <p className="font-semibold">{stateText[status.state]}</p>
-      <p className={status.problem === null ? "text-muted" : "text-danger"}>
-        {status.problem ??
-          `${status.url.replace("https://", "")}${status.lastSyncedAt === null ? "" : `, last synced ${relativeDay(dayOf(status.lastSyncedAt), today)} at ${clockTime(status.lastSyncedAt)}`}`}
-      </p>
-      {status.waiting > 0 && <p className="text-muted">{count(status.waiting, "change")} waiting to be sent.</p>}
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button onClick={() => hub.call((rpc) => rpc.GetPhoneLink()).then(setPhone).catch(sayProblem)}>Open on your phone</Button>
-        <Button look="quiet" onClick={() => hub.call((rpc) => rpc.DisconnectSync()).then(refresh).catch(sayProblem)}>Disconnect</Button>
-      </div>
+      <Row
+        label={stateText[status.state]}
+        hint={
+          <span className={status.problem === null ? "" : "text-destructive"}>
+            {status.problem ??
+              `${status.url.replace("https://", "")}${status.lastSyncedAt === null ? "" : `, last synced ${relativeDay(dayOf(status.lastSyncedAt), today)} at ${clockTime(status.lastSyncedAt)}`}`}
+            {status.waiting > 0 && ` ${count(status.waiting, "change")} waiting to be sent.`}
+          </span>
+        }
+      >
+        <Button variant="outline" onClick={() => hub.call((rpc) => rpc.DisconnectSync()).then(refresh).catch(sayProblem)}>Disconnect</Button>
+      </Row>
+      <Row label="Your phone" hint="Shows a code to scan.">
+        <Button variant="outline" onClick={() => hub.call((rpc) => rpc.GetPhoneLink()).then(setPhone).catch(sayProblem)}>Open on your phone</Button>
+      </Row>
       {phone !== null && <Phone link={phone} onClose={() => setPhone(null)} />}
     </>
   );
@@ -209,38 +245,40 @@ const Backups = () => {
   }, [refresh]);
   return (
     <>
-      <p className="max-w-prose text-pretty text-muted">A copy is saved every night and the last 30 are kept. Pictures aren’t in the copies.</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button onClick={() => hub.call((rpc) => rpc.BackUpNow()).then(refresh).then(() => say("Backed up")).catch(sayProblem)}>Back up now</Button>
-        <a href="/api/export" download className={buttonClass()}>Export everything</a>
-      </div>
+      <Row label="Export everything" hint="One folder per project, with notes as Markdown and tasks as a spreadsheet.">
+        <a href="/api/export" download className={buttonVariants({ variant: "outline" })}>Export</a>
+      </Row>
+      <Row label="Copies" hint="Saved every night, and the last 30 are kept. Pictures aren’t included.">
+        <Button variant="outline" onClick={() => hub.call((rpc) => rpc.BackUpNow()).then(refresh).then(() => say("Backed up")).catch(sayProblem)}>Back up now</Button>
+      </Row>
       {backups !== null && backups.length > 0 && (
-        <ul className="mt-4 max-h-72 overflow-y-auto">
+        <ul className="max-h-60 overflow-y-auto py-1">
           {backups.map((backup) => (
-            <li key={backup.name} className="flex min-h-11 items-center gap-3 rounded-lg px-2 hover:bg-hover">
-              <span className="flex-1">{relativeDay(dayOf(backup.at), today)}, {clockTime(backup.at)}</span>
-              <span className="text-sm text-muted">{fileSize(backup.size)}</span>
-              <Button size="small" look="quiet" onClick={() => setAsking(backup)}>Restore</Button>
+            <li key={backup.name} className="flex h-9 items-center gap-3 px-4 hover:bg-hover pointer-coarse:h-12">
+              <span className="flex-1 tabular-nums">{relativeDay(dayOf(backup.at), today)}, {clockTime(backup.at)}</span>
+              <span className="text-xs text-fg-3 tabular-nums">{fileSize(backup.size)}</span>
+              <Button size="sm" variant="ghost" onClick={() => setAsking(backup)}>Restore</Button>
             </li>
           ))}
         </ul>
       )}
-      <Dialog open={asking !== null} onClose={() => setAsking(null)} title="Restore this copy?">
-        <p className="text-pretty text-muted">Everything in the copy goes back to how it was then. Things you’ve added since stay. Current notes are kept under Older versions.</p>
-        <div className="mt-4 flex justify-end gap-2">
-          <Button look="quiet" onClick={() => setAsking(null)}>Cancel</Button>
-          <Button
-            look="strong"
-            onClick={() => {
-              const name = asking?.name ?? "";
-              setAsking(null);
-              hub.call((rpc) => rpc.RestoreBackup({ name })).then(({ restored }) => say(restored === 0 ? "Nothing was different" : `Restored ${count(restored, "thing")}`)).catch(sayProblem);
-            }}
-          >
-            Restore
-          </Button>
-        </div>
-      </Dialog>
+      {asking !== null && (
+        <Modal onClose={() => setAsking(null)} title="Restore this copy?">
+          <p className="text-pretty text-fg-2">Everything in the copy goes back to how it was then. Things you’ve added since stay. Current notes are kept under Older versions.</p>
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setAsking(null)}>Cancel</Button>
+            <Button
+              onClick={() => {
+                const { name } = asking;
+                setAsking(null);
+                hub.call((rpc) => rpc.RestoreBackup({ name })).then(({ restored }) => say(restored === 0 ? "Nothing was different" : `Restored ${count(restored, "thing")}`)).catch(sayProblem);
+              }}
+            >
+              Restore
+            </Button>
+          </div>
+        </Modal>
+      )}
     </>
   );
 };
@@ -256,7 +294,7 @@ const shortcuts: ReadonlyArray<readonly [keys: ReadonlyArray<string>, what: stri
   [["A"], "Give to T3 Code"],
   [["B"], "Put back in Next"],
   [["Del"], "Delete"],
-  [["Ctrl", "Enter"], "In a note: turn the line into a task"],
+  [["Ctrl", "Enter"], "Line of a note to task"],
 ];
 
 export const SettingsView = () => {
@@ -265,36 +303,44 @@ export const SettingsView = () => {
   const { connection } = useSnapshot();
   const settings = Rules.settingsOf(state);
   return (
-    <Page title="Settings">
-      <Group title="General">
-        <Switch checked={settings.todayLimit !== null} onChange={(on) => hub.act(Rules.editSettings(state, { todayLimit: on ? 3 : null }))} hint="When Today is full, it asks which task goes back.">Three tasks at most in Today</Switch>
-        <Switch checked={settings.asksAboutQuietProjects} onChange={(on) => hub.act(Rules.editSettings(state, { asksAboutQuietProjects: on }))} hint="After 21 days without a finished task, commit or note.">Ask about quiet projects</Switch>
-        <Appearance />
-        <DesktopOptions />
-      </Group>
-      {server?.kind === "device" && connection === "online" && (
-        <>
-          <Group title="This computer"><ThisComputer /></Group>
-          <Group title="Cloud"><Cloud /></Group>
-        </>
-      )}
-      {connection === "online" && <Group title="Backup and export"><Backups /></Group>}
-      <Group title="Keyboard">
-        <dl className="grid gap-y-1.5">
-          {shortcuts.map(([keys, what]) => (
-            <div key={what} className="flex items-center gap-4">
-              <dt className="flex w-44 shrink-0 gap-1">{keys.map((key) => <Key key={key}>{key}</Key>)}</dt>
-              <dd>{what}</dd>
-            </div>
-          ))}
-        </dl>
-      </Group>
-      <Group title="More">
-        <div className="flex flex-wrap gap-2">
-          <Link to="/bin" className={buttonClass()}>Open the bin</Link>
-          {server?.kind === "cloud" && <Button onClick={() => void hub.signOut().then(() => window.location.replace("/"))}>Sign out</Button>}
-        </div>
-      </Group>
+    <Page title={<PageTitle>Settings</PageTitle>}>
+      <div className="mx-auto max-w-160 px-6 pt-8 pb-16 max-md:px-4 max-md:pt-5">
+        <Group title="General">
+          <Row label="Three tasks at most in Today" hint="When it’s full, it asks which task goes back." htmlFor="limit">
+            <Switch id="limit" checked={settings.todayLimit !== null} onCheckedChange={(on: boolean) => hub.act(Rules.editSettings(state, { todayLimit: on ? 3 : null }))} />
+          </Row>
+          <Row label="Ask about quiet projects" hint="After 21 days without a finished task, commit or note." htmlFor="quiet">
+            <Switch id="quiet" checked={settings.asksAboutQuietProjects} onCheckedChange={(on: boolean) => hub.act(Rules.editSettings(state, { asksAboutQuietProjects: on }))} />
+          </Row>
+          <Appearance />
+          <DesktopOptions />
+        </Group>
+        {server?.kind === "device" && connection === "online" && (
+          <>
+            <Group title="This computer"><ThisComputer /></Group>
+            <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same. The README has the steps."><Cloud /></Group>
+          </>
+        )}
+        {connection === "online" && <Group title="Backup and export"><Backups /></Group>}
+        <Group title="Keyboard">
+          <dl className="grid gap-x-8 gap-y-2 px-4 py-3.5 sm:grid-cols-2">
+            {shortcuts.map(([keys, what]) => (
+              <div key={what} className="flex items-center justify-between gap-4">
+                <dt className="text-fg-2">{what}</dt>
+                <dd className="flex shrink-0 gap-1">{keys.map((key) => <Kbd key={key}>{key}</Kbd>)}</dd>
+              </div>
+            ))}
+          </dl>
+        </Group>
+        <Group title="More">
+          <Row label="Bin" hint="What you deleted in the last 30 days."><Link to="/bin" className={buttonVariants({ variant: "outline" })}>Open</Link></Row>
+          {server?.kind === "cloud" && (
+            <Row label="Sign out" hint="Removes the hub’s copy from this browser.">
+              <Button variant="outline" onClick={() => void hub.signOut().then(() => window.location.replace("/"))}>Sign out</Button>
+            </Row>
+          )}
+        </Group>
+      </div>
     </Page>
   );
 };

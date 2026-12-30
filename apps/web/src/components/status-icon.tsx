@@ -1,0 +1,57 @@
+import type { Place } from "@hub/contracts/model";
+
+export const placeNames: Record<Place, string> = {
+  inbox: "Inbox",
+  next: "Next",
+  today: "Today",
+  t3: "In T3 Code",
+  done: "Done",
+};
+
+const RING = 5.75;
+const PIE = 2;
+
+/** A pie slice: a thick dashed circle, which needs no arc maths. */
+const Pie = ({ share }: { readonly share: number }) => {
+  const length = 2 * Math.PI * PIE;
+  return (
+    <circle
+      cx="7"
+      cy="7"
+      r={PIE}
+      fill="none"
+      strokeWidth={PIE * 2}
+      strokeDasharray={`${length * share} ${length}`}
+      transform="rotate(-90 7 7)"
+    />
+  );
+};
+
+interface StatusIconProps {
+  readonly place: Place;
+  readonly failed?: boolean;
+  readonly className?: string;
+}
+
+/** Where a task is, as one 14px mark. The shape alone tells them apart, without the colour. */
+export const StatusIcon = ({ place, failed = false, className = "" }: StatusIconProps) => {
+  const color = failed
+    ? "var(--destructive)"
+    : { inbox: "var(--fg-4)", next: "var(--fg-3)", today: "var(--amber)", t3: "var(--accent-text)", done: "var(--primary)" }[place];
+  return (
+    <svg viewBox="0 0 14 14" aria-hidden className={`size-3.5 shrink-0 ${className}`} stroke={color} fill="none" strokeWidth="1.5">
+      {place === "done" ? (
+        <>
+          <circle cx="7" cy="7" r="6.5" fill={color} stroke="none" />
+          <path d="m4.4 7.2 1.8 1.8 3.5-3.7" stroke="#fff" strokeLinecap="round" strokeLinejoin="round" />
+        </>
+      ) : (
+        <>
+          <circle cx="7" cy="7" r={RING} strokeDasharray={place === "inbox" ? "1.9 1.71" : undefined} />
+          {place === "today" && <Pie share={0.5} />}
+          {place === "t3" && (failed ? <path d="M7 4.3v3.2M7 9.6v.1" strokeLinecap="round" /> : <Pie share={0.75} />)}
+        </>
+      )}
+    </svg>
+  );
+};

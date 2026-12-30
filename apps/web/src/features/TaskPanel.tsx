@@ -1,97 +1,60 @@
-import * as Rules from "@hub/domain/rules";
 import { visibleProjects, type TaskRec } from "@hub/domain/views";
+import type { Place } from "@hub/contracts/model";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Calendar, ChevronDown, ImagePlus, Link2, NotebookText, Trash2, X } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { ArrowUpRight, Calendar, FileText, Trash2, X } from "lucide-react";
+import { useEffect, useMemo, useRef, type ReactNode } from "react";
 
-import { addPictures, dialog, finish, handOver, picturesFrom, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
-import { hub, useHubState, useToday } from "../hub.ts";
-import { Button, buttonClass, IconButton } from "../ui/Button.tsx";
+import { IconButton } from "~/components/icon-button.tsx";
+import { ProjectMark } from "~/components/project-mark.tsx";
+import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
+import { Button } from "~/components/ui/button.tsx";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
+import { Kbd } from "~/components/ui/kbd.tsx";
+
+import { dialog, finish, handOver, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
+import { useHubState, useToday } from "../hub.ts";
 import { relativeDay } from "../ui/format.ts";
-import { Menu, MenuItem } from "../ui/Menu.tsx";
-import { QuietField } from "../ui/QuietField.tsx";
-import { Ribbon } from "../ui/Ribbon.tsx";
-import { sayProblem } from "../ui/Toast.tsx";
-import { Pictures } from "./Pictures.tsx";
-import { DoneBox, useOpenTask } from "./TaskRow.tsx";
+import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
+import { PullRequestLink, useOpenTask } from "./TaskRow.tsx";
 
-const HandoffBox = ({ task }: { readonly task: TaskRec }) => {
+const Property = ({ label, children }: { readonly label: string; readonly children: ReactNode }) => (
+  <div className="flex min-h-8 items-center pointer-coarse:min-h-11">
+    <dt className="w-24 shrink-0 text-fg-3">{label}</dt>
+    <dd className="flex min-w-0 flex-1 items-center">{children}</dd>
+  </div>
+);
+
+const value = "-ml-2 max-w-full justify-start px-2 font-normal";
+
+const moveTo: Record<Exclude<Place, "inbox">, (task: TaskRec) => void> = {
+  next: (task) => (task.place === "done" ? reopen(task) : task.projectId === null ? dialog.set({ type: "project", taskId: task.id, after: "next" }) : putBack(task)),
+  today: (task) => toToday(task),
+  t3: (task) => handOver(task),
+  done: (task) => finish(task),
+};
+
+const T3Properties = ({ task }: { readonly task: TaskRec }) => {
   const state = useHubState();
   const { handoff, pullRequest } = task;
   if (handoff === null || (task.place !== "t3" && handoff.threadUrl === null)) return null;
   const device = state.device.get(handoff.deviceId)?.name ?? "your computer";
   return (
-    <div className="mt-5 rounded-xl border border-line p-4">
-      <h3 className="font-bold">T3 Code</h3>
-      <p className={`mt-0.5 text-pretty ${handoff.status === "failed" ? "text-danger" : "text-muted"}`}>
-        {handoff.status === "failed"
-          ? (handoff.problem ?? "The thread didn't start.")
-          : handoff.status === "queued"
-            ? `Starts as soon as the hub on ${device} is online.`
-            : handoff.status === "starting"
-              ? `Starting a thread on ${device}.`
-              : pullRequest === null
-                ? `Working in a thread on ${device}. No pull request yet.`
-                : `Pull request #${pullRequest.number} is ${pullRequest.state}.`}
-      </p>
-      <div className="mt-3 flex flex-wrap gap-2 empty:hidden">
-        {handoff.threadUrl !== null && (
-          <a href={handoff.threadUrl} target="_blank" rel="noreferrer" className={buttonClass("normal", "small")}>
-            Open thread <ArrowUpRight size={15} />
-          </a>
-        )}
-        {pullRequest !== null && (
-          <a href={pullRequest.url} target="_blank" rel="noreferrer" className={buttonClass("normal", "small")}>
-            Open pull request <ArrowUpRight size={15} />
-          </a>
-        )}
-        {handoff.status === "failed" && task.place === "t3" && <Button size="small" onClick={() => handOver(task)}>Try again</Button>}
-      </div>
-    </div>
-  );
-};
-
-const Links = ({ task }: { readonly task: TaskRec }) => {
-  const [adding, setAdding] = useState(false);
-  const save = (links: ReadonlyArray<string>) => hub.act(Rules.editTask(task.id, { links }), "Changed links");
-  return (
     <>
-      {task.links.length > 0 && (
-        <ul className="mt-3">
-          {task.links.map((link) => (
-            <li key={link} className="group flex min-h-9 items-center gap-2">
-              <Link2 size={16} className="shrink-0 text-muted" />
-              <a href={link} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate underline decoration-line underline-offset-4 hover:decoration-current">
-                {link.replace(/^https?:\/\/(www\.)?/, "")}
-              </a>
-              <IconButton label="Remove link" className="hidden reveal:inline-grid" onClick={() => save(task.links.filter((item) => item !== link))}>
-                <X size={15} />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding && (
-        <form
-          className="mt-2 flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const text = String(new FormData(event.currentTarget).get("link") ?? "").trim();
-            const link = /^https?:\/\//i.test(text) ? text : `https://${text}`;
-            if (text !== "" && !URL.canParse(link)) return sayProblem("That isn't a web address.");
-            if (text !== "") save([...new Set([...task.links, link])]);
-            setAdding(false);
-          }}
-        >
-          {/* oxlint-disable-next-line jsx-a11y/no-autofocus -- The field appears because you asked for it. */}
-          <input name="link" autoFocus aria-label="Web address" placeholder="Paste a web address" className="field" />
-          <Button type="submit">Add</Button>
-        </form>
-      )}
-      {!adding && (
-        <Button look="quiet" size="small" onClick={() => setAdding(true)}>
-          <Link2 size={16} /> Link
-        </Button>
+      <Property label="Thread">
+        {handoff.threadUrl !== null ? (
+          <a href={handoff.threadUrl} target="_blank" rel="noreferrer" className="-ml-2 flex h-7 items-center gap-1 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground">
+            Open thread <ArrowUpRight size={14} />
+          </a>
+        ) : handoff.status === "failed" ? (
+          <span className="py-1.5 text-pretty text-destructive">{handoff.problem ?? "The thread didn’t start."}</span>
+        ) : (
+          <span className="text-fg-2">{handoff.status === "queued" ? `Starts when ${device} is online` : `Starting on ${device}`}</span>
+        )}
+      </Property>
+      {(pullRequest !== null || handoff.status === "started") && (
+        <Property label="Pull request">
+          {pullRequest === null ? <span className="text-fg-4">None yet</span> : <span className="-ml-1.5"><PullRequestLink pullRequest={pullRequest} long /></span>}
+        </Property>
       )}
     </>
   );
@@ -102,7 +65,6 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
   const today = useToday();
   const open = useOpenTask();
   const panel = useRef<HTMLElement>(null);
-  const files = useRef<HTMLInputElement>(null);
   const task = state.task.get(taskId);
   const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
 
@@ -117,6 +79,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
   if (task === undefined || task.deletedAt !== null) return null;
   const project = task.projectId === null ? undefined : state.project.get(task.projectId);
   const note = task.noteId === null ? undefined : state.note.get(task.noteId);
+  const canHandOver = task.place !== "done" && (task.place !== "t3" || task.handoff?.status === "failed");
 
   return (
     <aside
@@ -126,108 +89,87 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
       onKeyDown={(event) => {
         if (event.key === "Escape") open(undefined);
       }}
-      onPaste={(event) => {
-        const pictures = picturesFrom(event.clipboardData);
-        if (pictures.length === 0) return;
-        event.preventDefault();
-        void addPictures(task.id, pictures);
-      }}
-      onDragOver={(event) => event.preventDefault()}
-      onDrop={(event) => {
-        event.preventDefault();
-        void addPictures(task.id, picturesFrom(event.dataTransfer));
-      }}
-      className="fixed inset-0 z-30 flex flex-col bg-surface outline-none lg:static lg:z-auto lg:w-[26rem] lg:shrink-0 lg:border-l lg:border-line"
+      {...pictureHandlers(task.id)}
+      className="fixed inset-0 z-30 flex animate-in flex-col bg-background duration-150 ease-out outline-none fade-in-0 slide-in-from-right-3 lg:static lg:z-auto lg:w-105 lg:shrink-0 lg:border-l"
     >
-      <div className="flex min-h-14 items-center gap-1 px-3">
-        <Menu
-          trigger={
-            <button type="button" className="flex min-h-9 min-w-0 items-center gap-2 rounded-lg px-2 font-semibold hover:bg-hover">
-              <Ribbon color={project?.color} className="h-4 w-1.5" />
-              <span className="truncate">{project?.name ?? "Inbox"}</span>
-              <ChevronDown size={15} className="shrink-0 text-muted" />
-            </button>
-          }
-        >
-          {projects.map((item) => (
-            <MenuItem key={item.id} onSelect={() => item.id !== task.projectId && toProject(task, item.id)}>
-              <Ribbon color={item.color} className="h-4 w-1.5" /> {item.name}
-            </MenuItem>
-          ))}
-        </Menu>
-        <span className="flex-1" />
-        <IconButton label="Delete task" onClick={() => { open(undefined); remove(task); }}><Trash2 size={17} /></IconButton>
-        <IconButton label="Close (Esc)" onClick={() => open(undefined)}><X size={19} /></IconButton>
+      <div className="flex h-11 shrink-0 items-center gap-0.5 border-b pr-2 pl-5 max-md:h-13 max-md:pl-4">
+        <span className="flex min-w-0 flex-1 items-center gap-1.5 text-fg-3">
+          {project !== undefined && <ProjectMark color={project.color} />}
+          <span className="truncate">{project?.name ?? "Inbox"}</span>
+        </span>
+        <IconButton label="Delete task" onClick={() => { open(undefined); remove(task); }}><Trash2 /></IconButton>
+        <IconButton label="Close" shortcut="Esc" onClick={() => open(undefined)}><X /></IconButton>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 pb-6">
-        <div className="flex items-start gap-3 pt-1">
-          <div className="pt-1.5"><DoneBox task={task} /></div>
-          <QuietField
-            key={task.id}
-            label="Task name"
-            value={task.title}
-            required
-            onSave={(title) => hub.act(Rules.editTask(task.id, { title }), "Renamed a task")}
-            className="font-display text-xl leading-snug font-semibold"
-          />
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-8 max-md:px-4">
+        <TaskFields task={task} />
+
+        <dl className="mt-5 border-t pt-3">
+          <Property label="Status">
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" className={value} />}>
+                <StatusIcon place={task.place} failed={task.place === "t3" && task.handoff?.status === "failed"} /> {placeNames[task.place]}
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                {(["next", "today", "t3", "done"] as const).map((place) => (
+                  <DropdownMenuItem key={place} onSelect={() => place !== task.place && moveTo[place](task)}>
+                    <StatusIcon place={place} /> <span className="flex-1">{placeNames[place]}</span>
+                    <Kbd>{{ next: "B", today: "T", t3: "A", done: "Space" }[place]}</Kbd>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Property>
+          <Property label="Project">
+            <DropdownMenu>
+              <DropdownMenuTrigger render={<Button variant="ghost" className={value} />}>
+                <ProjectMark color={project?.color} /> <span className="truncate">{project?.name ?? "Choose"}</span>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent>
+                {projects.map((item) => (
+                  <DropdownMenuItem key={item.id} onSelect={() => item.id !== task.projectId && toProject(task, item.id)}>
+                    <ProjectMark color={item.color} /> {item.name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </Property>
+          <Property label="Reminder">
+            <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "date", taskId: task.id })}>
+              <Calendar className="text-fg-3" /> {task.date === null ? <span className="text-fg-4">Set a date</span> : relativeDay(task.date, today)}
+            </Button>
+          </Property>
+          <T3Properties task={task} />
+          {note !== undefined && note.deletedAt === null && (
+            <Property label="From note">
+              <Link
+                to="/projects/$projectId/notes/$noteId"
+                params={{ projectId: note.projectId, noteId: note.id }}
+                className="-ml-2 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground"
+              >
+                <FileText size={14} className="shrink-0 text-fg-3" /> <span className="truncate">{note.title}</span>
+              </Link>
+            </Property>
+          )}
+        </dl>
+      </div>
+
+      <div className="border-t safe-bottom">
+        <div className="flex h-12 items-center gap-1.5 px-4 max-md:h-16">
+          {canHandOver && <Button onClick={() => handOver(task)}>{task.place === "t3" ? "Try again" : "Give to T3 Code"}</Button>}
+          {task.place === "done" ? (
+            <Button variant="outline" onClick={() => reopen(task)}>Reopen</Button>
+          ) : (
+            <>
+              {task.place === "today" || task.place === "t3" ? (
+                <Button variant="outline" onClick={() => putBack(task)}>Put back</Button>
+              ) : (
+                <Button variant="outline" onClick={() => toToday(task)}>Today</Button>
+              )}
+              <Button variant="outline" onClick={() => { open(undefined); finish(task); }}>Done</Button>
+            </>
+          )}
         </div>
-        <QuietField
-          key={`${task.id}-details`}
-          label="Details"
-          value={task.details}
-          multiline
-          placeholder="Add details"
-          onSave={(details) => hub.act(Rules.editTask(task.id, { details }), "Changed details")}
-          className="mt-2 min-h-24"
-        />
-        <Pictures taskId={task.id} editable />
-        <Links task={task} />
-        <input
-          ref={files}
-          type="file"
-          accept="image/png,image/jpeg,image/webp,image/gif,image/avif"
-          multiple
-          hidden
-          onChange={(event) => {
-            void addPictures(task.id, [...(event.target.files ?? [])]);
-            event.target.value = "";
-          }}
-        />
-        <Button look="quiet" size="small" onClick={() => files.current?.click()}><ImagePlus size={16} /> Picture</Button>
-        <Button look="quiet" size="small" onClick={() => dialog.set({ type: "date", taskId: task.id })}>
-          <Calendar size={16} /> {task.date === null ? "Date" : relativeDay(task.date, today)}
-        </Button>
-
-        <HandoffBox task={task} />
-
-        {note !== undefined && note.deletedAt === null && (
-          <Link
-            to="/projects/$projectId/notes/$noteId"
-            params={{ projectId: note.projectId, noteId: note.id }}
-            className="mt-4 flex min-h-10 items-center gap-2 rounded-lg px-2 hover:bg-hover"
-          >
-            <NotebookText size={16} className="text-muted" /> From the note “{note.title}”
-          </Link>
-        )}
-      </div>
-
-      <div className="flex flex-wrap gap-2 border-t border-line px-4 pt-3 safe-bottom lg:pb-4">
-        {task.place === "done" ? (
-          <Button onClick={() => reopen(task)}>Reopen</Button>
-        ) : (
-          <>
-            {(task.place !== "t3" || task.handoff?.status === "failed") && (
-              <Button look="strong" onClick={() => handOver(task)}>Give to T3 Code</Button>
-            )}
-            {task.place === "today" || task.place === "t3" ? (
-              <Button onClick={() => putBack(task)}>Put back</Button>
-            ) : (
-              <Button onClick={() => toToday(task)}>Today</Button>
-            )}
-            <Button onClick={() => { open(undefined); finish(task); }}>Done</Button>
-          </>
-        )}
       </div>
     </aside>
   );

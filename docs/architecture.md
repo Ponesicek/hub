@@ -61,6 +61,15 @@ While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 sec
 
 On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can start and which misread special characters. That's why folders are always passed as the working directory and messages through standard input, never as arguments.
 
+## The interface
+
+It follows Linear: neutral greys, 13px text, one inset panel, and status icons instead of checkboxes. The tokens and type scale are at the top of `apps/web/src/index.css`; the greys and sizes come from what Linear's own site uses.
+
+- `components/ui` is [shadcn](https://ui.shadcn.com) on [UI SDK](https://ui-sdk.dev), restyled. These files are ours to edit. Running `shadcn add --overwrite` on one throws the styling away.
+- UI SDK is a beta, so both of its packages are pinned to one exact version. Read its changelog before you move them.
+- `components/status-icon.tsx` draws the five places. Their shapes differ, so they work without colour.
+- The accent is for the main button, focus, and the T3 Code and Done icons. Nothing else.
+
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`).
