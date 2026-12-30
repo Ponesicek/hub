@@ -127,6 +127,32 @@ describe("a project from the keyboard", { timeout: 15_000 }, () => {
     await expect.poll(cursor).toContain("task b renamed");
   });
 
+  it("acts on the row you point at", async () => {
+    await press("g", "g");
+    await row("task c").hover();
+    expect(await cursor()).toContain("task c");
+    await press("t");
+    await row("task c").waitFor();
+    await press("Enter");
+    await panel("task c").getByRole("button", { name: "Today" }).waitFor();
+    // An open task keeps the keys, wherever the mouse is.
+    await row("task a").hover();
+    await press("b");
+    await panel("task c").getByRole("button", { name: "Next", exact: true }).waitFor();
+    await press("Escape");
+
+    // Typing isn't interrupted, and C adds something from any page.
+    await press("c");
+    await page.getByLabel("What do you want to remember?").waitFor();
+    await press("Escape");
+    await press("o");
+    await row("task b").hover();
+    await page.keyboard.type("x");
+    expect(await page.getByLabel("New task").inputValue()).toBe("x");
+    await page.getByLabel("New task").fill("");
+    await press("Escape");
+  });
+
   it("leaves the keys to a dialog or menu", async () => {
     await press("g", "g", "s");
     await page.getByRole("dialog").getByRole("button", { name: /Tomorrow/ }).waitFor();
@@ -214,7 +240,7 @@ describe("the Inbox from the keyboard", { timeout: 15_000 }, () => {
     await gone(page.getByRole("dialog"));
     await expect.poll(() => current.innerText()).toBe(names[3]);
     await press("1");
-    await page.getByText("Moved to Cave game").waitFor();
+    await page.getByRole("region", { name: "Notifications" }).getByText("Moved to Cave game").waitFor();
     await expect.poll(() => current.innerText()).toBe(names[0]);
   });
 });

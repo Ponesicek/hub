@@ -29,7 +29,7 @@ Some Linux desktops don't let programs register shortcuts. Add a shortcut in you
 
 ### Keys
 
-The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
+The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `c` to add something, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
 
 ## Put it on Cloudflare
 

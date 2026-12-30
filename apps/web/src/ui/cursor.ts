@@ -3,6 +3,8 @@
  * that's open beside the list. It's remembered, so it survives a dialog, a panel or a row that leaves.
  */
 
+import { keysAreTaken } from "./keys.ts";
+
 const SCROLL_STEP = 60;
 
 let last: { readonly path: string; readonly id: string; readonly index: number } | undefined;
@@ -27,6 +29,23 @@ const currentRow = (): HTMLElement | undefined => {
   const open = openTaskId();
   return all.find((row) => (open === undefined ? row === document.activeElement : row.dataset["row"] === open));
 };
+
+const isTyping = (): boolean => document.activeElement?.matches("input, textarea, select, [contenteditable='true']") === true;
+
+let pointer = { x: -1, y: -1 };
+
+/**
+ * Pointing at a row puts the cursor there, so a key acts on the row you see it on. Only when the
+ * mouse itself moves: a list that scrolls or changes under a still mouse leaves the cursor alone.
+ */
+document.addEventListener("pointermove", ({ pointerType, buttons, screenX, screenY, target }) => {
+  const moved = screenX !== pointer.x || screenY !== pointer.y;
+  pointer = { x: screenX, y: screenY };
+  if (!moved || pointerType !== "mouse" || buttons !== 0 || !noTaskOpen() || !(target instanceof Element)) return;
+  const row = target.closest<HTMLElement>("[data-row]");
+  if (row === null || row === document.activeElement || isTyping() || keysAreTaken()) return;
+  row.focus({ preventScroll: true });
+});
 
 /** The task or project the cursor is on. */
 export const currentId = (): string | undefined => openTaskId() ?? currentRow()?.dataset["row"];
@@ -114,7 +133,7 @@ export const enterPane = (pane: HTMLElement | null): void => {
 /** Stops typing. What you typed is saved, and the keys work again. Says whether you were typing. */
 export const leaveField = (): boolean => {
   const { activeElement } = document;
-  if (!(activeElement instanceof HTMLElement) || !activeElement.matches("input, textarea, select, [contenteditable='true']")) return false;
+  if (!(activeElement instanceof HTMLElement) || !isTyping()) return false;
   activeElement.blur();
   const pane = activeElement.closest<HTMLElement>("[data-place]");
   if (pane === null) returnToList();

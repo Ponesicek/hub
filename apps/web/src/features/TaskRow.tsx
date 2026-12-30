@@ -113,7 +113,8 @@ interface TaskRowProps {
 export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note }: TaskRowProps) => {
   const open = useOpenTask();
   const today = useToday();
-  const isOpen = useSearch({ strict: false, select: (search) => search.task === task.id });
+  const openId = useSearch({ strict: false, select: (search) => search.task });
+  const isOpen = openId === task.id;
   const isOver = task.place === "done";
   return (
     <div
@@ -123,12 +124,13 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       aria-current={isOpen || undefined}
       aria-label={task.title}
       onClick={() => open(task.id)}
-      className="group relative flex h-9 scroll-my-9 cursor-default items-center gap-2.5 px-5 outline-none hover:bg-hover aria-current:bg-selected focus-visible:bg-selected focus-visible:shadow-[inset_2px_0_0_var(--ring)] max-md:h-12 max-md:gap-3 max-md:px-4"
+      className="group relative flex h-9 scroll-my-9 cursor-default items-center gap-2.5 px-5 outline-none hover:bg-hover focus:bg-hover aria-current:bg-selected focus-visible:bg-selected focus-visible:shadow-[inset_2px_0_0_var(--ring)] max-md:h-12 max-md:gap-3 max-md:px-4"
     >
       {handle}
       <StatusButton task={task} />
       <span className={`min-w-0 flex-1 truncate font-medium max-md:text-md ${isOver ? "text-fg-3" : ""}`}>{task.title}</span>
-      {actions && !isOver && (
+      {/* While a task is open the keys belong to it, and its panel has the same buttons. */}
+      {actions && !isOver && openId === undefined && (
         <span className="hidden shrink-0 items-center gap-0.5 reveal:flex max-md:hidden!">
           {task.place === "next" && (
             <Button size="sm" variant="ghost" tabIndex={-1} onClick={only(() => toToday(task))}>
