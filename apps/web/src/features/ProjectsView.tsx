@@ -13,10 +13,10 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 import { carryOn, dialog, drop, resume } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
-import { count, relativeDay } from "../ui/format.ts";
+import { count, dayLabel } from "../ui/format.ts";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
 
-const columns = "grid grid-cols-[minmax(0,1fr)_4rem_5rem_7rem_7.5rem_8rem] items-center gap-x-4 px-5 max-lg:grid-cols-[minmax(0,1fr)_4rem_7rem_7.5rem_5rem] max-md:flex max-md:px-4";
+const columns = "grid grid-cols-[minmax(0,1fr)_4rem_5rem_7rem_7.5rem_8rem] items-center gap-x-4 mx-2 px-3 max-lg:grid-cols-[minmax(0,1fr)_4rem_7rem_7.5rem_5rem] max-md:flex max-md:px-2";
 
 const Weeks = ({ weeks, most }: { readonly weeks: ReadonlyArray<number>; readonly most: number }) => (
   <span role="img" aria-label={`Last 12 weeks, oldest first: ${weeks.join(", ")}`} title="Work in each of the last 12 weeks" className="flex h-5 items-end gap-[3px]">
@@ -45,14 +45,14 @@ export const ProjectsView = () => {
     const facts = activity.get(project.id);
     const go = () => void navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
     return (
-      <div key={project.id} role="listitem" className={`${columns} group relative h-11 hover:bg-hover max-md:h-14`}>
+      <div key={project.id} role="listitem" className={`${columns} group relative h-11 rounded-md pointed:bg-hover max-md:h-14`}>
         <div className="flex min-w-0 items-center gap-2 max-md:flex-1">
           <ProjectMark color={project.color} />
           <button
             type="button"
             data-row={project.id}
             onClick={go}
-            className="shrink-0 scroll-my-9 truncate font-medium outline-none after:absolute after:inset-0 focus:after:bg-hover focus-visible:after:bg-selected focus-visible:after:shadow-[inset_2px_0_0_var(--ring)] max-md:shrink max-md:text-md"
+            className="shrink-0 scroll-my-9 truncate font-medium outline-none after:absolute after:inset-0 after:rounded-md focus:after:bg-hover keyed:after:bg-selected keyed:after:inset-ring keyed:after:inset-ring-fg-4/50 max-md:shrink max-md:text-md"
           >
             {project.name}
           </button>
@@ -62,7 +62,7 @@ export const ProjectsView = () => {
         <span className="flex items-center gap-1.5 text-fg-2 tabular-nums max-lg:hidden">
           {(facts?.inT3 ?? 0) > 0 ? <><StatusIcon place="t3" className="size-3" /> {facts?.inT3}</> : <span className="text-fg-4">–</span>}
         </span>
-        <span className="text-fg-3">{facts === undefined ? "" : relativeDay(dayOf(facts.lastWorkedAt), today)}</span>
+        <span className="text-fg-3">{facts === undefined ? "" : dayLabel(dayOf(facts.lastWorkedAt), today)}</span>
         <span className="max-md:hidden"><Weeks weeks={weeks.get(project.id) ?? []} most={most} /></span>
         <span className="relative z-10 flex items-center justify-end gap-1">
           {project.status !== "dropped" && (
@@ -97,7 +97,7 @@ export const ProjectsView = () => {
         </Empty>
       ) : (
         <div className="pb-10">
-          <div aria-hidden className={`${columns} h-8 border-b text-xs text-fg-3 max-md:hidden`}>
+          <div aria-hidden className={`${columns} mt-1 h-8 text-xs text-fg-3 max-md:hidden`}>
             <span>Name</span><span>Open</span><span className="max-lg:hidden">In T3 Code</span><span>Worked on</span><span>12 weeks</span><span />
           </div>
           <div role="list">{active.map(row)}</div>

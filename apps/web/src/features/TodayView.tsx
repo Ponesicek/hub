@@ -67,7 +67,7 @@ export const TodayView = () => {
                   task={task}
                   project={projectOf(task.projectId)}
                   pictures={picturesOf(task.id)}
-                  note={day > 1 && <span className={stuck ? "text-amber" : ""}>Day {day}</span>}
+                  note={day > 1 && !stuck && `Day ${day}`}
                 />
                 {stuck && (
                   <RowQuestion
@@ -79,13 +79,13 @@ export const TodayView = () => {
                       </>
                     }
                   >
-                    Here for {day} days. What now?
+                    <span className="text-amber">Here for {day} days.</span> What now?
                   </RowQuestion>
                 )}
               </div>
             ))}
             {view.free > 0 && (
-              <p className="flex h-9 items-center gap-2.5 px-5 text-fg-4 max-md:h-12 max-md:px-4">
+              <p className="mx-2 flex h-9 items-center gap-2.5 px-3 text-fg-4 max-md:h-12 max-md:gap-3 max-md:px-2">
                 <StatusIcon place="inbox" />
                 {view.next.length === 0 ? (
                   "Nothing waiting in Next"
@@ -107,7 +107,7 @@ export const TodayView = () => {
           )}
 
           {view.next.length > 0 && (
-            <Group icon={<StatusIcon place="next" />} title="Next" count={view.next.reduce((sum, group) => sum + group.tasks.length, 0)}>
+            <Group icon={<StatusIcon place="next" />} title="Next" aside={<span className="text-xs text-fg-3">The top two of each project</span>}>
               {view.next.flatMap(({ project, tasks }) =>
                 tasks.map((task) => <TaskRow key={task.id} task={task} project={project} pictures={picturesOf(task.id)} />),
               )}
@@ -115,7 +115,7 @@ export const TodayView = () => {
           )}
 
           {inbox > 0 && (
-            <Link to="/inbox" className="flex h-10 items-center gap-2.5 border-t px-5 text-fg-3 hover:bg-hover hover:text-foreground max-md:h-12 max-md:px-4">
+            <Link to="/inbox" className="mx-2 mt-1 flex h-9 items-center gap-2.5 rounded-md px-3 text-fg-3 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring max-md:h-12 max-md:gap-3 max-md:px-2">
               <StatusIcon place="inbox" />
               {count(inbox, "thing")} in the Inbox {inbox === 1 ? "needs" : "need"} a project
               <ArrowRight size={14} />

@@ -13,7 +13,7 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 import { dialog, finish, handOver, remove, suggestionFor, toNote, toProject, toToday } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
-import { relativeDay } from "../ui/format.ts";
+import { dayLabel } from "../ui/format.ts";
 import { keysAreTaken, useKeys, useNumbers, type Binding } from "../ui/keys.ts";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 import { TaskMenuArea } from "./TaskMenu.tsx";
@@ -37,12 +37,12 @@ const List = ({ tasks, current, onPick }: ListProps) => {
       data-pick={task.id}
       data-place={task.id === current?.id || undefined}
       onClick={() => onPick(task)}
-      className="flex h-9 w-full items-center gap-2.5 px-4 text-left outline-none hover:bg-hover focus-visible:shadow-[inset_2px_0_0_var(--ring)] aria-current:bg-selected max-md:h-12"
+      className="mx-2 flex h-9 w-[calc(100%-1rem)] items-center gap-2.5 rounded-md px-2 text-left outline-none hover:bg-hover focus-visible:inset-ring focus-visible:inset-ring-ring aria-current:bg-selected max-md:h-12"
     >
       <StatusIcon place="inbox" />
       <span className="min-w-0 flex-1 truncate font-medium">{task.title}</span>
       {taskAttachments(state, task.id).length > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" />}
-      <span className="shrink-0 text-xs text-fg-3">{relativeDay(task.date ?? dayOf(task.createdAt), today)}</span>
+      <span className="shrink-0 text-xs text-fg-3">{dayLabel(task.date ?? dayOf(task.createdAt), today)}</span>
     </TaskMenuArea>
   ));
 };
@@ -104,7 +104,7 @@ const Triage = ({ task, projects, decide }: TriageProps) => {
                 onClick={() => decide.move(project.id)}
                 className={`flex h-8.5 w-full items-center gap-2 rounded-md px-2 text-left text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11 ${project.id === suggested?.id ? "bg-selected text-foreground" : ""}`}
               >
-                <ProjectMark color={project.color} />
+                <ProjectMark color={project.color} className="size-4" />
                 <span className="min-w-0 flex-1 truncate">{project.name}</span>
                 {project.id === suggested?.id && <span className="text-xs text-fg-3">Suggested</span>}
                 {project.id === suggested?.id && <KeyHint of="accept" />}
@@ -121,12 +121,13 @@ const Triage = ({ task, projects, decide }: TriageProps) => {
           </div>
         </div>
       </div>
-      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-0.5 border-t px-4 py-2 max-md:justify-between max-md:gap-0 max-md:px-2">
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.today}><StatusIcon place="today" /> Today <KeyHint of="today" /></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.t3}><StatusIcon place="t3" /> T3 Code <KeyHint of="t3" /></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.note}><FileText className="text-fg-3 max-md:hidden" /> Note <KeyHint of="note" /></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.later}><Calendar className="text-fg-3 max-md:hidden" /> Later <KeyHint of="date" /></Button>
-        <Button variant="ghost" className="max-md:px-2.25!" onClick={decide.remove}><Trash2 className="text-fg-3 max-md:hidden" /> Delete <KeyHint of="remove" /></Button>
+      <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-0.5 border-t bg-background px-4 py-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:justify-between max-md:gap-0 max-md:px-2">
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.finish}><StatusIcon place="done" className="max-md:hidden" /> Done <KeyHint of="done" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.today}><StatusIcon place="today" className="max-md:hidden" /> Today <KeyHint of="today" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.t3}><StatusIcon place="t3" className="max-md:hidden" /> T3 Code <KeyHint of="t3" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.note}><FileText className="text-fg-3 max-md:hidden" /> Note <KeyHint of="note" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.later}><Calendar className="text-fg-3 max-md:hidden" /> Later <KeyHint of="date" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.remove}><Trash2 className="text-fg-3 max-md:hidden" /> Delete <KeyHint of="remove" /></Button>
       </div>
     </div>
   );

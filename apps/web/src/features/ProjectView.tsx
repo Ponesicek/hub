@@ -19,7 +19,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { dialog, drop, openProjectFolder, resume } from "../actions.ts";
 import { authorName, hub, useHubState, useServer, useToday } from "../hub.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
-import { relativeDay } from "../ui/format.ts";
+import { dayLabel, relativeDay } from "../ui/format.ts";
 import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
 import { sayDone } from "../ui/toast.ts";
@@ -30,7 +30,7 @@ import { TaskRow, useOpenTask } from "./TaskRow.tsx";
 const HISTORY_PAGE = 15;
 
 const Fact = ({ label, value, placeholder, onSave, readOnly }: { readonly label: string; readonly value: string; readonly placeholder: string; readonly onSave: (value: string) => void; readonly readOnly: boolean }) => (
-  <div className="py-1.5">
+  <div className={`-mx-2 rounded-md px-2 py-1.5 ${readOnly ? "" : "focus-within:bg-hover hover:bg-hover"}`}>
     <dt className="text-xs text-fg-3">{label}</dt>
     <dd className="mt-0.5 text-foreground">
       {readOnly ? <p>{value || "–"}</p> : <QuietField label={label} value={value} placeholder={placeholder} onSave={onSave} />}
@@ -44,7 +44,7 @@ const SortableTask = ({ task, pictures }: { readonly task: TaskRec; readonly pic
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={isDragging ? "relative z-20 bg-popover shadow-popover" : ""}
+      className={isDragging ? "relative z-20 mx-2 rounded-md bg-popover shadow-popover *:mx-0" : ""}
     >
       <TaskRow
         task={task}
@@ -57,7 +57,7 @@ const SortableTask = ({ task, pictures }: { readonly task: TaskRec; readonly pic
             tabIndex={-1}
             aria-label={`Move ${task.title}`}
             onClick={(event) => event.stopPropagation()}
-            className="absolute left-0.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
+            className="absolute -left-1.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
           >
             <GripVertical size={13} />
           </button>
@@ -102,10 +102,10 @@ const AddTask = ({ projectId }: { readonly projectId: string }) => {
         hub.act(Rules.createTask(hub.store.state, { title: title.trim(), projectId }, Date.now()), `Added ${title.trim()}`);
         setTitle("");
       }}
-      className="group h-9 focus-within:bg-hover max-md:h-12"
+      className="group mx-2 h-9 rounded-md focus-within:bg-hover hover:bg-hover max-md:h-12"
     >
       {/* The whole line is the field, and the key sits right after its text. */}
-      <label className="flex h-full cursor-text items-center gap-2.5 px-5 max-md:gap-3 max-md:px-4">
+      <label className="flex h-full cursor-text items-center gap-2.5 px-3 max-md:gap-3 max-md:px-2">
         <Plus size={14} className="shrink-0 text-fg-4" />
         <input
           ref={input}
@@ -133,7 +133,7 @@ const HistoryRow = ({ item, today }: { readonly item: HistoryItem; readonly toda
         <StatusIcon place="done" />
       )}
       <span className="min-w-0 flex-1 truncate" title={item.title}>{item.title}</span>
-      <span className="shrink-0 text-xs text-fg-4">{relativeDay(dayOf(item.at), today)}</span>
+      <span className="shrink-0 text-xs text-fg-4">{dayLabel(dayOf(item.at), today)}</span>
     </>
   );
   const row = "flex h-7.5 w-full items-center gap-2 text-left text-fg-2";

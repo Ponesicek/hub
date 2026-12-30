@@ -15,7 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { finish, reopen } from "../actions.ts";
 import { authorName, hub, useHubState, useToday } from "../hub.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
-import { clockTime, relativeDay } from "../ui/format.ts";
+import { clockTime, dayLabel } from "../ui/format.ts";
 import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
@@ -98,7 +98,7 @@ const Conflict = ({ noteId }: { readonly noteId: string }) => {
           <article key={version.id} className="flex flex-col rounded-md border bg-group p-3">
             <h3 className="font-medium">{version.author || "Unknown device"}</h3>
             <p className="text-xs text-fg-3">
-              {relativeDay(dayOf(version.createdAt), today)}, {clockTime(version.createdAt)}
+              {dayLabel(dayOf(version.createdAt), today)}, {clockTime(version.createdAt)}
             </p>
             <pre className="my-3 max-h-96 flex-1 overflow-auto font-sans whitespace-pre-wrap wrap-anywhere">{plainMarkdown(state, version.body)}</pre>
             <Button variant="outline" onClick={() => choose(version.body, "Kept one text")}>Keep this one</Button>
@@ -144,7 +144,7 @@ const History = ({ noteId, onClose }: { readonly noteId: string; readonly onClos
                   onClick={() => setShown(index)}
                   className={`w-full rounded-md px-2.5 py-1.5 text-left outline-none hover:bg-hover focus-visible:ring-2 focus-visible:ring-ring ${index === shown ? "bg-selected" : "text-fg-2"}`}
                 >
-                  {relativeDay(dayOf(item.createdAt), today)}, {clockTime(item.createdAt)}
+                  {dayLabel(dayOf(item.createdAt), today)}, {clockTime(item.createdAt)}
                   <span className="block text-xs text-fg-3">{index === 0 ? "Now" : item.author}</span>
                 </button>
               </li>

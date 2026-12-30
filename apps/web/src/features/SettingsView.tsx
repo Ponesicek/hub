@@ -13,7 +13,7 @@ import { Switch } from "~/components/ui/switch.tsx";
 
 import { desktop } from "../desktop.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
-import { clockTime, count, fileSize, relativeDay } from "../ui/format.ts";
+import { clockTime, count, dayLabel, fileSize, relativeDay } from "../ui/format.ts";
 import { say, sayProblem } from "../ui/toast.ts";
 import { Page, PageTitle } from "./Page.tsx";
 
@@ -255,7 +255,7 @@ const Backups = () => {
         <ul className="max-h-60 overflow-y-auto py-1">
           {backups.map((backup) => (
             <li key={backup.name} className="flex h-9 items-center gap-3 px-4 hover:bg-hover pointer-coarse:h-12">
-              <span className="flex-1 tabular-nums">{relativeDay(dayOf(backup.at), today)}, {clockTime(backup.at)}</span>
+              <span className="flex-1 tabular-nums">{dayLabel(dayOf(backup.at), today)}, {clockTime(backup.at)}</span>
               <span className="text-xs text-fg-3 tabular-nums">{fileSize(backup.size)}</span>
               <Button size="sm" variant="ghost" onClick={() => setAsking(backup)}>Restore</Button>
             </li>

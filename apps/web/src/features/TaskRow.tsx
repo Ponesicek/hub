@@ -13,7 +13,7 @@ import { Button } from "~/components/ui/button.tsx";
 import { finish, handOver, putBack, reopen, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
-import { relativeDay } from "../ui/format.ts";
+import { dayLabel } from "../ui/format.ts";
 import { TaskMenuArea } from "./TaskMenu.tsx";
 
 /** Opens a task beside the current page, so closing it returns you to where you were. */
@@ -126,7 +126,7 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       aria-current={isOpen || undefined}
       aria-label={task.title}
       onClick={() => open(task.id)}
-      className="group relative flex h-9 scroll-my-9 cursor-default items-center gap-2.5 px-5 outline-none hover:bg-hover focus:bg-hover aria-current:bg-selected focus-visible:bg-selected focus-visible:shadow-[inset_2px_0_0_var(--ring)] max-md:h-12 max-md:gap-3 max-md:px-4"
+      className="group relative mx-2 flex h-9 scroll-my-11 cursor-default items-center gap-2.5 rounded-md px-3 outline-none pointed:bg-hover focus:bg-hover aria-current:bg-selected keyed:bg-selected keyed:inset-ring keyed:inset-ring-fg-4/50 max-md:h-12 max-md:gap-3 max-md:px-2"
     >
       {handle}
       <StatusButton task={task} />
@@ -155,10 +155,10 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       {task.place === "t3" && <HandoffNote task={task} />}
       {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}
       {task.date !== null && !isOver && (
-        <span className={`shrink-0 text-xs tabular-nums ${task.date <= today ? "text-amber" : "text-fg-3"}`}>{relativeDay(task.date, today)}</span>
+        <span className={`shrink-0 text-xs tabular-nums ${task.date <= today ? "text-amber" : "text-fg-3"}`}>{dayLabel(task.date, today)}</span>
       )}
       {project !== undefined && (
-        <span className="flex w-32 shrink-0 items-center gap-1.5 text-xs text-fg-3 max-md:w-auto">
+        <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-fg-3 max-md:w-auto">
           <ProjectMark color={project.color} />
           <span className="truncate max-md:hidden">{project.name}</span>
         </span>
@@ -170,7 +170,7 @@ TaskRow.displayName = "TaskRow";
 
 /** A question about a row, right under it and in line with its title. */
 export const RowQuestion = ({ children, actions }: { readonly children: ReactNode; readonly actions: ReactNode }) => (
-  <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 py-1 pr-4 pl-11 text-fg-3 max-md:pl-10.5">
+  <div className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 pr-5 pb-1.5 pl-11 text-fg-3 max-md:pr-4 max-md:pl-10.5">
     <p className="mr-auto min-w-0">{children}</p>
     <div className="flex flex-wrap items-center gap-1.5 max-md:pb-2">{actions}</div>
   </div>

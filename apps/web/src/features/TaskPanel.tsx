@@ -14,7 +14,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { dialog, finish, handOver, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
 import { enterPane, returnToList } from "../ui/cursor.ts";
-import { relativeDay } from "../ui/format.ts";
+import { dayLabel } from "../ui/format.ts";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 import { PullRequestLink, useOpenTask } from "./TaskRow.tsx";
 
@@ -147,7 +147,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
           </Property>
           <Property label="Reminder">
             <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "date", taskId: task.id })}>
-              <Calendar className="text-fg-3" /> {task.date === null ? <span className="text-fg-4">Set a date</span> : relativeDay(task.date, today)}
+              <Calendar className="text-fg-3" /> {task.date === null ? <span className="text-fg-4">Set a date</span> : dayLabel(task.date, today)}
             </Button>
           </Property>
           <T3Properties task={task} />
@@ -169,15 +169,15 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
         <div className="flex h-12 items-center gap-1.5 px-4 max-md:h-16">
           {canHandOver && <Button onClick={() => handOver(task)}>{task.place === "t3" ? "Try again" : "Give to T3 Code"}</Button>}
           {task.place === "done" ? (
-            <Button variant="outline" onClick={() => reopen(task)}>Reopen</Button>
+            <Button variant="outline" onClick={() => reopen(task)}>Reopen <KeyHint of="done" /></Button>
           ) : (
             <>
               {task.place === "today" || task.place === "t3" ? (
-                <Button variant="outline" onClick={() => putBack(task)}>Put back</Button>
+                <Button variant="outline" onClick={() => putBack(task)}>Put back <KeyHint of="putBack" /></Button>
               ) : (
-                <Button variant="outline" onClick={() => toToday(task)}>Today</Button>
+                <Button variant="outline" onClick={() => toToday(task)}>Today <KeyHint of="today" /></Button>
               )}
-              <Button variant="outline" onClick={() => { open(undefined); finish(task); }}>Done</Button>
+              <Button variant="outline" onClick={() => { open(undefined); finish(task); }}>Done <KeyHint of="done" /></Button>
             </>
           )}
         </div>
