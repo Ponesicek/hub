@@ -4,10 +4,14 @@ const parse = (day: string) => new Date(`${day}T12:00:00`);
 const short = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 const withYear = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short", year: "numeric" });
 const dayName = new Intl.DateTimeFormat(undefined, { weekday: "long" });
+const exact = new Intl.DateTimeFormat(undefined, { weekday: "short", day: "numeric", month: "short" });
 const time = new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" });
 const long = new Intl.DateTimeFormat(undefined, { weekday: "long", day: "numeric", month: "long" });
 
 export const longDay = (day: string): string => long.format(parse(day));
+
+/** The date itself, for where the words around it already say how far away it is. */
+export const exactDay = (day: string): string => exact.format(parse(day));
 
 export const relativeDay = (day: string, today: string): string => {
   const distance = daysBetween(today, day);

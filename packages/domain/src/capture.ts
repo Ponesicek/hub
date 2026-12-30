@@ -1,11 +1,10 @@
+import { byOrder } from "./order.ts";
 import type { HubState, Rec } from "./state.ts";
 
 const words = (text: string): ReadonlyArray<string> => text.toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? [];
 
 export const openProjects = (state: HubState): ReadonlyArray<Rec<"project">> =>
-  [...state.project.values()].filter(
-    (project) => project.deletedAt === null && project.status !== "dropped",
-  );
+  [...state.project.values()].filter((project) => project.deletedAt === null && project.status !== "dropped").sort(byOrder);
 
 /** Finds the project behind `#cave`: the whole name first, then its start, then any word's start. */
 export const projectForTag = (state: HubState, tag: string): Rec<"project"> | undefined => {
