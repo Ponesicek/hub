@@ -33,7 +33,7 @@
   --foreground: #1b1b1d;
   --fg-2: #45464b;
   --fg-3: #6c6e75;
-  --fg-4: #9a9ca3;
+  --fg-4: #85878e;
   --primary: #5e6ad2;
   --primary-hover: #525dc4;
   --accent-text: #4f5bc4;
@@ -67,7 +67,7 @@
     --foreground: #f7f8f8;
     --fg-2: #d0d6e0;
     --fg-3: #8a8f98;
-    --fg-4: #62666d;
+    --fg-4: #72767e;
     --primary: #5e6ad2;
     --primary-hover: #6d78dd;
     --accent-text: #929bf5;
@@ -100,7 +100,7 @@
   --foreground: #f7f8f8;
   --fg-2: #d0d6e0;
   --fg-3: #8a8f98;
-  --fg-4: #62666d;
+  --fg-4: #72767e;
   --primary: #5e6ad2;
   --primary-hover: #6d78dd;
   --accent-text: #929bf5;
@@ -236,13 +236,23 @@
   @media (hover: none) {
     @slot;
   }
-  .group:hover & {
+  :root:not([data-keys]) .group:hover & {
     @slot;
   }
   .group:focus-within & {
     @slot;
   }
 }
+
+/* The row under the mouse, and the row the keys are on. Only one of them at a time. */
+@custom-variant pointed {
+  @media (hover: hover) {
+    :root:not([data-keys]) &:hover {
+      @slot;
+    }
+  }
+}
+@custom-variant keyed (:root[data-keys] &:focus-visible);
 
 .cm-editor {
   height: 100%;
@@ -264,6 +274,25 @@
 }
 .cm-editor .cm-cursor {
   border-left-color: var(--foreground);
+}
+/* A task in a note has the same round mark as in a list. */
+.cm-editor input[type="checkbox"] {
+  appearance: none;
+  width: 14px;
+  height: 14px;
+  margin: 0 0.35em 0 0;
+  vertical-align: -0.13em;
+  border: 1.5px solid var(--fg-3);
+  border-radius: 50%;
+}
+.cm-editor input[type="checkbox"]:enabled:hover {
+  border-color: var(--primary);
+}
+.cm-editor input[type="checkbox"]:checked {
+  border-color: var(--primary);
+  background: var(--primary)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='1.5 1.5 11 11' fill='none' stroke='%23fff' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.4 7.2 1.8 1.8 3.5-3.7'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 .cm-editor .cm-placeholder {
   color: var(--fg-4);

@@ -64,13 +64,18 @@ const Sidebar = () => {
         </Link>
         <Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><Box strokeWidth={1.75} /> Projects</Link>
       </div>
-      {projects.length > 0 && <p className="mt-5 mb-1 px-2 text-xs font-medium text-fg-3">Your projects</p>}
+      {projects.length > 0 && (
+        <div className="mt-4 mb-0.5 flex h-7 items-center pr-1 pl-2">
+          <p className="flex-1 text-xs font-medium text-fg-3">Your projects</p>
+          <IconButton label="Add a project" size="icon-sm" onClick={() => dialog.set({ type: "new-project" })}><Plus /></IconButton>
+        </div>
+      )}
       <div className="-mx-1 grid min-h-0 flex-1 content-start gap-px overflow-y-auto px-1 pb-2">
         {projects.map((project) => {
           const inT3 = activity.get(project.id)?.inT3 ?? 0;
           return (
             <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} className={navItem}>
-              <ProjectMark color={project.color} />
+              <ProjectMark color={project.color} className="size-4" />
               <span className="min-w-0 flex-1 truncate">{project.name}</span>
               {inT3 > 0 && (
                 <span className="flex items-center gap-1 text-xs text-fg-3 tabular-nums" title={`${inT3} in T3 Code`}>

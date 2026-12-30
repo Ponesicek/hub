@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Button } from "~/components/ui/button.tsx";
 
 import { hub, useHubState, useToday } from "../hub.ts";
-import { relativeDay } from "../ui/format.ts";
+import { dayLabel } from "../ui/format.ts";
 import { sayDone } from "../ui/toast.ts";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 
@@ -29,10 +29,10 @@ export const BinView = () => {
         {items.map((item) => {
           const Icon = icons[item.kind];
           return (
-            <li key={`${item.kind}:${item.id}`} className="flex h-9 items-center gap-2.5 px-5 hover:bg-hover max-md:h-12 max-md:px-4">
+            <li key={`${item.kind}:${item.id}`} className="mx-2 flex h-9 items-center gap-2.5 rounded-md px-3 hover:bg-hover max-md:h-12 max-md:px-2">
               <Icon size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />
               <span className="min-w-0 flex-1 truncate font-medium">{item.title}</span>
-              <span className="text-xs text-fg-3">{relativeDay(dayOf(item.deletedAt), today)}</span>
+              <span className="text-xs text-fg-3">{dayLabel(dayOf(item.deletedAt), today)}</span>
               <Button size="sm" variant="outline" onClick={() => restore(item)}>Restore</Button>
             </li>
           );

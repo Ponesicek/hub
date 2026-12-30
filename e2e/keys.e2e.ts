@@ -133,6 +133,11 @@ describe("a project from the keyboard", { timeout: 40_000 }, () => {
     expect(await cursor()).toContain("task c");
     await press("t");
     await row("task c").waitFor();
+    // Once you use the keys, a mouse that lies still doesn't offer its row's keys any more.
+    await row("task b").hover();
+    await press("k");
+    expect(await row("task b").getByRole("button", { name: "T3 Code" }).isVisible()).toBe(false);
+    await row("task c").hover();
     await press("Enter");
     await panel("task c").getByRole("button", { name: "Today" }).waitFor();
     // An open task keeps the keys, wherever the mouse is.

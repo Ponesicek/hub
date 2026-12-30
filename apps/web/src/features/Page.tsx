@@ -34,9 +34,9 @@ interface GroupProps {
 
 /** A named part of a list. Its header stays in view while you scroll through it. */
 export const Group = ({ icon, title, count, aside, children }: GroupProps) => (
-  <section>
-    <div className="sticky top-0 z-10 bg-background">
-      <div className="flex h-8.5 items-center gap-2.5 bg-group px-5 max-md:h-10 max-md:px-4">
+  <section className="pb-1.5">
+    <div className="sticky top-0 z-10 bg-background px-2 pt-2 pb-0.5">
+      <div className="flex h-8 items-center gap-2.5 rounded-md bg-group px-3 max-md:h-9.5 max-md:gap-3 max-md:px-2">
         {icon}
         <h2 className="text-sm font-medium">{title}</h2>
         {count !== undefined && <span className="text-fg-3 tabular-nums">{count}</span>}

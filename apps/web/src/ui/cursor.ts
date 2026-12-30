@@ -36,6 +36,9 @@ const currentRow = (): HTMLElement | undefined => {
 
 const isTyping = (): boolean => document.activeElement?.matches("input, textarea, select, [contenteditable='true']") === true;
 
+/** Marks the page while you use the keys. A mouse that lies still over a row then doesn't mark a second one. */
+document.addEventListener("keydown", () => (document.documentElement.dataset["keys"] = ""), true);
+
 let pointer = { x: -1, y: -1 };
 
 /**
@@ -45,6 +48,7 @@ let pointer = { x: -1, y: -1 };
 document.addEventListener("pointermove", ({ pointerType, buttons, screenX, screenY, target }) => {
   const moved = screenX !== pointer.x || screenY !== pointer.y;
   pointer = { x: screenX, y: screenY };
+  if (moved) delete document.documentElement.dataset["keys"];
   if (!moved || pointerType !== "mouse" || buttons !== 0 || !noTaskOpen() || !(target instanceof Element)) return;
   const row = target.closest<HTMLElement>("[data-row]");
   if (row === null || row === document.activeElement || isTyping() || keysAreTaken()) return;

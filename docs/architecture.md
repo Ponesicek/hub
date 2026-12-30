@@ -70,6 +70,7 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 - `components/ui` is [shadcn](https://ui.shadcn.com) on [UI SDK](https://ui-sdk.dev), restyled. These files are ours to edit. Running `shadcn add --overwrite` on one throws the styling away.
 - UI SDK is a beta, so both of its packages are pinned to one exact version. Read its changelog before you move them.
 - `components/status-icon.tsx` draws the five places. Their shapes differ, so they work without colour.
+- Rows, group headers and buttons share one edge: a row is inset by 8px and its content by another 12px. A project’s mark is as wide as a status icon.
 - The accent is for the main button, focus, and the T3 Code and Done icons. Nothing else.
 
 ### Keys

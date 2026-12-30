@@ -22,6 +22,12 @@ export const relativeDay = (day: string, today: string): string => {
   return (day.slice(0, 4) === today.slice(0, 4) ? short : withYear).format(parse(day));
 };
 
+/** The same on its own, instead of in a sentence. */
+export const dayLabel = (day: string, today: string): string => {
+  const words = relativeDay(day, today);
+  return words.charAt(0).toUpperCase() + words.slice(1);
+};
+
 export const clockTime = (at: number): string => time.format(at);
 
 export const count = (value: number, one: string, many = `${one}s`): string => `${value} ${value === 1 ? one : many}`;

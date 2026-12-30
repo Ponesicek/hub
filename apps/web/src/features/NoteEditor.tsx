@@ -52,7 +52,6 @@ class CheckboxWidget extends WidgetType {
     box.checked = this.task?.place === "done";
     box.disabled = this.task === undefined;
     box.setAttribute("aria-label", `Done: ${this.task?.title ?? "deleted task"}`);
-    box.style.cssText = "width:1.05em;height:1.05em;margin:0 .15em 0 0;vertical-align:-.15em;accent-color:var(--primary)";
     box.addEventListener("mousedown", (event) => event.preventDefault());
     box.addEventListener("click", (event) => {
       event.preventDefault();
