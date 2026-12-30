@@ -45,7 +45,7 @@ export const keys = define({
   forward: { hotkey: "Control+I", name: "Forward", notInFields: true },
 
   search: { hotkey: hotkey({ default: "/", alternates: [":", "Mod+K"] }), name: "Search and commands" },
-  capture: { hotkey: "Mod+Shift+Space", name: "Add from anywhere" },
+  capture: { hotkey: hotkey({ default: "C", alternates: ["Mod+Shift+Space"] }), name: "Add from anywhere" },
   undo: { hotkey: hotkey({ default: "U", alternates: ["Mod+Z"] }), name: "Undo", notInFields: true },
   help: { hotkey: "?", name: "Show these keys" },
 

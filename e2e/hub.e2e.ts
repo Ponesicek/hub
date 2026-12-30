@@ -63,6 +63,8 @@ const capture = async (text: string) => {
   await page.keyboard.press("Enter");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
 };
+/** The message itself. Screen readers get the same text a second time. */
+const toast = (text: string) => page.getByRole("region", { name: "Notifications" }).getByText(text);
 const go = (name: string, on = page) => on.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).first().click();
 
 beforeAll(async () => {
@@ -99,7 +101,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await page.getByLabel("Goal").fill("Friends finish it");
     await page.getByLabel("Code folder on this computer").fill("/no/such/folder");
     await page.getByRole("button", { name: "Create" }).click();
-    await page.getByText("There's no folder at").waitFor();
+    await toast("There's no folder at").waitFor();
     await page.getByLabel("Code folder on this computer").fill("");
     await page.getByRole("button", { name: "Create" }).click();
     await page.getByRole("heading", { name: "Cave game" }).waitFor();
@@ -113,7 +115,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await go("Inbox");
     await page.getByRole("button", { name: "Darker walls for the cave", exact: false }).first().waitFor();
     await page.keyboard.press("Enter");
-    await page.getByText("Moved to Cave game").waitFor();
+    await toast("Moved to Cave game").waitFor();
     await page.getByRole("textbox", { name: "Task name" }).filter({ hasText: "Buy milk" }).waitFor();
     await page.keyboard.press("s");
     await page.getByRole("button", { name: /Tomorrow/ }).click();
@@ -152,7 +154,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await page.getByRole("button", { name: "Skip" }).click();
     await page.keyboard.press("Control+z");
     await row("Two").waitFor();
-    await page.getByText("Undone: Two").waitFor();
+    await toast("Undone: Two").waitFor();
   });
 
   it("gives a task to T3 Code and follows its pull request to done", async () => {
@@ -171,7 +173,7 @@ describe("a day with the hub", { timeout: 40_000 }, () => {
     await link.waitFor();
     expect(await link.getAttribute("href")).toBe("https://app.t3.codes/threads/x/thread-1");
     await page.keyboard.press("Control+z");
-    await page.getByText("already started").waitFor();
+    await toast("already started").waitFor();
 
     const pullRequest = (state: string) => {
       const threads = JSON.parse(readFileSync(t3File, "utf8")) as Array<Record<string, unknown>>;
