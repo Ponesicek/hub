@@ -41,9 +41,15 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 **Merging.** For each field, the later clock wins (`domain/merge.ts`). The browser, the device and the cloud all use that one function. The result doesn't depend on order or repetition, so any side can resend anything. Clocks are hybrid logical clocks: wall time plus a counter.
 
-**Notes.** "The later one wins" would throw away text, so each save of a note is a record of its own that names the versions it replaces. A version nobody replaced is current. Two current versions mean two devices edited apart, and the note shows both.
+**Documents** are the kind `note`, their name from before. "The later one wins" would throw away text, so each save is a record of its own that names the versions it replaces. A version nobody replaced is current. Two current versions mean two devices edited apart, and the document shows both.
 
-**Task checkboxes in notes.** The line stores only the task's id (`^id`). The box is drawn from the task's state, so finishing a task never edits the note.
+- A page inside a document has its `parentId`. Two devices can each move a page into the other's; `parentOf` (`domain/notes.ts`) then breaks the circle at the same place everywhere.
+- A project's own page is the document `home:<project id>`, so that two devices can't each start one. It's in no list.
+- A document with `template` set is a text to start others from.
+
+**What Markdown stores for the hub's own things.** A line that is a task ends in its id (`- [ ] Text ^id`). The box is drawn from the task's state, so finishing a task never edits the document. A link is `[[id|Title]]`, `[[task:id|Title]]` or `[[project:id|Name]]`: the id finds it, and the hub shows today's name. `plainMarkdown` replaces all of this for export and for T3 Code. Backlinks are read from the texts and stored nowhere.
+
+**New fields.** A record without one of its fields is incomplete and stays hidden. So a field added later needs its value for older records in `laterFields` (`contracts/model.ts`); it's filled in when a record is read, and nothing has to be migrated.
 
 **Deleting** sets `deletedAt`. The nightly run removes such rows after 30 days.
 
@@ -57,7 +63,7 @@ A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, t
 
 Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it. If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
 
-The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. After the task it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
+The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. After the task come the documents that belong to it. Then it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
 
 While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 seconds and reads the pull requests from it. Merged finishes the task; closed without merging returns it to Next.
 
@@ -72,6 +78,15 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 - `components/status-icon.tsx` draws the five places. Their shapes differ, so they work without colour.
 - Rows, group headers and buttons share one edge: a row is inset by 8px and its content by another 12px. A project’s mark is as wide as a status icon.
 - The accent is for the main button, focus, and the T3 Code and Done icons. Nothing else.
+
+### The document editor
+
+`features/DocumentEditor.tsx` is [Plate](https://platejs.org), and `features/editor` has our plugins, menus and blocks for it. Markdown is what's saved: Plate keeps the source of each block and writes back unchanged what you didn't touch.
+
+- Plate 54 is a beta that changes daily, so it's pinned to one exact version. Before you move it, run `pnpm e2e`; `e2e/documents.e2e.ts` uses the editor for real.
+- Don't add its plugins for Chinese and Japanese text (`remark-cjk-friendly`). They make it drop the boxes of checklists.
+- `features/SourceEditor.tsx` edits the same text as plain Markdown, with CodeMirror. It's the way out if Plate fails on some device, and keeps nothing of its own.
+- The editor is large, so it loads when the hub is idle. Nothing outside `DocumentBody.tsx` may import it.
 
 ### Keys
 

@@ -3,7 +3,7 @@ import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
 import { visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { Check } from "lucide-react";
+import { Check, FileText } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Field, Modal, Toggle } from "~/components/form.tsx";
@@ -21,6 +21,7 @@ import { exactDay, nextMondayAfter } from "../ui/format.ts";
 import { useKeys, useNumbers } from "../ui/keys.ts";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
+import { AddDocumentDialog, LinkDialog, MoveDocumentDialog } from "./DocumentDialogs.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
 const close = () => {
@@ -77,14 +78,14 @@ const titles: Record<AfterProject, string> = {
   next: "Which project?",
   today: "Which project is it for?",
   t3: "Which project should T3 Code work in?",
-  note: "Which project should the note go in?",
+  note: "Which project should the document go in?",
 };
 
 const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project" }>) => {
   const state = useHubState();
   const projects = visibleProjects(state).filter((project) => project.status !== "dropped");
   const current = state.task.get(taskId)?.projectId;
-  const pick = (projectId: string) => {
+  const pick = (projectId: string | null) => {
     const task = state.task.get(taskId);
     if (task === undefined) return;
     close();
@@ -99,6 +100,7 @@ const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project"
             content: <><ProjectMark color={project.color} /> <span className="flex-1">{project.name}</span> {project.id === current && <Check aria-label="Now" className="size-3.5 text-fg-2" />}</>,
             pick: () => pick(project.id),
           })),
+          ...(after === "note" ? [{ id: "none", content: <><FileText className="size-3.5 text-fg-3" /> <span className="flex-1">No project</span></>, pick: () => pick(null) }] : []),
           { id: "new", content: <><ProjectMark color={undefined} /> <span className="flex-1 text-fg-3">New project</span></>, pick: () => dialog.set({ type: "new-project", taskId, after }) },
         ]}
       />
@@ -309,6 +311,12 @@ export const Dialogs = () => {
       return <DateDialog {...current} />;
     case "pause":
       return <PauseDialog {...current} />;
+    case "move-document":
+      return <MoveDocumentDialog {...current} onClose={close} />;
+    case "add-document":
+      return <AddDocumentDialog {...current} onClose={close} />;
+    case "link":
+      return <LinkDialog {...current} onClose={close} />;
     case undefined:
       return null;
   }

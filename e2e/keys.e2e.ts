@@ -26,6 +26,11 @@ const heading = (name: string) => page.getByRole("main").getByRole("heading", { 
 const cursor = () => page.evaluate(() => (document.activeElement?.matches("[data-row]") === true ? document.activeElement.textContent : null));
 const gone = (locator: Locator) => locator.waitFor({ state: "detached" });
 
+const openTasks = async () => {
+  await press("v");
+  await page.getByLabel("New task").waitFor();
+};
+
 beforeAll(async () => {
   server = await serveHub(data);
   base = server.base;
@@ -53,6 +58,7 @@ describe("a project from the keyboard", { timeout: 40_000 }, () => {
     await heading("Projects");
     await press("j", "l");
     await heading("Cave game");
+    await openTasks();
     for (const name of ["task a", "task b", "task c"]) {
       await press("o");
       await page.keyboard.type(name);
@@ -65,6 +71,7 @@ describe("a project from the keyboard", { timeout: 40_000 }, () => {
     await heading("Today");
     await page.getByRole("link", { name: "Cave game" }).first().click();
     await heading("Cave game");
+    await openTasks();
     for (let left = await row("").count(); left > 0; left -= 1) {
       await row("").first().focus();
       await press("Delete");
@@ -240,8 +247,10 @@ describe("a project from the keyboard", { timeout: 40_000 }, () => {
     expect(await question.inputValue()).toBe("walls half done");
     await press("g", "q", "Enter");
     await gone(question);
-    await expect.poll(() => page.getByRole("textbox", { name: "Where I stopped" }).inputValue()).toBe("walls half done");
     await expect.poll(cursor).toContain("task c");
+    // Past the history, back to the overview.
+    await press("v", "v");
+    await expect.poll(() => page.getByRole("textbox", { name: "Where I stopped" }).inputValue()).toBe("walls half done");
   });
 
   it("searches, and closes again", async () => {

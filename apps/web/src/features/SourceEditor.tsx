@@ -8,16 +8,11 @@ import type { TaskRec } from "@hub/domain/views";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
 
-import { useHubState } from "../hub.ts";
+import { placeNames } from "~/components/status-icon.tsx";
 
-export interface NoteEditorProps {
-  readonly value: string;
-  readonly onChange: (text: string) => void;
-  /** Creates a task from a line and returns its id. */
-  readonly onTask: (title: string) => string;
-  readonly onToggle: (taskId: string) => void;
-  readonly onOpen: (taskId: string) => void;
-}
+import { useHubState } from "../hub.ts";
+import type { EditorProps } from "./editor/context.ts";
+
 
 /** Marks a change that came from outside, so it isn't saved as if you typed it. */
 const external = Annotation.define<boolean>();
@@ -89,9 +84,7 @@ class OpenWidget extends WidgetType {
   }
 }
 
-const places = { inbox: "Inbox", next: "Next", today: "Today", t3: "In T3 Code", done: "Done" } as const;
-
-type Handlers = Pick<NoteEditorProps, "onTask" | "onToggle" | "onOpen">;
+type Handlers = Pick<EditorProps, "onTask" | "onToggle" | "onOpen">;
 
 /** Draws a line that became a task as a real checkbox. The text itself never changes when it's done. */
 const taskLines = (tasks: ReadonlyMap<string, TaskRec>, handlers: { readonly current: Handlers }): Extension => {
@@ -116,7 +109,7 @@ const taskLines = (tasks: ReadonlyMap<string, TaskRec>, handlers: { readonly cur
           mark,
           line.to,
           Decoration.replace({
-            widget: new OpenWidget(task === undefined ? "Deleted" : places[task.place], () => task !== undefined && handlers.current.onOpen(id)),
+            widget: new OpenWidget(task === undefined ? "Deleted" : placeNames[task.place], () => task !== undefined && handlers.current.onOpen(id)),
           }),
         );
       }
@@ -158,14 +151,14 @@ const lineToTask = (handlers: { readonly current: Handlers }) => (view: EditorVi
   return true;
 };
 
-/** A plain Markdown editor. The text stays yours: it's exactly what gets exported. */
-export const NoteEditor = ({ value, onChange, onTask, onToggle, onOpen }: NoteEditorProps) => {
+/** The document's Markdown as it is saved, for when you'd rather see it, or the page editor gets in your way. */
+export const SourceEditor = ({ value, label, onChange, onTask, onToggle, onOpen }: EditorProps) => {
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView>(null);
   const tasksPart = useRef(new Compartment());
   const tasks = useHubState().task;
-  const handlers = useRef<Handlers & Pick<NoteEditorProps, "onChange">>({ onTask, onToggle, onOpen, onChange });
-  const initial = useRef({ value, tasks });
+  const handlers = useRef<Handlers & Pick<EditorProps, "onChange">>({ onTask, onToggle, onOpen, onChange });
+  const initial = useRef({ value, tasks, label });
 
   useEffect(() => {
     handlers.current = { onTask, onToggle, onOpen, onChange };
@@ -189,7 +182,7 @@ export const NoteEditor = ({ value, onChange, onTask, onToggle, onOpen }: NoteEd
           markdown({ base: markdownLanguage }),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ "aria-label": "Note", spellcheck: "true" }),
+          EditorView.contentAttributes.of({ "aria-label": initial.current.label, spellcheck: "true" }),
           placeholder("Write something. Ctrl Enter turns a line into a task…"),
           part.of(taskLines(initial.current.tasks, handlers)),
           EditorView.updateListener.of((update) => {

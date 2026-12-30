@@ -63,7 +63,7 @@ export const saveFolder = async (projectId: string, deviceId: string, path: stri
   return true;
 };
 
-const asUrl = (text: string): string => {
+export const asUrl = (text: string): string => {
   const trimmed = text.trim();
   return trimmed === "" || /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
 };

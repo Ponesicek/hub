@@ -6,9 +6,10 @@ import { makeClock } from "./clock.ts";
 import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
 import { handoffMessage } from "./handoff.ts";
+import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "./state.ts";
-import { activityOf, inboxView, search, todayView, weeklyWork } from "./views.ts";
+import { activityOf, binView, inboxView, search, todayView, weeklyWork } from "./views.ts";
 
 const NOW = new Date(2026, 11, 30, 12).getTime();
 const DAY = 86_400_000;
@@ -208,8 +209,8 @@ describe("T3 Code", () => {
     hub.act(Rules.createNote("cave", "Bats", "- [ ] Done one ^0123456789abcdef", "PC", NOW, "note"));
     hub.act(Rules.createTask(hub.state, { title: "Bats", details: "5 metres", projectId: "cave", noteId: "note" }, NOW, "a"));
     expect(handoffMessage(hub.state, hub.task("a"), [])).toBe(
-      'Bats\n\n5 metres\n\nThis task comes from my note "Bats":\n\n- [x] Done one\n\n' +
-        'This task was sent from Hub, the app where I keep the tasks and notes for my projects. It\'s part of the project "Cave game".',
+      'Bats\n\n5 metres\n\nThis task comes from my document "Bats":\n\n- [x] Done one\n\n' +
+        'This task was sent from Hub, the app where I keep the tasks and documents for my projects. It\'s part of the project "Cave game".',
     );
     hub.act(Rules.editProject("cave", { asksForPullRequest: true, goal: "A small game", stoppedAt: "Cave two is empty" }));
     expect(handoffMessage(hub.state, hub.task("a"), [])).toContain(
@@ -274,5 +275,113 @@ describe("overview", () => {
       "Inbox.csv",
     ]);
     expect(files["Cave game/Tasks.csv"]).toContain(`"'=1+1, ""x"""`);
+  });
+});
+
+describe("documents", () => {
+  const withPages = () => {
+    const hub = makeHub();
+    const add = (id: string, projectId: string | null, parentId: string | null = null, body = "") =>
+      hub.act(Rules.createNote(projectId, id, body, "PC", NOW, id, { parentId }));
+    add("plan", "cave");
+    add("bats", "cave", "plan");
+    add("wings", "cave", "bats");
+    add("loose", null);
+    const titles = (projectId: string | null) => (documentsOf(hub.state).byProject.get(projectId) ?? []).map((node) => node.note.id);
+    return { hub, add, titles };
+  };
+
+  it("keeps pages inside their document and documents outside projects", () => {
+    const { hub, titles } = withPages();
+    expect(titles("cave")).toEqual(["plan"]);
+    expect(titles(null)).toEqual(["loose"]);
+    expect(pathTo(hub.state, hub.state.note.get("wings")!).map((note) => note.id)).toEqual(["plan", "bats"]);
+  });
+
+  it("moves a document with its pages, but never into itself", () => {
+    const { hub, titles } = withPages();
+    expect(Rules.moveNote(hub.state, "plan", { parentId: "wings" })).toEqual([]);
+    hub.act(Rules.moveNote(hub.state, "bats", { parentId: "loose" }));
+    expect(hub.state.note.get("wings")?.projectId).toBeNull();
+    hub.act(Rules.moveNote(hub.state, "bats", { projectId: "email" }));
+    expect(titles("email")).toEqual(["bats"]);
+    expect(hub.state.note.get("wings")?.projectId).toBe("email");
+  });
+
+  it("still shows both documents after two devices moved each into the other", () => {
+    const { hub, titles } = withPages();
+    const crossed = [
+      ...Rules.moveNote(hub.state, "plan", { parentId: "loose" }),
+      ...Rules.moveNote(hub.state, "loose", { parentId: "plan" }),
+    ];
+    hub.act(crossed);
+    expect([...titles("cave"), ...titles(null)]).toEqual(["loose"]);
+    expect([...documentsOf(hub.state).byId.keys()].sort()).toEqual(["bats", "loose", "plan", "wings"]);
+  });
+
+  it("puts pages in the bin with their document and brings them back together", () => {
+    const { hub, titles } = withPages();
+    hub.act(Rules.removeNote(hub.state, "wings", NOW - DAY));
+    hub.act(Rules.removeNote(hub.state, "plan", NOW));
+    expect(titles("cave")).toEqual([]);
+    expect(binView(hub.state, NOW).map((item) => item.id)).toEqual(["plan", "wings"]);
+    hub.act(Rules.restoreNote(hub.state, "plan"));
+    expect(hub.state.note.get("bats")?.deletedAt).toBeNull();
+    expect(hub.state.note.get("wings")?.deletedAt).toBe(NOW - DAY);
+  });
+
+  it("finds what links to a document, a task and a project, but not in code", () => {
+    const { hub, add } = withPages();
+    hub.act(Rules.createTask(hub.state, { title: "Draw bats", projectId: "cave", documentIds: ["bats"] }, NOW, "draw"));
+    add("log", null, null, "See [[bats|Bats]], [[task:draw|Draw]] and `[[wings]]`.\n\n```\n[[project:cave]]\n```\n");
+    hub.act(Rules.saveHome(hub.state, "email", [], "Like [[bats]]", "PC", NOW));
+    const links = backlinksTo(hub.state, { kind: "note", id: "bats" });
+    expect(links.documents.map((note) => note.id)).toEqual(["log"]);
+    expect(links.projects.map((project) => project.id)).toEqual(["email"]);
+    expect(links.tasks.map((task) => task.id)).toEqual(["draw"]);
+    expect(backlinksTo(hub.state, { kind: "task", id: "draw" }).documents).toHaveLength(1);
+    expect(backlinksTo(hub.state, { kind: "project", id: "cave" }).documents).toHaveLength(0);
+    expect(backlinksTo(hub.state, { kind: "note", id: "wings" }).documents).toHaveLength(0);
+  });
+
+  it("writes today's names instead of ids for elsewhere", () => {
+    const { hub } = withPages();
+    hub.act(Rules.renameNote("bats", "Bats and birds"));
+    expect(plainMarkdown(hub.state, "[[bats|Bats]] in [[project:cave|Old]], [[Not a link]], [[gone|Gone]]")).toBe(
+      "[[Bats and birds]] in Cave game, [[Not a link]], [[Gone]]",
+    );
+  });
+
+  it("gives a project its own page once, and keeps it out of the lists", () => {
+    const { hub, titles } = withPages();
+    hub.act(Rules.saveHome(hub.state, "cave", [], "A game about caves", "PC", NOW));
+    expect(Rules.saveHome(hub.state, "cave", [], "More", "PC", NOW)).toHaveLength(1);
+    expect(titles("cave")).toEqual(["plan"]);
+    expect(search(hub.state, "about caves").map((item) => item.kind)).toEqual(["project"]);
+    expect(hub.state.note.get(homeId("cave"))?.projectId).toBe("cave");
+  });
+
+  it("exports pages in folders, with their pictures", () => {
+    const hash = "a".repeat(64);
+    const { hub, add } = withPages();
+    add("shots", "cave", "bats", `![A bat](/api/files/${hash})`);
+    const files = exportFiles(hub.state);
+    expect(files["Cave game/plan/bats/shots.md"]).toBe("![A bat](../../../Pictures/aaaaaaaaaaaaaaaa.png)");
+    expect(files["Documents/loose.md"]).toBe("");
+  });
+
+  it("sends T3 Code every document that belongs to the task", () => {
+    const { hub, add } = withPages();
+    add("spec", "cave", null, "Five metres");
+    hub.act(Rules.createTask(hub.state, { title: "Bats", projectId: "cave", documentIds: ["spec", "gone"] }, NOW, "t"));
+    expect(handoffMessage(hub.state, hub.task("t"), [])).toContain('A document that belongs to this task, "spec":\n\nFive metres');
+  });
+
+  it("reads records from before documents had parents", () => {
+    const at = makeClock("old").next(NOW);
+    const fields = { projectId: "cave", title: "Old", createdAt: NOW, deletedAt: null };
+    const clocks = Object.fromEntries(Object.keys(fields).map((name) => [name, at]));
+    const { state } = applyDeltas(emptyReplica, [{ kind: "note", id: "old", fields, clocks }]);
+    expect(state.note.get("old")).toMatchObject({ title: "Old", parentId: null, template: false });
   });
 });

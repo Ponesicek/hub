@@ -92,13 +92,13 @@ export const ProjectsView = () => {
     >
       {projects.length === 0 ? (
         <Empty title="No projects yet">
-          <p>A project holds its tasks, notes and history.</p>
+          <p>A project holds its tasks, documents and history.</p>
           <Button className="mt-4" onClick={() => dialog.set({ type: "new-project" })}>New project</Button>
         </Empty>
       ) : (
         <div className="pb-10">
           <div aria-hidden className={`${columns} mt-1 h-8 text-xs text-fg-3 max-md:hidden`}>
-            <span>Name</span><span>Open</span><span className="max-lg:hidden">In T3 Code</span><span>Worked on</span><span>12 weeks</span><span />
+            <span>Name</span><span>Open</span><span className="max-lg:hidden">In progress</span><span>Worked on</span><span>12 weeks</span><span />
           </div>
           <div role="list">{active.map(row)}</div>
           {paused.length > 0 && <Group title="Paused" count={paused.length}><div role="list">{paused.map(row)}</div></Group>}

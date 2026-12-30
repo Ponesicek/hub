@@ -1,4 +1,4 @@
-import { kinds, recordSchemas, type Delta, type Kind } from "@hub/contracts/model";
+import { kinds, laterFields, recordSchemas, type Delta, type Kind } from "@hub/contracts/model";
 
 /** A record as stored: its fields, and when each one last changed. */
 export interface Entry {
@@ -7,7 +7,7 @@ export interface Entry {
 }
 
 const requiredFields = Object.fromEntries(
-  kinds.map((kind) => [kind, Object.keys(recordSchemas[kind].fields)]),
+  kinds.map((kind) => [kind, Object.keys(recordSchemas[kind].fields).filter((name) => !(name in (laterFields[kind] ?? {})))]),
 ) as unknown as Record<Kind, ReadonlyArray<string>>;
 
 export const isComplete = (kind: Kind, fields: Readonly<Record<string, unknown>>): boolean =>

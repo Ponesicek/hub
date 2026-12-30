@@ -1,5 +1,5 @@
 import { HubRpcs, SESSION_COOKIE } from "@hub/contracts/rpc";
-import { exportFiles } from "@hub/domain/export";
+import { exportFiles, exportPictures } from "@hub/domain/export";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -163,17 +163,27 @@ const files = HttpRouter.use(
 const exporting = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const records = yield* Records;
+    const objects = yield* ObjectStore;
     yield* router.add(
       "GET",
       "/api/export",
       Effect.gen(function* () {
-        const state = yield* records.load(["project", "task", "note", "noteVersion"]);
+        const state = yield* records.load(["project", "task", "note", "noteVersion", "link", "attachment"]);
         const entries = Object.entries(exportFiles(state)).map(([name, text]) => [name, strToU8(text)] as const);
+        for (const [hash, name] of exportPictures(state)) {
+          const picture = yield* objects.get(`files/${hash}`);
+          if (Option.isSome(picture)) entries.push([name, new Uint8Array(picture.value)]);
+        }
         return HttpServerResponse.uint8Array(zipSync(Object.fromEntries(entries)), {
           contentType: "application/zip",
           headers: { "content-disposition": 'attachment; filename="hub-export.zip"' },
         });
-      }).pipe(Effect.catchTags({ SqlError: () => Effect.succeed(problem(500, "storage")) })),
+      }).pipe(
+        Effect.catchTags({
+          SqlError: () => Effect.succeed(problem(500, "storage")),
+          ObjectStoreError: () => Effect.succeed(problem(500, "storage")),
+        }),
+      ),
     );
   }),
 );

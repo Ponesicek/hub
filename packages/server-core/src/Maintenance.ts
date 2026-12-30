@@ -39,6 +39,7 @@ const allKinds: ReadonlyArray<Kind> = [
   "note",
   "noteVersion",
   "attachment",
+  "link",
   "device",
   "checkout",
   "commit",
@@ -67,7 +68,7 @@ export const restoreChanges = (
   now: number,
 ): ReadonlyArray<Change> => {
   const changes: Array<Change> = [];
-  const restoreKind = <K extends "project" | "task" | "note" | "attachment" | "checkout" | "settings">(kind: K) => {
+  const restoreKind = <K extends "project" | "task" | "note" | "attachment" | "link" | "checkout" | "settings">(kind: K) => {
     for (const [id, record] of saved[kind]) {
       const current = state[kind].get(id) as Record<string, unknown> | undefined;
       const fields: Record<string, unknown> = {};
@@ -81,6 +82,7 @@ export const restoreChanges = (
   restoreKind("project");
   restoreKind("note");
   restoreKind("attachment");
+  restoreKind("link");
   restoreKind("checkout");
   restoreKind("settings");
   restoreKind("task");

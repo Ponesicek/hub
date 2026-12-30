@@ -1,7 +1,9 @@
+import { backlinksTo, isHome, nameOf, titleOf } from "@hub/domain/notes";
+import type { Rec } from "@hub/domain/state";
 import { visibleProjects, type TaskRec } from "@hub/domain/views";
 import type { Place } from "@hub/contracts/model";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Calendar, Check, FileText, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Calendar, Check, FileText, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -11,10 +13,11 @@ import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
+import { dialog, finish, handOver, putBack, remove, reopen, setDocuments, toProject, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
 import { enterPane, returnToList } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
+import { Backlinks } from "./Backlinks.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 import { PullRequestLink, useOpenTask } from "./TaskRow.tsx";
 
@@ -24,6 +27,17 @@ const Property = ({ label, children }: { readonly label: string; readonly childr
     <dd className="flex min-w-0 flex-1 items-center">{children}</dd>
   </div>
 );
+
+/** A project's own page opens as the project. */
+const DocumentLink = ({ note, name }: { readonly note: Rec<"note">; readonly name: string }) => {
+  const className = "-ml-2 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground";
+  const content = <><FileText size={14} className="shrink-0 text-fg-3" /> <span className="truncate">{name}</span></>;
+  return isHome(note.id) ? (
+    <Link to="/projects/$projectId" params={{ projectId: note.projectId ?? "" }} className={className}>{content}</Link>
+  ) : (
+    <Link to="/documents/$noteId" params={{ noteId: note.id }} className={className}>{content}</Link>
+  );
+};
 
 const value = "-ml-2 max-w-full justify-start px-2 font-normal";
 
@@ -90,6 +104,12 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
   if (task === undefined || task.deletedAt !== null) return null;
   const project = task.projectId === null ? undefined : state.project.get(task.projectId);
   const note = task.noteId === null ? undefined : state.note.get(task.noteId);
+  const documents = task.documentIds.flatMap((id) => {
+    const item = state.note.get(id);
+    return item === undefined || item.deletedAt !== null ? [] : [item];
+  });
+  const found = backlinksTo(state, { kind: "task", id: taskId });
+  const mentions = { ...found, documents: found.documents.filter((item) => item.id !== task.noteId) };
   const canHandOver = task.place !== "done" && (task.place !== "t3" || task.handoff?.status === "failed");
 
   return (
@@ -122,7 +142,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
               <DropdownMenuContent>
                 {(["next", "today", "t3", "done"] as const).map((place) => (
                   <DropdownMenuItem key={place} onSelect={() => place !== task.place && moveTo[place](task)}>
-                    <StatusIcon place={place} /> <span className="flex-1">{placeNames[place]}</span>
+                    <StatusIcon place={place} /> <span className="flex-1">{place === "t3" && task.place !== "t3" ? "Give to T3 Code" : placeNames[place]}</span>
                     {place === task.place && <Check className="text-fg-2" />}
                     <KeyHint of={({ next: "putBack", today: "today", t3: "t3", done: "done" } as const)[place]} />
                   </DropdownMenuItem>
@@ -152,17 +172,26 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
           </Property>
           <T3Properties task={task} />
           {note !== undefined && note.deletedAt === null && (
-            <Property label="From note">
-              <Link
-                to="/projects/$projectId/notes/$noteId"
-                params={{ projectId: note.projectId, noteId: note.id }}
-                className="-ml-2 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground"
-              >
-                <FileText size={14} className="shrink-0 text-fg-3" /> <span className="truncate">{note.title}</span>
-              </Link>
+            <Property label="Written in">
+              <DocumentLink note={note} name={nameOf(state, note)} />
             </Property>
           )}
+          <div className="flex min-h-8 items-start pointer-coarse:min-h-11">
+            <dt className="flex h-8 w-24 shrink-0 items-center text-fg-3 pointer-coarse:h-11">Documents</dt>
+            <dd className="min-w-0 flex-1 pt-0.5">
+              {documents.map((item) => (
+                <span key={item.id} className="group flex items-center">
+                  <DocumentLink note={item} name={titleOf(item)} />
+                  <IconButton label={`Take ${titleOf(item)} off the task`} size="icon-sm" className="hidden reveal:inline-flex" onClick={() => setDocuments(task, task.documentIds.filter((id) => id !== item.id))}><X /></IconButton>
+                </span>
+              ))}
+              <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "add-document", taskId: task.id })}>
+                <Plus className="text-fg-3" /> <span className="text-fg-4">Add a document</span>
+              </Button>
+            </dd>
+          </div>
         </dl>
+        <Backlinks links={mentions} />
       </div>
 
       <div className="border-t safe-bottom">

@@ -1,4 +1,4 @@
-import type { Change, Delta, DeltaOf, Kind, Models } from "@hub/contracts/model";
+import { laterFields, type Change, type Delta, type DeltaOf, type Kind, type Models } from "@hub/contracts/model";
 
 import type { ClockSource } from "./clock.ts";
 import { isComplete, mergeEntry, type Entry } from "./merge.ts";
@@ -14,6 +14,7 @@ export const emptyState: HubState = {
   note: new Map(),
   noteVersion: new Map(),
   attachment: new Map(),
+  link: new Map(),
   device: new Map(),
   checkout: new Map(),
   commit: new Map(),
@@ -42,7 +43,7 @@ export const applyDeltas = (replica: Replica, deltas: ReadonlyArray<Delta>): Rep
     changed = true;
     if (!isComplete(delta.kind, after.fields)) continue;
     const map = (touched[delta.kind] ??= new Map<string, unknown>(replica.state[delta.kind]));
-    map.set(delta.id, { id: delta.id, ...after.fields });
+    map.set(delta.id, { id: delta.id, ...laterFields[delta.kind], ...after.fields });
   }
   if (!changed) return replica;
   return { state: { ...replica.state, ...touched } as HubState, entries };

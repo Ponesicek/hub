@@ -35,8 +35,195 @@ export const noteVersions = (state: HubState, noteId: string): ReadonlyArray<Rec
 
 export const noteBody = (state: HubState, noteId: string): string => noteVersions(state, noteId)[0]?.body ?? "";
 
-/** The note as plain Markdown, for export and for T3 Code: real checkboxes and no ids. */
-export const plainMarkdown = (state: HubState, body: string): string =>
+/** A project's own page is the document with this id, so two devices can't each start one. */
+export const homeId = (projectId: string): string => `home:${projectId}`;
+export const isHome = (id: string): boolean => id.startsWith("home:");
+
+export const titleOf = (note: { readonly title: string }): string => note.title.trim() || "Untitled";
+
+/** The same for a project's own page, which goes by the project's name. */
+export const nameOf = (state: HubState, note: Rec<"note">): string =>
+  (isHome(note.id) ? state.project.get(note.projectId ?? "")?.name : undefined) ?? titleOf(note);
+
+// ---- Pages inside pages -------------------------------------------------------------------------
+
+/** A document you can open: not in the bin, not a template, and not a project's own page. */
+const isDocument = (note: Rec<"note">): boolean => note.deletedAt === null && !note.template && !isHome(note.id);
+
+const statedParent = (state: HubState, note: Rec<"note">): Rec<"note"> | undefined => {
+  const parent = note.parentId === null ? undefined : state.note.get(note.parentId);
+  return parent !== undefined && isDocument(parent) ? parent : undefined;
+};
+
+/**
+ * The document a page is in. Two devices can each move a page into the other's while apart, which
+ * makes a circle. The page in it with the lowest id then counts as the outermost, on every device.
+ */
+export const parentOf = (state: HubState, note: Rec<"note">): Rec<"note"> | undefined => {
+  const seen = new Set<string>();
+  let lowest = note.id;
+  for (let at = statedParent(state, note); at !== undefined && !seen.has(at.id); at = statedParent(state, at)) {
+    if (at.id === note.id) return lowest === note.id ? undefined : statedParent(state, note);
+    if (at.id < lowest) lowest = at.id;
+    seen.add(at.id);
+  }
+  return statedParent(state, note);
+};
+
+/** The documents around a page, outermost first. */
+export const pathTo = (state: HubState, note: Rec<"note">): ReadonlyArray<Rec<"note">> => {
+  const path: Array<Rec<"note">> = [];
+  for (let at = parentOf(state, note); at !== undefined; at = parentOf(state, at)) path.unshift(at);
+  return path;
+};
+
+export interface DocumentNode {
+  readonly note: Rec<"note">;
+  readonly editedAt: number;
+  readonly pages: ReadonlyArray<DocumentNode>;
+}
+
+export interface Documents {
+  /** The outermost documents of each project, last edited first. The key null has those without one. */
+  readonly byProject: ReadonlyMap<string | null, ReadonlyArray<DocumentNode>>;
+  readonly byId: ReadonlyMap<string, DocumentNode>;
+}
+
+const trees = new WeakMap<object, WeakMap<object, { readonly projects: object; readonly documents: Documents }>>();
+
+/** Every document in its place. Those of a deleted project are left out, as its tasks are. */
+export const documentsOf = (state: HubState): Documents => {
+  const byVersion = trees.get(state.note) ?? new WeakMap();
+  trees.set(state.note, byVersion);
+  const known = byVersion.get(state.noteVersion);
+  if (known?.projects === state.project) return known.documents;
+
+  const inside = new Map<string | null, Array<Rec<"note">>>();
+  for (const note of state.note.values()) {
+    if (!isDocument(note)) continue;
+    const parentId = parentOf(state, note)?.id ?? null;
+    const list = inside.get(parentId);
+    if (list === undefined) inside.set(parentId, [note]);
+    else list.push(note);
+  }
+  const byId = new Map<string, DocumentNode>();
+  const grow = (note: Rec<"note">): DocumentNode => {
+    const pages = (inside.get(note.id) ?? []).sort((a, b) => a.createdAt - b.createdAt || (a.id < b.id ? -1 : 1)).map(grow);
+    const node = { note, editedAt: noteVersions(state, note.id)[0]?.createdAt ?? note.createdAt, pages };
+    byId.set(note.id, node);
+    return node;
+  };
+  const byProject = new Map<string | null, Array<DocumentNode>>();
+  for (const note of inside.get(null) ?? []) {
+    const project = note.projectId === null ? undefined : state.project.get(note.projectId);
+    if (project !== undefined && project.deletedAt !== null) continue;
+    const projectId = project?.id ?? null;
+    byProject.set(projectId, [...(byProject.get(projectId) ?? []), grow(note)]);
+  }
+  for (const list of byProject.values()) list.sort((a, b) => b.editedAt - a.editedAt);
+  const documents = { byProject, byId };
+  byVersion.set(state.noteVersion, { projects: state.project, documents });
+  return documents;
+};
+
+/** All pages inside a document, however deep. */
+export const pagesInside = (state: HubState, id: string): ReadonlyArray<Rec<"note">> => {
+  const all = (nodes: ReadonlyArray<DocumentNode>): ReadonlyArray<Rec<"note">> => nodes.flatMap((node) => [node.note, ...all(node.pages)]);
+  return all(documentsOf(state).byId.get(id)?.pages ?? []);
+};
+
+export const templatesOf = (state: HubState): ReadonlyArray<Rec<"note">> =>
+  [...state.note.values()].filter((note) => note.template && note.deletedAt === null).sort((a, b) => titleOf(a).localeCompare(titleOf(b)));
+
+// ---- Links between documents --------------------------------------------------------------------
+
+export type LinkKind = "note" | "task" | "project";
+export interface LinkTarget {
+  readonly kind: LinkKind;
+  readonly id: string;
+}
+
+/**
+ * `[[id|Title]]` for a document, `[[task:id|Title]]` and `[[project:id|Name]]`. The id finds it, so
+ * renaming never breaks a link. The title is for reading the text elsewhere; the hub shows today's.
+ */
+const linkPattern = /\[\[(?:(task|project):)?([A-Za-z0-9_-]{1,128})(?:\|([^\]\n]*))?\]\]/g;
+
+export const parseTarget = (text: string): LinkTarget | undefined => {
+  const [, kind, id] = /^(?:(task|project):)?([A-Za-z0-9_-]{1,128})$/.exec(text) ?? [];
+  return id === undefined ? undefined : { kind: kind === "task" || kind === "project" ? kind : "note", id };
+};
+export const targetText = ({ kind, id }: LinkTarget): string => (kind === "note" ? id : `${kind}:${id}`);
+
+/** The name of what a link points at, or nothing when it's gone. */
+export const linkName = (state: HubState, { kind, id }: LinkTarget): string | undefined => {
+  const found = state[kind].get(id);
+  if (found === undefined || found.deletedAt !== null) return undefined;
+  return "name" in found ? found.name : titleOf(found);
+};
+
+const withoutCode = (body: string): string => body.replace(/^(```|~~~)[\s\S]*?(?:^\1|(?![\s\S]))/gm, "").replace(/`[^`\n]+`/g, "");
+
+const linkMaps = new WeakMap<object, ReadonlyMap<string, ReadonlySet<string>>>();
+
+/** For each thing that's linked to, the documents that do so. */
+const linksIn = (state: HubState): ReadonlyMap<string, ReadonlySet<string>> => {
+  const known = linkMaps.get(state.noteVersion);
+  if (known !== undefined) return known;
+  const map = new Map<string, Set<string>>();
+  for (const [noteId, versions] of versionsByNote(state)) {
+    for (const version of versions) {
+      for (const [, kind = "note", id = ""] of withoutCode(version.body).matchAll(linkPattern)) {
+        const target = targetText({ kind: kind as LinkKind, id });
+        const from = map.get(target) ?? new Set();
+        map.set(target, from.add(noteId));
+      }
+    }
+  }
+  linkMaps.set(state.noteVersion, map);
+  return map;
+};
+
+export interface Backlinks {
+  readonly documents: ReadonlyArray<Rec<"note">>;
+  /** Projects whose own page has the link. */
+  readonly projects: ReadonlyArray<Rec<"project">>;
+  readonly tasks: ReadonlyArray<Rec<"task">>;
+}
+
+/** What links to something. A task links to the documents that belong to it. */
+export const backlinksTo = (state: HubState, target: LinkTarget): Backlinks => {
+  const { byId } = documentsOf(state);
+  const from = [...(linksIn(state).get(targetText(target)) ?? [])].filter((id) => id !== target.id && id !== homeId(target.id));
+  return {
+    documents: from.flatMap((id) => byId.get(id)?.note ?? []),
+    projects: from.flatMap((id) => {
+      const project = isHome(id) ? state.project.get(id.slice(homeId("").length)) : undefined;
+      return project === undefined || project.deletedAt !== null ? [] : [project];
+    }),
+    tasks:
+      target.kind !== "note"
+        ? []
+        : [...state.task.values()].filter(
+            (task) => task.deletedAt === null && (task.noteId === target.id || task.documentIds.includes(target.id)),
+          ),
+  };
+};
+
+// ---- Text for elsewhere -------------------------------------------------------------------------
+
+const picturePattern = /\/api\/files\/([0-9a-f]{64})/g;
+
+/** The pictures a text shows, by the hash of their content. */
+export const picturesIn = (body: string): ReadonlyArray<string> => [
+  ...new Set([...body.matchAll(picturePattern)].map(([, hash = ""]) => hash)),
+];
+
+/**
+ * A document as plain Markdown, for export and for T3 Code: real checkboxes, names instead of ids,
+ * and pictures at the address that `picture` gives them.
+ */
+export const plainMarkdown = (state: HubState, body: string, picture?: (hash: string) => string | undefined): string =>
   body
     .split("\n")
     .map((line) => {
@@ -45,4 +232,14 @@ export const plainMarkdown = (state: HubState, body: string): string =>
       const [, bullet, text, id = ""] = match;
       return `${bullet}[${state.task.get(id)?.place === "done" ? "x" : " "}] ${text}`;
     })
-    .join("\n");
+    .join("\n")
+    .replace(linkPattern, (link: string, kind: LinkKind = "note", id: string, title: string | undefined) => {
+      const name = linkName(state, { kind, id }) ?? title;
+      return name === undefined ? link : kind === "note" ? `[[${name}]]` : name;
+    })
+    // The page editor writes a space at the end of a line like this, so that Markdown keeps it.
+    .replace(/&#x20;$/gm, "")
+    .replace(picturePattern, (address: string, hash: string) => picture?.(hash) ?? address);
+
+/** A text to start another document from: the tasks in it become plain checkboxes. */
+export const asTemplate = (body: string): string => body.replace(new RegExp(taskLine, "gm"), "$1[ ] $2");

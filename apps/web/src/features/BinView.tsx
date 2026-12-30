@@ -1,5 +1,6 @@
 import type { Change } from "@hub/contracts/model";
 import { dayOf } from "@hub/domain/days";
+import { restoreNote } from "@hub/domain/rules";
 import { binView, type BinItem } from "@hub/domain/views";
 import { Box, CircleDot, FileText } from "lucide-react";
 import { useMemo, useState } from "react";
@@ -19,7 +20,8 @@ export const BinView = () => {
   const [now] = useState(Date.now);
   const items = useMemo(() => binView(state, now), [state, now]);
   const restore = (item: BinItem) => {
-    hub.act([{ kind: item.kind, id: item.id, fields: { deletedAt: null } } as Change], `Restored ${item.title}`);
+    const changes = item.kind === "note" ? restoreNote(state, item.id) : [{ kind: item.kind, id: item.id, fields: { deletedAt: null } } as Change];
+    hub.act(changes, `Restored ${item.title}`);
     sayDone("Restored");
   };
   return (

@@ -125,7 +125,7 @@ const Triage = ({ task, projects, decide }: TriageProps) => {
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.finish}><StatusIcon place="done" className="max-md:hidden" /> Done <KeyHint of="done" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.today}><StatusIcon place="today" className="max-md:hidden" /> Today <KeyHint of="today" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.t3}><StatusIcon place="t3" className="max-md:hidden" /> T3 Code <KeyHint of="t3" /></Button>
-        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.note}><FileText className="text-fg-3 max-md:hidden" /> Note <KeyHint of="note" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.note}><FileText className="text-fg-3 max-md:hidden" /> <span className="max-md:hidden">Document</span><span className="md:hidden">Doc</span> <KeyHint of="note" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.later}><Calendar className="text-fg-3 max-md:hidden" /> Later <KeyHint of="date" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.remove}><Trash2 className="text-fg-3 max-md:hidden" /> Delete <KeyHint of="remove" /></Button>
       </div>

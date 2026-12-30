@@ -1,13 +1,15 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet } from "@tanstack/react-router";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect } from "@tanstack/react-router";
 
 import { Toaster } from "~/components/ui/toast.tsx";
 
 import { desktop } from "./desktop.ts";
 import { BinView } from "./features/BinView.tsx";
 import { CaptureBox } from "./features/CaptureBox.tsx";
+import { DocumentView } from "./features/DocumentView.tsx";
+import { DocumentsView } from "./features/DocumentsView.tsx";
 import { InboxView } from "./features/InboxView.tsx";
 import { ProjectsView } from "./features/ProjectsView.tsx";
-import { ProjectView } from "./features/ProjectView.tsx";
+import { ProjectHistory, ProjectOverview, ProjectTasks } from "./features/ProjectView.tsx";
 import { Shell } from "./features/Shell.tsx";
 import { TodayView } from "./features/TodayView.tsx";
 
@@ -28,13 +30,41 @@ const project = createRoute({
   path: "/projects/$projectId",
   component: () => {
     const { projectId } = project.useParams();
-    return <ProjectView key={projectId} projectId={projectId} />;
+    return <ProjectOverview key={projectId} projectId={projectId} />;
+  },
+});
+const projectTasks = createRoute({
+  getParentRoute: () => shell,
+  path: "/projects/$projectId/tasks",
+  component: () => {
+    const { projectId } = projectTasks.useParams();
+    return <ProjectTasks key={projectId} projectId={projectId} />;
+  },
+});
+const projectHistory = createRoute({
+  getParentRoute: () => shell,
+  path: "/projects/$projectId/history",
+  component: () => {
+    const { projectId } = projectHistory.useParams();
+    return <ProjectHistory key={projectId} projectId={projectId} />;
+  },
+});
+const documents = createRoute({ getParentRoute: () => shell, path: "/documents", component: DocumentsView });
+const document = createRoute({
+  getParentRoute: () => shell,
+  path: "/documents/$noteId",
+  component: () => {
+    const { noteId } = document.useParams();
+    return <DocumentView key={noteId} noteId={noteId} />;
   },
 });
 const note = createRoute({
   getParentRoute: () => shell,
   path: "/projects/$projectId/notes/$noteId",
-  component: lazyRouteComponent(() => import("./features/NotePage.tsx"), "NotePage"),
+  // Where documents were when they were called notes.
+  beforeLoad: ({ params }) => {
+    throw redirect({ to: "/documents/$noteId", params: { noteId: params.noteId }, replace: true });
+  },
 });
 const settings = createRoute({ getParentRoute: () => shell, path: "/settings", component: lazyRouteComponent(() => import("./features/SettingsView.tsx"), "SettingsView") });
 const bin = createRoute({ getParentRoute: () => shell, path: "/bin", component: BinView });
@@ -62,7 +92,7 @@ const capture = createRoute({
 });
 
 export const router = createRouter({
-  routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, note, settings, bin]), capture]),
+  routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, projectTasks, projectHistory, documents, document, note, settings, bin]), capture]),
   defaultPreload: false,
   scrollRestoration: true,
   scrollToTopSelectors: ["#page"],

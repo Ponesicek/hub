@@ -35,11 +35,15 @@ export const keys = define({
   newTask: { hotkey: "O", name: "New task" },
 
   accept: { hotkey: "Enter", name: "Move to the suggested project", needsPlace: true },
-  note: { hotkey: "N", name: "Save as a note" },
+  note: { hotkey: "N", name: "Save as a document" },
+
+  newDocument: { hotkey: "N", name: "New document" },
+  switchTab: { hotkey: "V", name: "Next tab of a project" },
 
   goToday: { hotkey: hotkey(["G", "T"]), name: "Today" },
   goInbox: { hotkey: hotkey(["G", "I"]), name: "Inbox" },
   goProjects: { hotkey: hotkey(["G", "P"]), name: "Projects" },
+  goDocuments: { hotkey: hotkey(["G", "D"]), name: "Documents" },
   goSettings: { hotkey: hotkey(["G", "S"]), name: "Settings" },
   goQuestion: { hotkey: hotkey(["G", "Q"]), name: "Where did you stop?" },
   back: { hotkey: "Control+O", name: "Back", notInFields: true },
@@ -53,8 +57,8 @@ export const keys = define({
   /** In the search box, where letters are text. */
   resultDown: { hotkey: hotkey({ default: "Control+N", alternates: ["Control+J"] }), name: "Next result", repeats: true },
   resultUp: { hotkey: "Control+P", name: "Previous result", repeats: true },
-  /** The note editor handles this one itself. */
-  lineToTask: { hotkey: "Mod+Enter", name: "Line of a note to task" },
+  /** The editors handle this one themselves. */
+  lineToTask: { hotkey: "Mod+Enter", name: "Line of a document to task" },
 });
 
 export type KeyId = keyof typeof keys;

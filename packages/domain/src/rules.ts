@@ -1,10 +1,10 @@
-import type { Change, Handoff, Models, Project, PullRequest, Settings, Task } from "@hub/contracts/model";
+import type { Change, Handoff, Models, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
 import { SETTINGS_ID } from "@hub/contracts/model";
 
 import { parseCapture } from "./capture.ts";
 import { addDays, dayOf } from "./days.ts";
 import { newId } from "./ids.ts";
-import { noteVersions } from "./notes.ts";
+import { homeId, noteVersions, pagesInside } from "./notes.ts";
 import { byOrder, orderAtEnd, orderAtStart, orderBetween } from "./order.ts";
 import type { HubState, Rec } from "./state.ts";
 
@@ -59,6 +59,7 @@ export interface NewTask {
   readonly details?: string;
   readonly links?: ReadonlyArray<string>;
   readonly noteId?: string | null;
+  readonly documentIds?: ReadonlyArray<string>;
 }
 
 export const createTask = (state: HubState, input: NewTask, now: number, id = newId()): Changes => {
@@ -76,6 +77,7 @@ export const createTask = (state: HubState, input: NewTask, now: number, id = ne
       todaySince: null,
       keptAt: null,
       noteId: input.noteId ?? null,
+      documentIds: input.documentIds ?? [],
       handoff: null,
       pullRequest: null,
       createdAt: now,
@@ -145,7 +147,7 @@ export const complete = (id: string, now: number): Changes => [
 
 export const editTask = (
   id: string,
-  fields: Partial<Pick<Task, "title" | "details" | "links" | "date">>,
+  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "date">>,
 ): Changes => [task(id, fields)];
 
 export const snooze = (id: string, date: string): Changes => [task(id, { date })];
@@ -162,7 +164,7 @@ export const splitTask = (state: HubState, id: string, titles: ReadonlyArray<str
   let before: string | null = null;
   const after = others[0]?.order ?? null;
   const parts = names.flatMap((title) => {
-    const [created] = createTask(state, { title, projectId: item.projectId, noteId: item.noteId }, now);
+    const [created] = createTask(state, { title, projectId: item.projectId, noteId: item.noteId, documentIds: item.documentIds }, now);
     if (created?.kind !== "task") return [];
     before = orderBetween(before, after);
     return [task(created.id, { ...created.fields, order: before })];
@@ -279,19 +281,40 @@ export const editSettings = (state: HubState, fields: Partial<Settings>): Change
   return [{ kind: "settings", id: SETTINGS_ID, fields: { todayLimit, asksAboutQuietProjects, ...fields } }];
 };
 
-// ---- Notes --------------------------------------------------------------------------------------
+export const createLink = (
+  state: HubState,
+  projectId: string,
+  fields: Pick<ProjectLink, "url" | "title">,
+  now: number,
+  id = newId(),
+): Changes => [
+  {
+    kind: "link",
+    id,
+    fields: { projectId, ...fields, order: orderAtEnd(projectLinks(state, projectId)), createdAt: now, deletedAt: null },
+  },
+];
+export const editLink = (id: string, fields: Partial<Pick<ProjectLink, "url" | "title" | "deletedAt">>): Changes => [
+  { kind: "link", id, fields },
+];
+
+export const projectLinks = (state: HubState, projectId: string): ReadonlyArray<Rec<"link">> =>
+  [...state.link.values()].filter((item) => item.projectId === projectId && item.deletedAt === null).sort(byOrder);
+
+// ---- Documents ----------------------------------------------------------------------------------
 
 const version = (fields: Models["noteVersion"]): Change => ({ kind: "noteVersion", id: newId(), fields });
 
 export const createNote = (
-  projectId: string,
+  projectId: string | null,
   title: string,
   body: string,
   author: string,
   now: number,
   id = newId(),
+  { parentId = null, template = false }: { readonly parentId?: string | null; readonly template?: boolean } = {},
 ): Changes => [
-  { kind: "note", id, fields: { projectId, title, createdAt: now, deletedAt: null } },
+  { kind: "note", id, fields: { projectId, parentId, title, template, createdAt: now, deletedAt: null } },
   version({ noteId: id, parents: [], body, createdAt: now, author, superseded: false }),
 ];
 
@@ -305,10 +328,59 @@ export const saveNote = (
 ): Changes => [version({ noteId, parents, body, createdAt: now, author, superseded: false })];
 
 export const renameNote = (id: string, title: string): Changes => [{ kind: "note", id, fields: { title } }];
-export const removeNote = (id: string, now: number): Changes => [
-  { kind: "note", id, fields: { deletedAt: now } },
-];
-export const restoreNote = (id: string): Changes => [{ kind: "note", id, fields: { deletedAt: null } }];
+
+const withPages = (state: HubState, id: string): ReadonlyArray<string> => [id, ...pagesInside(state, id).map((page) => page.id)];
+
+/** The pages inside a document go to the bin with it, at the same moment, and come back with it. */
+export const removeNote = (state: HubState, id: string, now: number): Changes =>
+  withPages(state, id).map((noteId) => ({ kind: "note", id: noteId, fields: { deletedAt: now } }));
+
+export const restoreNote = (state: HubState, id: string): Changes => {
+  const at = state.note.get(id)?.deletedAt ?? null;
+  if (at === null) return [];
+  const together = [...state.note.values()].filter((note) => note.deletedAt === at);
+  const back = new Set([id]);
+  for (let before = 0; before !== back.size; ) {
+    before = back.size;
+    for (const note of together) if (note.parentId !== null && back.has(note.parentId)) back.add(note.id);
+  }
+  return [...back].map((noteId) => ({ kind: "note", id: noteId, fields: { deletedAt: null } }));
+};
+
+/** Puts a document in another project or inside another document, with all its pages. */
+export const moveNote = (
+  state: HubState,
+  id: string,
+  to: { readonly projectId: string | null } | { readonly parentId: string },
+): Changes => {
+  const pages = withPages(state, id);
+  const parent = "parentId" in to ? state.note.get(to.parentId) : undefined;
+  if ("parentId" in to && (parent === undefined || pages.includes(parent.id))) return [];
+  const projectId = "parentId" in to ? (parent?.projectId ?? null) : to.projectId;
+  return pages.map((noteId) => ({
+    kind: "note",
+    id: noteId,
+    fields: noteId === id ? { projectId, parentId: parent?.id ?? null } : { projectId },
+  }));
+};
+
+/** Saves the text of a project's own page. It exists from the first time you write there. */
+export const saveHome = (
+  state: HubState,
+  projectId: string,
+  parents: ReadonlyArray<string>,
+  body: string,
+  author: string,
+  now: number,
+): Changes => {
+  const id = homeId(projectId);
+  const save = saveNote(id, parents, body, author, now);
+  if (state.note.get(id)?.deletedAt === null) return save;
+  return [
+    { kind: "note", id, fields: { projectId, parentId: null, title: "", template: false, createdAt: now, deletedAt: null } },
+    ...save,
+  ];
+};
 
 /** Settles a conflict: the chosen text replaces every current version. */
 export const resolveNote = (
@@ -319,11 +391,11 @@ export const resolveNote = (
   now: number,
 ): Changes => saveNote(noteId, noteVersions(state, noteId).map((item) => item.id), body, author, now);
 
-/** Turns an Inbox entry that isn't work to do into a note. */
+/** Turns an Inbox entry that isn't work to do into a document. */
 export const inboxToNote = (
   state: HubState,
   id: string,
-  projectId: string,
+  projectId: string | null,
   author: string,
   now: number,
 ): Changes => {
@@ -352,7 +424,7 @@ export const inverse = (state: HubState, changes: Changes, now: number): Changes
       const fields = Object.fromEntries(Object.keys(change.fields).map((name) => [name, before[name]]));
       return [{ ...change, fields } as Change];
     }
-    return change.kind === "task" || change.kind === "note" || change.kind === "project" || change.kind === "attachment"
+    return change.kind === "task" || change.kind === "note" || change.kind === "project" || change.kind === "attachment" || change.kind === "link"
       ? [{ kind: change.kind, id: change.id, fields: { deletedAt: now } } as Change]
       : [];
   });

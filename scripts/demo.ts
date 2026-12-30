@@ -79,6 +79,59 @@ act(
 act(Rules.createTask(state(), { title: "Water sounds in the second cave", projectId: "cave", noteId: "ideas" }, now, "sound0000000000a"));
 act(Rules.removeTask("sound", now));
 
+const write = (id: string, projectId: string | null, title: string, body: string, daysAgo: number, parentId: string | null = null, template = false) =>
+  act(Rules.createNote(projectId, title, body, "PC", now - daysAgo * DAY_MS, id, { parentId, template }));
+write(
+  "levels",
+  "cave",
+  "Level design",
+  `Three caves, each with one idea. The second one is in [[ideas|Ideas for the second cave]].
+
+| Cave | Idea | Minutes |
+| --- | --- | ---: |
+| First | Learn the lantern | 5 |
+| Second | Sound shows the way | 8 |
+| Third | Both at once | 12 |
+
+> Nobody should need to read anything to know what to do.
+
+<details>
+
+<summary>Ideas we dropped</summary>
+
+A cave under water. Swimming needs its own controls, and one small game has room for one set.
+
+</details>
+
+Next up is [[task:torch|Make the lantern flicker]].
+`,
+  4,
+);
+write("bestiary", "cave", "Who lives in the caves", "Nobody attacks. They only react to light.\n\n1. Bats, which follow the lantern\n2. Fish, which hide from it\n3. Something large that you only hear\n", 6, "levels");
+write("lantern", "cave", "How the lantern works", "The light has a radius and a colour:\n\n```ts\nconst radius = 4 + Math.sin(time * 9) * 0.2;\n```\n\n- `radius` goes down as the oil runs out\n- the colour never changes, because players missed it\n", 5, "levels");
+write(
+  "decision",
+  "server",
+  "Backups go to two places",
+  "**Decided:** one copy at home and one somewhere else.\n\n## Why\n\nA fire takes both the server and the disk beside it.\n\n## What follows\n\n- [x] Pick a provider\n- [ ] Write down how to restore\n",
+  9,
+);
+write("reading", null, "Things worth reading", "Not about one project, so it doesn’t belong to one.\n\n- [Obsidian’s file format](https://help.obsidian.md)\n- What made [[project:cave|Cave game]] feel slow, in [[levels|Level design]]\n", 2);
+write("retro", null, "Look back at a month", "## What went well\n\n- \n\n## What didn’t\n\n- \n\n## One thing to change\n\n", 20, null, true);
+act(
+  Rules.saveHome(
+    state(),
+    "cave",
+    [],
+    "A game for the four of us. You carry a lantern through three caves, and it’s finished when everyone has seen the ending.\n\n## How we work\n\nEverything about the caves is in [[levels|Level design]]. If something takes longer than an evening, it’s too big for this game.\n",
+    "PC",
+    now - 3 * DAY_MS,
+  ),
+);
+act(Rules.createLink(state(), "cave", { url: "https://freesound.org", title: "Sounds we may use" }, now));
+act(Rules.createLink(state(), "cave", { url: "https://www.redblobgames.com/articles/visibility/", title: "" }, now));
+act(Rules.editTask("torch", { documentIds: ["lantern"] }));
+
 const response = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
   method: "POST",
   headers: { authorization: `Bearer ${accessKey}`, "content-type": "application/json" },

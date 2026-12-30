@@ -1,8 +1,8 @@
 import { dayOf } from "./days.ts";
-import { noteBody, plainMarkdown } from "./notes.ts";
-import { liveTasks } from "./rules.ts";
+import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, titleOf, type DocumentNode } from "./notes.ts";
+import { liveTasks, projectLinks } from "./rules.ts";
 import type { HubState } from "./state.ts";
-import { projectNotes, visibleProjects } from "./views.ts";
+import { visibleProjects } from "./views.ts";
 
 /** Quotes a cell. The apostrophe stops spreadsheets from running text that starts like a formula. */
 const cell = (value: string): string => {
@@ -28,7 +28,18 @@ const uniqueNames = () => {
   };
 };
 
-/** One folder per project: notes as Markdown and tasks as a spreadsheet. */
+const extension = (mime: string | undefined): string => mime?.replace(/^image\//, "").replace("jpeg", "jpg") ?? "png";
+
+/** The pictures the exported documents show: their hash, and their place in the export. */
+export const exportPictures = (state: HubState): ReadonlyMap<string, string> => {
+  const types = new Map([...state.attachment.values()].map((item) => [item.hash, item.mime]));
+  const shown = [...documentsOf(state).byId.keys(), ...visibleProjects(state).map((project) => homeId(project.id))];
+  return new Map(
+    shown.flatMap((id) => picturesIn(noteBody(state, id))).map((hash) => [hash, `Pictures/${hash.slice(0, 16)}.${extension(types.get(hash))}`]),
+  );
+};
+
+/** One folder per project: documents as Markdown and tasks as a spreadsheet. */
 export const exportFiles = (state: HubState): Readonly<Record<string, string>> => {
   const files: Record<string, string> = {};
   const day = (at: number | null) => (at === null ? "" : dayOf(at));
@@ -40,7 +51,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
         .map((task) => [
           task.title,
           task.details,
-          { inbox: "Inbox", next: "Next", today: "Today", t3: "In T3 Code", done: "Done" }[task.place],
+          { inbox: "Inbox", next: "Next", today: "Today", t3: "In progress", done: "Done" }[task.place],
           task.date ?? "",
           task.links.join(" "),
           day(task.createdAt),
@@ -51,7 +62,23 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
     ]
       .map((row) => row.map(cell).join(","))
       .join("\r\n");
+  const pictures = exportPictures(state);
+  const text = (body: string, folder: string) =>
+    plainMarkdown(state, body, (hash) => {
+      const file = pictures.get(hash);
+      return file === undefined ? undefined : `${"../".repeat(folder.split("/").length)}${file}`;
+    });
+  const addDocuments = (nodes: ReadonlyArray<DocumentNode>, folder: string, name = uniqueNames()) => {
+    for (const { note, pages } of nodes) {
+      const own = name(fileName(titleOf(note)));
+      files[`${folder}/${own}.md`] = text(noteBody(state, note.id), folder);
+      // The pages inside a document are in a folder with its name.
+      addDocuments(pages, `${folder}/${own}`);
+    }
+  };
+  const { byProject } = documentsOf(state);
   const folderName = uniqueNames();
+  for (const name of ["Documents", "Pictures"]) folderName(name);
   for (const project of visibleProjects(state)) {
     const folder = folderName(fileName(project.name));
     const noteName = uniqueNames();
@@ -61,13 +88,18 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
       `**Goal:** ${project.goal}`,
       `**Finished when:** ${project.finishedWhen}`,
       `**Where I stopped:** ${project.stoppedAt}`,
-      [project.repoUrl, project.siteUrl].filter((url) => url !== "").join("\n"),
-    ].join("\n\n");
+      [
+        ...[project.repoUrl, project.siteUrl].filter((url) => url !== ""),
+        ...projectLinks(state, project.id).map(({ title, url }) => (title === "" ? url : `[${title}](${url})`)),
+      ].join("\n"),
+      text(noteBody(state, homeId(project.id)), folder),
+    ]
+      .filter((part) => part !== "")
+      .join("\n\n");
     files[`${folder}/Tasks.csv`] = taskTable(project.id);
-    for (const note of projectNotes(state, project.id)) {
-      files[`${folder}/${noteName(fileName(note.title))}.md`] = plainMarkdown(state, noteBody(state, note.id));
-    }
+    addDocuments(byProject.get(project.id) ?? [], folder, noteName);
   }
+  addDocuments(byProject.get(null) ?? [], "Documents");
   files["Inbox.csv"] = taskTable(null);
   return files;
 };
