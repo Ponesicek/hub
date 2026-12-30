@@ -73,7 +73,9 @@ export const swapToday = (taskId: string, replacing: string, projectId?: string)
 };
 
 export const toProject = (task: TaskRec, projectId: string): void => {
-  hub.act(Rules.moveToNext(state(), task.id, projectId), `Moved ${task.title}`);
+  const changes = Rules.changeProject(state(), task.id, projectId);
+  if (changes.length === 0) return;
+  hub.act(changes, `Moved ${task.title}`);
   sayDone(`Moved to ${state().project.get(projectId)?.name ?? "the project"}`);
 };
 

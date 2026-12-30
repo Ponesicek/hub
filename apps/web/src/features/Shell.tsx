@@ -17,9 +17,10 @@ import { useKeys } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
-import { Palette, palette } from "./Palette.tsx";
+import { openPalette, Palette } from "./Palette.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
+import { TaskMenu } from "./TaskMenu.tsx";
 import { TaskPanel } from "./TaskPanel.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
 
@@ -52,7 +53,7 @@ const Sidebar = () => {
       <div className="mb-3 flex h-7 items-center gap-0.5 pl-1.5">
         <img src="/icon.svg" alt="" className="mr-2 size-5" />
         <span className="flex-1 font-semibold">Hub</span>
-        <IconButton label="Search" shortcut="search" onClick={() => palette.set(true)}><Search /></IconButton>
+        <IconButton label="Search" shortcut="search" onClick={() => openPalette()}><Search /></IconButton>
         <IconButton label="Add" shortcut="capture" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
       </div>
       <div className="grid gap-px">
@@ -106,7 +107,7 @@ const TabBar = () => {
         <Tab to="/inbox" label="Inbox"><Inbox strokeWidth={1.75} /></Tab>
         <button type="button" onClick={() => dialog.set({ type: "capture" })} className={tab}><Plus strokeWidth={1.75} /> Add</button>
         <Tab to="/projects" label="Projects"><Box strokeWidth={1.75} /></Tab>
-        <button type="button" onClick={() => palette.set(true)} className={tab}><Search strokeWidth={1.75} /> Search</button>
+        <button type="button" onClick={() => openPalette()} className={tab}><Search strokeWidth={1.75} /> Search</button>
       </nav>
     </div>
   );
@@ -143,6 +144,7 @@ const useHubKeys = () => {
     ["today", act(toToday), is((task) => task.place !== "today")],
     ["t3", act(handOver), is((task) => task.place !== "done")],
     ["putBack", act(putBack), is((task) => task.place === "today" || task.place === "t3")],
+    ["project", act((task) => dialog.set({ type: "project", taskId: task.id, after: "next" })), is(() => true)],
     ["date", act((task) => dialog.set({ type: "date", taskId: task.id })), is((task) => task.place !== "done")],
     ["edit", editName, is(() => true)],
     ["remove", act((task) => { openTask(undefined); remove(task); }), is(() => true)],
@@ -155,7 +157,7 @@ const useHubKeys = () => {
     ["back", () => window.history.back()],
     ["forward", () => window.history.forward()],
 
-    ["search", () => palette.set(true)],
+    ["search", () => openPalette()],
     ["capture", () => dialog.set({ type: "capture" })],
     ["undo", undoLast],
     ["help", () => dialog.set({ type: "keys" })],
@@ -222,6 +224,7 @@ export const Shell = () => {
       <TabBar />
       <Dialogs />
       <Palette />
+      <TaskMenu />
       <Reminders />
       <CaptureDialog open={shared !== null} {...(shared === null ? {} : { shared })} onDone={(message) => { clearShared(); if (message !== undefined) say(message); }} />
       <NextKeys />

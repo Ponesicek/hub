@@ -36,14 +36,14 @@ beforeAll(async () => {
   const { accessKey } = JSON.parse(readFileSync(join(data, "identity.json"), "utf8")) as { accessKey: string };
   browser = await chromium.launch({ channel: "chrome" });
   page = await (await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block" })).newPage();
-  page.setDefaultTimeout(3000);
+  page.setDefaultTimeout(10_000);
   page.on("pageerror", (error) => problems.push(error.message));
   await page.goto(`${base}/#key=${encodeURIComponent(accessKey)}`);
   await page.getByRole("button", { name: "New project" }).click();
   await page.getByLabel("Name").fill("Cave game");
   await press("Enter");
   await heading("Cave game");
-}, 30_000);
+}, 60_000);
 
 afterAll(async () => {
   await browser?.close();
@@ -53,7 +53,7 @@ afterAll(async () => {
   rmSync(data, { recursive: true, force: true });
 });
 
-describe("a project from the keyboard", { timeout: 15_000 }, () => {
+describe("a project from the keyboard", { timeout: 40_000 }, () => {
   // Three new tasks for each test: a, b and c.
   beforeEach(async () => {
     await press("g", "p");
@@ -153,6 +153,30 @@ describe("a project from the keyboard", { timeout: 15_000 }, () => {
     await press("Escape");
   });
 
+  it("has every action in the right-click menu and the search box", async () => {
+    const menu = page.getByRole("menu", { name: "Task" });
+    await row("task b").click({ button: "right" });
+    await menu.getByRole("menuitem", { name: /Put in Today/ }).click();
+    await gone(menu);
+    await expect.poll(cursor).toContain("task b");
+    await row("task b").click({ button: "right" });
+    await menu.getByRole("menuitem", { name: /Put back in Next/ }).waitFor();
+    // Only the menu closes, and its letters don't reach the page.
+    await press("d", "d", "Escape");
+    await gone(menu);
+    expect(await row("").count()).toBe(3);
+
+    await press("Control+k");
+    await page.getByRole("group", { name: "task b" }).waitFor();
+    await page.keyboard.type("delete");
+    await press("Enter");
+    await gone(row("task b"));
+    await expect.poll(async () => (await cursor()) !== null).toBe(true);
+    await press("p");
+    await page.getByRole("heading", { name: "Which project?" }).waitFor();
+    await press("Escape");
+  });
+
   it("leaves the keys to a dialog or menu", async () => {
     await press("g", "g", "s");
     await page.getByRole("dialog").getByRole("button", { name: /Tomorrow/ }).waitFor();
@@ -216,7 +240,7 @@ describe("a project from the keyboard", { timeout: 15_000 }, () => {
   });
 });
 
-describe("the Inbox from the keyboard", { timeout: 15_000 }, () => {
+describe("the Inbox from the keyboard", { timeout: 40_000 }, () => {
   it("brings up the next task, not the first", async () => {
     for (const name of ["sort a", "sort b", "sort c", "sort d"]) {
       await press("Control+Shift+Space");

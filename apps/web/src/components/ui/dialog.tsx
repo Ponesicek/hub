@@ -6,6 +6,8 @@ import { cn } from "cn"
 import { Button } from "~/components/ui/button.tsx"
 import { XIcon } from "lucide-react"
 
+import { afterPopup } from "../../ui/cursor.ts"
+
 /** While it's open, only keys registered inside it work. */
 function Dialog({
   open,
@@ -61,6 +63,7 @@ function DialogContent({
     <>
       <DialogOverlay />
       <DialogPrimitive.DialogContent
+        finalFocus={afterPopup}
         className={cn(
           "fixed top-[14vh] left-1/2 m-0 grid max-h-[76dvh] w-full max-w-lg -translate-x-1/2 gap-4 overflow-y-auto rounded-xl border border-border-strong bg-popover p-5 text-sm text-popover-foreground shadow-dialog duration-100 outline-none max-md:inset-x-0 max-md:top-auto max-md:bottom-0 max-md:left-0 max-md:max-h-[90dvh] max-md:max-w-none max-md:translate-x-0 max-md:rounded-b-none max-md:pb-[max(1.25rem,env(safe-area-inset-bottom))] data-open:animate-in data-open:fade-in-0 data-open:zoom-in-98 data-closed:animate-out data-closed:fade-out-0 data-closed:fill-mode-forwards data-closed:zoom-out-98",
           className

@@ -96,6 +96,14 @@ export const moveToNext = (state: HubState, id: string, projectId: string): Chan
   ];
 };
 
+/** Gives a task another project. Only one from the Inbox moves to Next; the others stay where they are. */
+export const changeProject = (state: HubState, id: string, projectId: string): Changes => {
+  const item = state.task.get(id);
+  if (item === undefined || item.projectId === projectId) return [];
+  if (item.place === "inbox") return moveToNext(state, id, projectId);
+  return [task(id, { projectId, ...(item.place === "next" ? { order: orderAtEnd(nextTasks(state, projectId)) } : {}) })];
+};
+
 /** Back from Today: to the top of Next, because it was already chosen once. */
 export const putBack = (state: HubState, id: string): Changes => {
   const item = state.task.get(id);

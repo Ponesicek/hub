@@ -14,6 +14,7 @@ import { finish, handOver, putBack, reopen, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
 import { relativeDay } from "../ui/format.ts";
+import { TaskMenuArea } from "./TaskMenu.tsx";
 
 /** Opens a task beside the current page, so closing it returns you to where you were. */
 export const useOpenTask = () => {
@@ -117,7 +118,8 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
   const isOpen = openId === task.id;
   const isOver = task.place === "done";
   return (
-    <div
+    <TaskMenuArea
+      taskId={task.id}
       role="button"
       tabIndex={0}
       data-row={task.id}
@@ -161,7 +163,7 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
           <span className="truncate max-md:hidden">{project.name}</span>
         </span>
       )}
-    </div>
+    </TaskMenuArea>
   );
 });
 TaskRow.displayName = "TaskRow";

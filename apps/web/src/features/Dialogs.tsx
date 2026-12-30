@@ -15,13 +15,17 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { chooseProject, dialog, freeColor, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
+import { settleCursor } from "../ui/cursor.ts";
 import { nextMondayAfter, relativeDay } from "../ui/format.ts";
 import { useKeys, useNumbers } from "../ui/keys.ts";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
-const close = () => dialog.set(null);
+const close = () => {
+  dialog.set(null);
+  settleCursor();
+};
 const choice =
   "flex min-h-8.5 w-full items-center gap-2.5 rounded-md px-2 text-left text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:bg-selected focus-visible:text-foreground pointer-coarse:min-h-11";
 

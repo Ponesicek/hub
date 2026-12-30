@@ -20,8 +20,12 @@ export const noTaskOpen = (): boolean => openTaskId() === undefined;
 const remember = (row: HTMLElement): void => {
   last = { path: window.location.pathname, id: row.dataset["row"] ?? "", index: rows().indexOf(row) };
 };
+/** Whether the list had the focus last. A menu or dialog over it doesn't count. */
+let cameFromRow = false;
 document.addEventListener("focusin", ({ target }) => {
-  if (target instanceof HTMLElement && target.dataset["row"] !== undefined) remember(target);
+  if (!(target instanceof HTMLElement) || target.closest("[role=dialog], [role=menu]") !== null) return;
+  cameFromRow = target.dataset["row"] !== undefined;
+  if (cameFromRow) remember(target);
 });
 
 const currentRow = (): HTMLElement | undefined => {
@@ -60,6 +64,9 @@ const rememberedRow = (): HTMLElement | undefined => {
 
 /** Puts the focus back on the list, if this page still has the row or its neighbours. */
 export const returnToList = (): void => rememberedRow()?.focus();
+
+/** Where the focus goes when a menu or dialog closes, if it came from a list. What you chose in it may have moved or removed the row. */
+export const afterPopup = (): HTMLElement | undefined => (cameFromRow && noTaskOpen() ? rememberedRow() : undefined);
 
 const goTo = (row: HTMLElement | undefined): void => {
   if (row === undefined) return;
@@ -104,6 +111,16 @@ export const keepCursor = (action: () => void): void => {
     // Only when the row took the focus away with it; you may already be somewhere else.
     if (document.activeElement === document.body) returnToList();
   });
+};
+
+/** The same after a menu or the search box, which give the focus back only once they have closed. */
+export const settleCursor = (): void => {
+  const until = performance.now() + 400;
+  const look = () => {
+    if (document.activeElement === document.body && !keysAreTaken() && noTaskOpen()) returnToList();
+    else if (performance.now() < until) requestAnimationFrame(look);
+  };
+  requestAnimationFrame(look);
 };
 
 let editsNext = false;

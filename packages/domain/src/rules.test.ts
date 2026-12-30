@@ -57,6 +57,26 @@ describe("capture", () => {
   });
 });
 
+describe("another project", () => {
+  it("takes the task along without moving it back to Next or losing its date", () => {
+    const hub = withTasks("a", "b");
+    hub.act(Rules.putInToday(hub.state, "a", NOW));
+    hub.act(Rules.editTask("a", { date: "2027-01-05" }));
+    hub.act(Rules.changeProject(hub.state, "a", "email"));
+    expect(hub.task("a")).toMatchObject({ projectId: "email", place: "today", todaySince: today, date: "2027-01-05" });
+    expect(Rules.changeProject(hub.state, "a", "email")).toEqual([]);
+  });
+
+  it("puts a waiting task at the end of the other project, and an Inbox task in Next", () => {
+    const hub = withTasks("a");
+    hub.act(Rules.createTask(hub.state, { title: "mail", projectId: "email" }, NOW, "mail"));
+    hub.act(Rules.createTask(hub.state, { title: "new" }, NOW, "new"));
+    hub.act(Rules.changeProject(hub.state, "a", "email"));
+    hub.act(Rules.changeProject(hub.state, "new", "email"));
+    expect(hub.next("email")).toEqual(["mail", "a", "new"]);
+  });
+});
+
 describe("Today", () => {
   it("is full at three, and swaps a task back to the top of Next", () => {
     const hub = withTasks("a", "b", "c", "d", "e");
