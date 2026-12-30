@@ -1,0 +1,2 @@
+# Copy to .dev.vars for `pnpm cloud:dev`. At least 24 characters.
+HUB_KEY=

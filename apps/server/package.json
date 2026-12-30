@@ -1,0 +1,21 @@
+{
+  "name": "@hub/server",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "bin": { "hub-server": "./dist/bin.mjs" },
+  "scripts": {
+    "dev": "node --watch src/bin.ts",
+    "start": "node dist/bin.mjs",
+    "build": "esbuild src/bin.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/bin.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --log-level=warning"
+  },
+  "dependencies": {
+    "@effect/platform-node": "catalog:",
+    "@effect/sql-sqlite-node": "catalog:",
+    "@hub/contracts": "workspace:*",
+    "@hub/domain": "workspace:*",
+    "@hub/server-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": { "@effect/vitest": "catalog:", "esbuild": "^0.28.2" }
+}

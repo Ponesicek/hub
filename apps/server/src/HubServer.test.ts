@@ -1,0 +1,310 @@
+import type { Delta } from "@hub/contracts/model";
+import { HubRpcs } from "@hub/contracts/rpc";
+import { makeClock } from "@hub/domain/clock";
+import { currentVersions } from "@hub/domain/notes";
+import * as Rules from "@hub/domain/rules";
+import { applyDeltas, emptyReplica, emptyState, stamp, type HubState } from "@hub/domain/state";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schedule from "effect/Schedule";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as NodeChildProcess from "node:child_process";
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+
+import { parseLog, webAddress } from "./Git.ts";
+import * as HubServer from "./HubServer.ts";
+import { commandFor, splitCommand } from "./Programs.ts";
+import { parseAddress } from "./Sync.ts";
+import { mainPullRequest } from "./T3Code.ts";
+
+const temporaryFolder = Effect.acquireRelease(
+  Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-test-"))),
+  (folder) => Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true })),
+);
+
+/** A real hub on its own folder and port, with a client signed in to it. */
+const makeHub = (name: string) =>
+  Effect.gen(function* () {
+    const directory = yield* temporaryFolder;
+    yield* Layer.build(
+      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null }).pipe(Layer.provide(NodeServices.layer)),
+    );
+    const read = (file: string) => JSON.parse(NodeFS.readFileSync(NodePath.join(directory, file), "utf8"));
+    const { accessKey, deviceId } = read("identity.json") as { accessKey: string; deviceId: string };
+    const url = `http://127.0.0.1:${(read("running.json") as { port: number }).port}`;
+    const client = yield* RpcClient.make(HubRpcs).pipe(
+      Effect.provide(
+        RpcClient.layerProtocolHttp({
+          url: `${url}/api/rpc`,
+          transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(accessKey)),
+        }).pipe(Layer.provide(RpcSerialization.layerJson), Layer.provide(FetchHttpClient.layer)),
+      ),
+    );
+    const clock = makeClock(name);
+    const state = Effect.gen(function* () {
+      const { records } = yield* client.Pull({ since: 0, withHistory: false });
+      for (const record of records) for (const at of Object.values(record.clocks)) clock.observe(at);
+      return applyDeltas(emptyReplica, records as ReadonlyArray<Delta>).state;
+    });
+    const act = (changes: Rules.Changes) => client.Push({ records: stamp(changes, clock, Date.now()) });
+    /** Waits until the background work has led to what we expect. */
+    const until = (what: string, test: (current: HubState) => boolean) =>
+      state.pipe(
+        Effect.filterOrFail(test, () => new Error(`${name} never got: ${what}`)),
+        Effect.retry(Schedule.spaced("50 millis")),
+        Effect.timeoutOrElse({ duration: "8 seconds", orElse: () => Effect.die(new Error(`${name} never got: ${what}`)) }),
+      );
+    const file = (hash: string, init: RequestInit = {}) =>
+      Effect.promise(() =>
+        fetch(`${url}/api/files/${hash}`, { ...init, headers: { authorization: `Bearer ${accessKey}` } }),
+      );
+    return { directory, deviceId, accessKey, url, client, state, act, until, file };
+  });
+
+/** Stands in for T3 Code: keeps its threads and messages in a file, and knows only added folders. */
+const fakeT3 = (folder: string, needsModel = false) => {
+  const script = NodePath.join(folder, "t3.mjs");
+  NodeFS.writeFileSync(
+    script,
+    `import fs from "node:fs";
+const file = ${JSON.stringify(NodePath.join(folder, "t3.json"))};
+const db = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : { projects: [], threads: [] };
+const save = () => fs.writeFileSync(file, JSON.stringify(db));
+const [a, b] = process.argv.slice(2);
+if (a === "project") { db.projects.push(process.cwd()); save(); process.exit(0); }
+if (!db.projects.includes(process.cwd())) {
+  console.error("No T3 Code project matches '.'. Pass a project id or a path inside a project.");
+  process.exit(1);
+}
+if (b === "start") {
+  const model = process.argv.indexOf("--model");
+  if (${needsModel} && model === -1) {
+    console.error("Pass modelSelection: the project has no default model.");
+    process.exit(1);
+  }
+  const threadId = "thread-" + (db.threads.length + 1);
+  db.threads.push({ threadId, link: "https://app.t3.codes/threads/x/" + threadId, message: fs.readFileSync(0, "utf8"), model: process.argv[model + 1], pullRequests: [] });
+  save();
+  console.log(JSON.stringify({ threadId, projectId: "p", runId: "r" }));
+} else console.log(JSON.stringify(db.threads));
+`,
+  );
+  return {
+    command: `"${process.execPath}" "${script}"`,
+    threads: () =>
+      (JSON.parse(NodeFS.readFileSync(NodePath.join(folder, "t3.json"), "utf8")) as { threads: Array<{ message: string; model: string }> })
+        .threads,
+  };
+};
+
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
+
+describe("a hub on a computer", () => {
+  it.live(
+    "syncs two computers through a third, with pictures and a note edited on both",
+    () =>
+      Effect.gen(function* () {
+        const [pc, laptop, cloud] = yield* Effect.all([makeHub("pcpc"), makeHub("laptop"), makeHub("cloud")]);
+        yield* pc.act(Rules.createProject(emptyState, { name: "Cave game", color: "coral" }, Date.now(), "cave"));
+        yield* pc.act(Rules.createNote("cave", "Ideas", "start", "PC", Date.now(), "note"));
+
+        const refused = yield* Effect.flip(pc.client.ConnectSync({ url: cloud.url, key: "nope" }));
+        assert.strictEqual(refused._tag === "DeviceProblem" ? refused.reason : "", "wrong-key");
+        yield* pc.client.ConnectSync({ url: cloud.url, key: cloud.accessKey });
+        yield* laptop.client.ConnectSync({ url: cloud.url, key: cloud.accessKey });
+        yield* laptop.until("the project", (state) => state.project.has("cave") && state.note.has("note"));
+
+        const hash = Buffer.from(yield* Effect.promise(() => crypto.subtle.digest("SHA-256", PNG))).toString("hex");
+        assert.strictEqual((yield* laptop.file(hash, { method: "PUT", body: PNG })).status, 204);
+        yield* laptop.act([
+          ...Rules.createTask(emptyState, { title: "Bats", projectId: "cave" }, Date.now(), "bats"),
+          {
+            kind: "attachment",
+            id: "picture",
+            fields: { taskId: "bats", hash, name: "x.png", mime: "image/png", size: 11, createdAt: 1, deletedAt: null },
+          },
+        ]);
+        yield* pc.until("the task", (state) => state.task.has("bats") && state.attachment.has("picture"));
+        yield* pc.file(hash).pipe(
+          Effect.filterOrFail((response) => response.status === 200),
+          Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
+        );
+
+        // Both edit the same text before hearing of each other.
+        yield* pc.client.DisconnectSync();
+        const texts = (state: HubState) => currentVersions(state.noteVersion.values()).map((version) => version.body);
+        const parents = [...(yield* pc.state).noteVersion.keys()];
+        yield* pc.act(Rules.saveNote("note", parents, "from the PC", "PC", Date.now()));
+        yield* laptop.act(Rules.saveNote("note", parents, "from the laptop", "Laptop", Date.now()));
+        yield* pc.client.ConnectSync({ url: cloud.url, key: cloud.accessKey });
+        for (const hub of [pc, laptop]) {
+          const state = yield* hub.until("both texts", (current) => texts(current).length === 2);
+          assert.deepStrictEqual([...texts(state)].sort(), ["from the PC", "from the laptop"]);
+        }
+        yield* pc.client.GetSyncStatus().pipe(
+          Effect.filterOrFail((status) => status.state === "synced" && status.waiting === 0),
+          Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
+        );
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "hands a task to T3 Code once, adding the folder there if it's new",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* makeHub("pcpc");
+        const folder = yield* temporaryFolder;
+        const t3 = fakeT3(folder);
+        yield* hub.client.SaveDeviceSettings({ name: "PC", editorCommand: "true", t3Command: t3.command, t3Model: "" });
+        yield* hub.act(
+          Rules.createProject(emptyState, { name: "Cave", color: "coral", asksForPullRequest: true }, Date.now(), "cave"),
+        );
+        yield* hub.act(Rules.createTask(emptyState, { title: "Bats", details: 'say "hi" & <go>\n%PATH%', projectId: "cave" }, Date.now(), "bats"));
+
+        yield* hub.act(Rules.handOver("bats", hub.deviceId, Date.now()));
+        const failed = yield* hub.until("a reason", (state) => state.task.get("bats")?.handoff?.status === "failed");
+        assert.include(failed.task.get("bats")?.handoff?.problem, "no code folder");
+
+        yield* hub.act(Rules.chooseFolder("cave", hub.deviceId, folder, Date.now()));
+        yield* hub.act(Rules.handOver("bats", hub.deviceId, Date.now()));
+        const started = yield* hub.until("a thread", (state) => state.task.get("bats")?.handoff?.threadUrl != null);
+        assert.strictEqual(started.task.get("bats")?.handoff?.threadId, "thread-1");
+        // Later changes wake the worker again and must not start a second thread.
+        yield* hub.act(Rules.editTask("bats", { details: "changed" }));
+        yield* Effect.sleep("400 millis");
+        assert.deepStrictEqual(t3.threads().map((thread) => thread.message), [
+          'Bats\n\nsay "hi" & <go>\n%PATH%\n\nWhen you\'re finished, open a pull request.',
+        ]);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "asks for a model when T3 Code has no default, and uses the chosen one",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* makeHub("pcpc");
+        const folder = yield* temporaryFolder;
+        const t3 = fakeT3(folder, true);
+        const settings = { name: "PC", editorCommand: "true", t3Command: t3.command };
+        yield* hub.client.SaveDeviceSettings({ ...settings, t3Model: "" });
+        yield* hub.act(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, Date.now(), "cave"));
+        yield* hub.act(Rules.chooseFolder("cave", hub.deviceId, folder, Date.now()));
+        yield* hub.act(Rules.createTask(emptyState, { title: "Bats", projectId: "cave" }, Date.now(), "bats"));
+        yield* hub.act(Rules.handOver("bats", hub.deviceId, Date.now()));
+        const failed = yield* hub.until("a reason", (state) => state.task.get("bats")?.handoff?.status === "failed");
+        assert.include(failed.task.get("bats")?.handoff?.problem, "which model");
+        yield* hub.client.SaveDeviceSettings({ ...settings, t3Model: "claudeAgent/some-model" });
+        yield* hub.act(Rules.handOver("bats", hub.deviceId, Date.now()));
+        yield* hub.until("a thread", (state) => state.task.get("bats")?.handoff?.status === "started");
+        assert.strictEqual(t3.threads()[0]?.model, "some-model");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "adds your commits to the project's history once",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* makeHub("pcpc");
+        const folder = yield* temporaryFolder;
+        const git = (...args: ReadonlyArray<string>) => NodeChildProcess.execFileSync("git", args, { cwd: folder, stdio: "ignore" });
+        git("init", "-q");
+        git("config", "user.email", "me@hub.test");
+        git("config", "user.name", "Me");
+        git("remote", "add", "origin", "git@github.com:me/cave.git");
+        git("commit", "--allow-empty", "-m", "Add bats");
+        git("commit", "--allow-empty", "-m", "Not mine", "--author", "Other <other@hub.test>");
+        yield* hub.act(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, Date.now(), "cave"));
+        yield* hub.act(Rules.chooseFolder("cave", hub.deviceId, folder, Date.now()));
+        assert.deepStrictEqual(yield* hub.client.CheckFolder({ path: folder }), {
+          exists: true,
+          isGitRepo: true,
+          repoUrl: "https://github.com/me/cave",
+        });
+        assert.strictEqual(yield* hub.client.LastCommit({ projectId: "cave" }), "Add bats");
+        const state = yield* hub.until("a commit", (current) => current.commit.size > 0);
+        assert.deepStrictEqual([...state.commit.values()].map((commit) => commit.subject), ["Add bats"]);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+});
+
+describe("starting on one data folder", () => {
+  it.live("refuses a second hub, but not a lock left by a killed one", () =>
+    Effect.gen(function* () {
+      const hub = yield* makeHub("pcpc");
+      const again = HubServer.layer({ directory: hub.directory, host: "127.0.0.1", port: 0, webRoot: null }).pipe(
+        Layer.provide(NodeServices.layer),
+      );
+      // This test runs in the same process, so give the lock another live one.
+      const other = NodeChildProcess.spawn(process.execPath, ["-e", "setTimeout(() => {}, 20000)"]);
+      yield* Effect.addFinalizer(() => Effect.sync(() => void other.kill()));
+      const lock = NodePath.join(hub.directory, "server.lock");
+      const old = new Date(Date.now() - 3_600_000);
+      NodeFS.writeFileSync(lock, String(other.pid));
+      NodeFS.utimesSync(lock, old, old);
+      const refused = yield* Effect.flip(Effect.scoped(Layer.build(again)));
+      assert.strictEqual(refused._tag, "HubAlreadyRunning");
+
+      // The same number, but whatever has it now isn't a hub.
+      const running = NodePath.join(hub.directory, "running.json");
+      NodeFS.writeFileSync(running, JSON.stringify({ pid: other.pid, port: 9 }));
+      yield* Effect.scoped(Layer.build(again));
+    }).pipe(Effect.scoped),
+  );
+});
+
+describe("reading what other programs say", () => {
+  it("picks the pull request that decides", () => {
+    const pr = (number: number, state: "open" | "closed" | "merged" | null) => ({
+      number,
+      state,
+      repository: "me/cave",
+      url: `https://github.com/me/cave/pull/${number}`,
+    });
+    assert.isNull(mainPullRequest([]));
+    assert.isNull(mainPullRequest([pr(1, null)]));
+    assert.strictEqual(mainPullRequest([pr(1, "closed"), pr(2, "merged")])?.number, 2);
+    assert.strictEqual(mainPullRequest([pr(1, "open"), pr(2, "merged")])?.number, 1);
+    assert.isNull(mainPullRequest([{ ...pr(1, "open"), url: "javascript:alert(1)" }]));
+  });
+
+  it("turns git remotes into web addresses", () => {
+    for (const remote of [
+      "git@github.com:me/cave.git",
+      "https://github.com/me/cave.git",
+      "https://token@github.com/me/cave",
+      "ssh://git@github.com:22/me/cave.git",
+    ]) {
+      assert.strictEqual(webAddress(remote), "https://github.com/me/cave", remote);
+    }
+    assert.isNull(webAddress("/srv/git/cave.git"));
+    assert.deepStrictEqual(parseLog("garbage\n"), []);
+  });
+
+  it("only sends the key where nobody can listen", () => {
+    assert.strictEqual(parseAddress("hub.me.workers.dev"), "https://hub.me.workers.dev");
+    assert.strictEqual(parseAddress("https://hub.test/some/page"), "https://hub.test");
+    assert.strictEqual(parseAddress("http://box.tail1234.ts.net:4790"), "http://box.tail1234.ts.net:4790");
+    assert.strictEqual(parseAddress("http://100.100.1.2:4790"), "http://100.100.1.2:4790");
+    for (const bad of ["http://hub.test", "http://8.8.8.8", "ftp://x", ""]) assert.isUndefined(parseAddress(bad), bad);
+  });
+
+  it("splits commands from settings", () => {
+    assert.deepStrictEqual(splitCommand(`"C:/Program Files/x.exe" --new 'a b'`), ["C:/Program Files/x.exe", "--new", "a b"]);
+    assert.deepStrictEqual(commandFor(true, "t3", ["thread", "."]).args, ["/d", "/c", "t3", "thread", "."]);
+    assert.deepStrictEqual(commandFor(true, "C:/Program Files/t3.cmd", ["."]).args.at(-1), '""C:/Program Files/t3.cmd" ."');
+    assert.isFalse(commandFor(true, "git.exe", ["log"]).verbatim);
+    assert.deepStrictEqual(commandFor(false, "t3", ["."]), { program: "t3", args: ["."], verbatim: false });
+  });
+});

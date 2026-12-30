@@ -1,0 +1,20 @@
+import tailwindcss from "@tailwindcss/vite";
+import react from "@vitejs/plugin-react";
+import { defineConfig } from "vite";
+
+const server = process.env["HUB_SERVER"] ?? "http://127.0.0.1:4790";
+
+export default defineConfig({
+  plugins: [
+    react(),
+    tailwindcss(),
+    {
+      name: "hub:dev-csp",
+      apply: "serve",
+      // Hot reloading needs inline scripts. The built app keeps the strict policy.
+      transformIndexHtml: (html) => html.replace(/<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>/, ""),
+    },
+  ],
+  build: { target: "es2024", chunkSizeWarningLimit: 900 },
+  server: { port: 5190, strictPort: true, proxy: { "/api": { target: server, ws: true } } },
+});

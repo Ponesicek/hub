@@ -1,0 +1,145 @@
+import * as Schema from "effect/Schema";
+import * as Rpc from "effect/rpc/Rpc";
+import * as RpcGroup from "effect/rpc/RpcGroup";
+
+import { Delta, Id, Instant, NoteVersion } from "./model.ts";
+
+/** The server's own storage or network failed. Details stay in its log. */
+export class ServerProblem extends Schema.TaggedError<ServerProblem>()("ServerProblem", {
+  operation: Schema.String,
+}) {
+  override get message(): string {
+    return `The server couldn't finish this (${this.operation}).`;
+  }
+}
+
+/** A change was stamped far in the future, which would beat every later edit. */
+export class ClockAhead extends Schema.TaggedError<ClockAhead>()("ClockAhead", {
+  aheadMs: Schema.Int,
+}) {
+  override get message(): string {
+    return "This device's clock is far ahead. Set the right time, then try again.";
+  }
+}
+
+/** Asked of a server that can't do it, such as opening a folder on Cloudflare. */
+export class NotOnThisServer extends Schema.TaggedError<NotOnThisServer>()("NotOnThisServer", {
+  operation: Schema.String,
+}) {
+  override get message(): string {
+    return "Only the hub on your computer can do this.";
+  }
+}
+
+export class DeviceProblem extends Schema.TaggedError<DeviceProblem>()("DeviceProblem", {
+  reason: Schema.Literals([
+    "no-folder",
+    "folder-missing",
+    "command-failed",
+    "command-missing",
+    "bad-address",
+    "wrong-key",
+    "unreachable",
+    "server-too-old",
+  ]),
+  message: Schema.String,
+}) {}
+
+export const ServerInfo = Schema.Struct({
+  schemaVersion: Schema.Int,
+  kind: Schema.Literals(["device", "cloud"]),
+  deviceId: Schema.NullOr(Id),
+  name: Schema.String,
+});
+export type ServerInfo = typeof ServerInfo.Type;
+
+export const PullResult = Schema.Struct({
+  records: Schema.Array(Delta),
+  cursor: Schema.Int,
+  more: Schema.Boolean,
+});
+export type PullResult = typeof PullResult.Type;
+
+export const Backup = Schema.Struct({ name: Schema.String, size: Schema.Int, at: Instant });
+export type Backup = typeof Backup.Type;
+
+export const SyncStatus = Schema.Struct({
+  state: Schema.Literals(["off", "syncing", "synced", "offline", "problem"]),
+  url: Schema.NullOr(Schema.String),
+  lastSyncedAt: Schema.NullOr(Instant),
+  waiting: Schema.Int,
+  problem: Schema.NullOr(Schema.String),
+});
+export type SyncStatus = typeof SyncStatus.Type;
+
+export const DeviceSettings = Schema.Struct({
+  name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
+  /** Program and arguments, without a shell. The project's folder is added at the end. */
+  editorCommand: Schema.String.check(Schema.isMaxLength(1000)),
+  t3Command: Schema.String.check(Schema.isMaxLength(1000)),
+  /** `provider/model` for projects without a default model in T3 Code. Empty means not chosen. */
+  t3Model: Schema.String.check(Schema.isPattern(/^([\w.-]+\/[\w.:/[\]-]+)?$/), Schema.isMaxLength(200)),
+});
+export type DeviceSettings = typeof DeviceSettings.Type;
+
+export const FolderCheck = Schema.Struct({
+  exists: Schema.Boolean,
+  isGitRepo: Schema.Boolean,
+  repoUrl: Schema.NullOr(Schema.String),
+});
+
+/** What every backend answers, on a device and on Cloudflare. */
+export const CoreRpcs = RpcGroup.make(
+  Rpc.make("ServerInfo", { success: ServerInfo }),
+  Rpc.make("Pull", {
+    payload: { since: Schema.Int, withHistory: Schema.Boolean },
+    success: PullResult,
+    error: ServerProblem,
+  }),
+  Rpc.make("Push", {
+    payload: { records: Schema.Array(Delta) },
+    success: Schema.Struct({ cursor: Schema.Int }),
+    error: Schema.Union([ServerProblem, ClockAhead]),
+  }),
+  Rpc.make("NameLink", { payload: { taskId: Id }, error: ServerProblem }),
+  Rpc.make("NoteHistory", {
+    payload: { noteId: Id },
+    success: Schema.Array(Schema.Struct({ id: Id, ...NoteVersion.fields })),
+    error: ServerProblem,
+  }),
+  Rpc.make("ListBackups", { success: Schema.Array(Backup), error: ServerProblem }),
+  Rpc.make("BackUpNow", { success: Backup, error: ServerProblem }),
+  Rpc.make("RestoreBackup", {
+    payload: { name: Schema.String },
+    success: Schema.Struct({ restored: Schema.Int }),
+    error: ServerProblem,
+  }),
+);
+
+const deviceError = Schema.Union([DeviceProblem, NotOnThisServer, ServerProblem]);
+
+/** What only a computer can do: files, git, programs, and syncing to the cloud. */
+export const DeviceRpcs = RpcGroup.make(
+  Rpc.make("OpenProject", { payload: { projectId: Id }, error: deviceError }),
+  Rpc.make("CheckFolder", { payload: { path: Schema.String }, success: FolderCheck, error: deviceError }),
+  Rpc.make("LastCommit", {
+    payload: { projectId: Id },
+    success: Schema.NullOr(Schema.String),
+    error: deviceError,
+  }),
+  Rpc.make("GetDeviceSettings", { success: DeviceSettings, error: deviceError }),
+  Rpc.make("SaveDeviceSettings", { payload: DeviceSettings.fields, error: deviceError }),
+  Rpc.make("CheckT3", { success: Schema.Struct({ version: Schema.String }), error: deviceError }),
+  Rpc.make("GetSyncStatus", { success: SyncStatus, error: deviceError }),
+  Rpc.make("ConnectSync", { payload: { url: Schema.String, key: Schema.String }, error: deviceError }),
+  Rpc.make("DisconnectSync", { error: deviceError }),
+  Rpc.make("GetPhoneLink", { success: Schema.NullOr(Schema.String), error: deviceError }),
+);
+
+export const HubRpcs = CoreRpcs.merge(DeviceRpcs);
+
+/** Sent over `/api/live`. It carries no data: clients pull what they're missing. */
+export const LiveMessage = Schema.Struct({ head: Schema.Int });
+export type LiveMessage = typeof LiveMessage.Type;
+
+export const SESSION_COOKIE = "hub_session";

@@ -1,0 +1,194 @@
+import { HubRpcs, SESSION_COOKIE } from "@hub/contracts/rpc";
+import { exportFiles } from "@hub/domain/export";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as RpcServer from "effect/rpc/RpcServer";
+import { strToU8, zipSync } from "fflate";
+
+import { Auth, type Credentials } from "./Auth.ts";
+import { ObjectStore } from "./ObjectStore.ts";
+import { Records } from "./Records.ts";
+
+const MAX_FILE_BYTES = 20 * 1024 * 1024;
+const MAX_BODY_BYTES = 30 * 1024 * 1024;
+
+export const credentialsOf = (request: HttpServerRequest.HttpServerRequest): Credentials => ({
+  method: request.method,
+  host: request.headers["host"],
+  origin: request.headers["origin"],
+  authorization: request.headers["authorization"],
+  cookie: request.cookies[SESSION_COOKIE],
+});
+
+const openPaths = new Set(["/api/health", "/api/session"]);
+
+/** Every `/api` path needs the key or the cookie, including ones added later. */
+const guard = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const auth = yield* Auth;
+    return (handler) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const path = request.url.split("?")[0] ?? "/";
+        if (path.startsWith("/api/") && !openPaths.has(path) && !(yield* auth.isAllowed(credentialsOf(request)))) {
+          return HttpServerResponse.jsonUnsafe({ error: "signed-out" }, { status: 401 });
+        }
+        if (Number(request.headers["content-length"] ?? 0) > MAX_BODY_BYTES) {
+          return HttpServerResponse.jsonUnsafe({ error: "too-large" }, { status: 413 });
+        }
+        return yield* handler;
+      });
+  }),
+  { global: true },
+);
+
+const SignIn = Schema.Struct({ key: Schema.String });
+
+const session = HttpRouter.use(
+  Effect.fnUntraced(function* (router) {
+    const auth = yield* Auth;
+    const cookieOptions = (request: HttpServerRequest.HttpServerRequest) => ({
+      httpOnly: true,
+      sameSite: "strict" as const,
+      path: "/",
+      secure: request.headers["origin"]?.startsWith("https://") === true,
+    });
+    yield* router.add(
+      "POST",
+      "/api/session",
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const { key } = yield* HttpServerRequest.schemaBodyJson(SignIn);
+        if (!(yield* auth.isKey(key))) {
+          yield* Effect.sleep("500 millis");
+          return HttpServerResponse.jsonUnsafe({ error: "wrong-key" }, { status: 401 });
+        }
+        return HttpServerResponse.setCookieUnsafe(
+          HttpServerResponse.empty({ status: 204 }),
+          SESSION_COOKIE,
+          yield* auth.sessionCookie,
+          { ...cookieOptions(request), maxAge: "400 days" },
+        );
+      }).pipe(
+        Effect.catchTags({
+          SchemaError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
+          HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
+        }),
+      ),
+    );
+    yield* router.add(
+      "DELETE",
+      "/api/session",
+      Effect.map(HttpServerRequest.HttpServerRequest, (request) =>
+        HttpServerResponse.setCookieUnsafe(HttpServerResponse.empty({ status: 204 }), SESSION_COOKIE, "", {
+          ...cookieOptions(request),
+          maxAge: 0,
+        }),
+      ),
+    );
+  }),
+);
+
+/** The picture formats browsers show, recognised by their first bytes and not by what was claimed. */
+export const pictureType = (bytes: Uint8Array): string | undefined => {
+  const text = String.fromCharCode(...bytes.subarray(0, 12));
+  if (text.startsWith("\u0089PNG\r\n")) return "image/png";
+  if (text.startsWith("\u00ff\u00d8\u00ff")) return "image/jpeg";
+  if (text.startsWith("GIF8")) return "image/gif";
+  if (text.startsWith("RIFF") && text.slice(8, 12) === "WEBP") return "image/webp";
+  if (text.slice(4, 12) === "ftypavif") return "image/avif";
+  return undefined;
+};
+
+const hashOf = (bytes: ArrayBuffer) =>
+  Effect.promise(async () =>
+    [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+      .map((byte) => byte.toString(16).padStart(2, "0"))
+      .join(""),
+  );
+
+const problem = (status: number, error: string) => HttpServerResponse.jsonUnsafe({ error }, { status });
+
+const files = HttpRouter.use(
+  Effect.fnUntraced(function* (router) {
+    const objects = yield* ObjectStore;
+    const hashParam = Effect.map(HttpRouter.params, (params) => params["hash"] ?? "");
+    yield* router.add(
+      "GET",
+      "/api/files/:hash",
+      Effect.gen(function* () {
+        const hash = yield* hashParam;
+        const found = /^[0-9a-f]{64}$/.test(hash) ? yield* objects.get(`files/${hash}`) : Option.none();
+        if (Option.isNone(found)) return problem(404, "not-found");
+        return HttpServerResponse.uint8Array(found.value, {
+          contentType: pictureType(found.value) ?? "application/octet-stream",
+          headers: {
+            // The address is the content's hash, so it never changes.
+            "cache-control": "private, max-age=31536000, immutable",
+            "content-security-policy": "default-src 'none'; sandbox",
+            "x-content-type-options": "nosniff",
+          },
+        });
+      }).pipe(Effect.catchTags({ ObjectStoreError: () => Effect.succeed(problem(500, "storage")) })),
+    );
+    yield* router.add(
+      "PUT",
+      "/api/files/:hash",
+      Effect.gen(function* () {
+        const hash = yield* hashParam;
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const body = yield* request.arrayBuffer;
+        if (body.byteLength > MAX_FILE_BYTES) return problem(413, "too-large");
+        const bytes = new Uint8Array(body);
+        if (pictureType(bytes) === undefined) return problem(415, "not-a-picture");
+        if ((yield* hashOf(body)) !== hash) return problem(400, "wrong-hash");
+        yield* objects.put(`files/${hash}`, bytes);
+        return HttpServerResponse.empty({ status: 204 });
+      }).pipe(
+        Effect.catchTags({
+          ObjectStoreError: () => Effect.succeed(problem(500, "storage")),
+          HttpServerError: () => Effect.succeed(problem(400, "bad-body")),
+        }),
+      ),
+    );
+  }),
+);
+
+const exporting = HttpRouter.use(
+  Effect.fnUntraced(function* (router) {
+    const records = yield* Records;
+    yield* router.add(
+      "GET",
+      "/api/export",
+      Effect.gen(function* () {
+        const state = yield* records.load(["project", "task", "note", "noteVersion"]);
+        const entries = Object.entries(exportFiles(state)).map(([name, text]) => [name, strToU8(text)] as const);
+        return HttpServerResponse.uint8Array(zipSync(Object.fromEntries(entries)), {
+          contentType: "application/zip",
+          headers: { "content-disposition": 'attachment; filename="hub-export.zip"' },
+        });
+      }).pipe(Effect.catchTags({ SqlError: () => Effect.succeed(problem(500, "storage")) })),
+    );
+  }),
+);
+
+const health = HttpRouter.add("GET", "/api/health", HttpServerResponse.jsonUnsafe({ app: "hub", ok: true }));
+
+/** Lets a client test its key or cookie without fetching anything. */
+const whoami = HttpRouter.add("GET", "/api/whoami", HttpServerResponse.empty({ status: 204 }));
+
+const rpc = RpcServer.layerHttp({
+  group: HubRpcs,
+  path: "/api/rpc",
+  protocol: "http",
+  spanPrefix: "HubRpc",
+}).pipe(Layer.provide(RpcSerialization.layerJson));
+
+/** All of the hub's HTTP routes except the live socket, which each host opens in its own way. */
+export const layer = Layer.mergeAll(rpc, session, files, exporting, health, whoami).pipe(Layer.provide(guard));

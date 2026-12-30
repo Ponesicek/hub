@@ -1,0 +1,227 @@
+import * as Schema from "effect/Schema";
+import * as Struct from "effect/Struct";
+
+/** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
+export const SCHEMA_VERSION = 1;
+
+/** Milliseconds since the epoch. */
+export const Instant = Schema.Int;
+/** A calendar day, `YYYY-MM-DD`, in the user's own time zone. */
+export const Day = Schema.String.check(Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/));
+
+/**
+ * Hybrid logical clock: `<ms>-<counter>-<node>` in fixed-width base 36, so comparing two as plain
+ * strings gives their order.
+ */
+export const Clock = Schema.String.check(Schema.isPattern(/^[0-9a-z]{9}-[0-9a-z]{4}-[0-9a-z]{4,32}$/));
+
+export const Id = Schema.String.check(Schema.isPattern(/^[A-Za-z0-9:_-]{1,128}$/));
+export const Hash = Schema.String.check(Schema.isPattern(/^[0-9a-f]{64}$/));
+
+/** Only web links: they end up in `href`s and in the system browser. Empty means not set. */
+const WebUrl = Schema.String.check(Schema.isPattern(/^(https?:\/\/\S+)?$/i), Schema.isMaxLength(4096));
+const Name = Schema.String.check(Schema.isMaxLength(2000));
+const Text = Schema.String.check(Schema.isMaxLength(1_000_000));
+
+export const ProjectColor = Schema.Literals(["coral", "gold", "mint", "sky", "pink", "violet"]);
+export type ProjectColor = typeof ProjectColor.Type;
+
+export const ProjectStatus = Schema.Literals(["active", "paused", "dropped"]);
+export type ProjectStatus = typeof ProjectStatus.Type;
+
+export const Project = Schema.Struct({
+  name: Name,
+  color: ProjectColor,
+  goal: Text,
+  finishedWhen: Text,
+  stoppedAt: Text,
+  repoUrl: WebUrl,
+  siteUrl: WebUrl,
+  /** Whether the first message to T3 Code asks for a pull request. */
+  asksForPullRequest: Schema.Boolean,
+  status: ProjectStatus,
+  pausedUntil: Schema.NullOr(Day),
+  /** When the "this project went quiet" question was last answered. */
+  quietAnsweredAt: Schema.NullOr(Instant),
+  order: Schema.String,
+  createdAt: Instant,
+  deletedAt: Schema.NullOr(Instant),
+});
+export type Project = typeof Project.Type;
+
+export const Place = Schema.Literals(["inbox", "next", "today", "t3", "done"]);
+export type Place = typeof Place.Type;
+
+/**
+ * The hand-over to T3 Code. Whoever presses A writes `queued`; only the device named here starts the
+ * thread, so two devices can never both start one.
+ */
+export const Handoff = Schema.Struct({
+  deviceId: Id,
+  status: Schema.Literals(["queued", "starting", "started", "failed"]),
+  requestedAt: Instant,
+  threadId: Schema.NullOr(Schema.String),
+  threadUrl: Schema.NullOr(WebUrl),
+  problem: Schema.NullOr(Schema.String),
+});
+export type Handoff = typeof Handoff.Type;
+
+export const PullRequest = Schema.Struct({
+  url: WebUrl,
+  repository: Schema.String,
+  number: Schema.Int,
+  state: Schema.Literals(["open", "closed", "merged"]),
+});
+export type PullRequest = typeof PullRequest.Type;
+
+export const Task = Schema.Struct({
+  title: Name,
+  details: Text,
+  links: Schema.Array(WebUrl),
+  place: Place,
+  projectId: Schema.NullOr(Id),
+  /** Position within its list. Fractional, so moving one task changes only that task. */
+  order: Schema.String,
+  /** In the Inbox this hides the task until then. Elsewhere it is a reminder. */
+  date: Schema.NullOr(Day),
+  /** The date we last reminded about, so a reminder fires once across devices. */
+  remindedFor: Schema.NullOr(Day),
+  todaySince: Schema.NullOr(Day),
+  /** When "do you still want this?" was last answered with yes. */
+  keptAt: Schema.NullOr(Instant),
+  noteId: Schema.NullOr(Id),
+  handoff: Schema.NullOr(Handoff),
+  pullRequest: Schema.NullOr(PullRequest),
+  createdAt: Instant,
+  doneAt: Schema.NullOr(Instant),
+  deletedAt: Schema.NullOr(Instant),
+});
+export type Task = typeof Task.Type;
+
+export const Note = Schema.Struct({
+  projectId: Id,
+  title: Name,
+  createdAt: Instant,
+  deletedAt: Schema.NullOr(Instant),
+});
+export type Note = typeof Note.Type;
+
+/**
+ * One saved text of a note. `parents` are the versions it replaces. A version nobody replaced is
+ * current; two current versions mean two devices edited the note apart from each other.
+ */
+export const NoteVersion = Schema.Struct({
+  noteId: Id,
+  parents: Schema.Array(Id),
+  body: Text,
+  createdAt: Instant,
+  /** Which device wrote it, shown when two versions need comparing. */
+  author: Schema.String,
+  superseded: Schema.Boolean,
+});
+export type NoteVersion = typeof NoteVersion.Type;
+
+export const Attachment = Schema.Struct({
+  taskId: Id,
+  hash: Hash,
+  name: Name,
+  mime: Schema.String,
+  size: Schema.Int,
+  createdAt: Instant,
+  deletedAt: Schema.NullOr(Instant),
+});
+export type Attachment = typeof Attachment.Type;
+
+export const Device = Schema.Struct({ name: Name, lastSeenAt: Instant });
+export type Device = typeof Device.Type;
+
+/** Where a project's folder is on one device. */
+export const Checkout = Schema.Struct({
+  projectId: Id,
+  deviceId: Id,
+  path: Schema.String.check(Schema.isMaxLength(4096)),
+  chosenAt: Instant,
+});
+export type Checkout = typeof Checkout.Type;
+
+export const Commit = Schema.Struct({
+  projectId: Id,
+  sha: Schema.String,
+  subject: Name,
+  at: Instant,
+});
+export type Commit = typeof Commit.Type;
+
+export const Settings = Schema.Struct({
+  /** How many tasks fit in Today. Null removes the limit. */
+  todayLimit: Schema.NullOr(Schema.Int),
+  asksAboutQuietProjects: Schema.Boolean,
+});
+export type Settings = typeof Settings.Type;
+export const SETTINGS_ID = "settings";
+
+const structs = {
+  project: Project,
+  task: Task,
+  note: Note,
+  noteVersion: NoteVersion,
+  attachment: Attachment,
+  device: Device,
+  checkout: Checkout,
+  commit: Commit,
+  settings: Settings,
+};
+export const recordSchemas = structs;
+
+export interface Models {
+  project: Project;
+  task: Task;
+  note: Note;
+  noteVersion: NoteVersion;
+  attachment: Attachment;
+  device: Device;
+  checkout: Checkout;
+  commit: Commit;
+  settings: Settings;
+}
+export type Kind = keyof Models;
+export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
+
+const delta = <const K extends Kind, F extends Schema.Struct.Fields>(kind: K, struct: Schema.Struct<F>) =>
+  Schema.Struct({
+    kind: Schema.Literal(kind),
+    id: Id,
+    fields: struct.mapFields(Struct.map(Schema.optionalKey)),
+    clocks: Schema.Record(Schema.String, Clock),
+  });
+
+/**
+ * Some fields of one record, each with the clock of its last change. This is the only thing that
+ * travels between browser, device and cloud: a full record is just a delta with every field.
+ */
+export const Delta = Schema.Union([
+  delta("project", Project),
+  delta("task", Task),
+  delta("note", Note),
+  delta("noteVersion", NoteVersion),
+  delta("attachment", Attachment),
+  delta("device", Device),
+  delta("checkout", Checkout),
+  delta("commit", Commit),
+  delta("settings", Settings),
+]);
+
+export type DeltaOf<K extends Kind> = K extends Kind
+  ? {
+      readonly kind: K;
+      readonly id: string;
+      readonly fields: Partial<Models[K]>;
+      readonly clocks: Readonly<Record<string, string>>;
+    }
+  : never;
+export type Delta = DeltaOf<Kind>;
+
+/** A change before it has a clock: what the domain rules produce. */
+export type Change = {
+  [K in Kind]: { readonly kind: K; readonly id: string; readonly fields: Partial<Models[K]> };
+}[Kind];

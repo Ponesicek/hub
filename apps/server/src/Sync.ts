@@ -1,0 +1,302 @@
+import * as NodeSocket from "@effect/platform-node/NodeSocket";
+import { SCHEMA_VERSION, type Delta } from "@hub/contracts/model";
+import { CoreRpcs, DeviceProblem, type SyncStatus } from "@hub/contracts/rpc";
+import { ObjectStore } from "@hub/server-core/ObjectStore";
+import { Records } from "@hub/server-core/Records";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Queue from "effect/Queue";
+import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as HttpBody from "effect/http/HttpBody";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
+import * as RpcClient from "effect/rpc/RpcClient";
+import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as Socket from "effect/socket/Socket";
+import type { SqlError } from "effect/sql/SqlError";
+
+import { Live } from "./Live.ts";
+
+const REQUEST_TIMEOUT = "60 seconds";
+
+interface Remote {
+  readonly url: string;
+  readonly key: string;
+}
+
+/** Plain http is fine where nobody else can listen: this computer, a home network, or Tailscale. */
+const isPrivateHost = (host: string): boolean =>
+  host === "[::1]" ||
+  !host.includes(".") ||
+  /\.(ts\.net|local|home\.arpa)$/.test(host) ||
+  /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(host);
+
+export const parseAddress = (input: string): string | undefined => {
+  const text = input.trim();
+  const full = text.includes("://") ? text : `https://${text}`;
+  if (!URL.canParse(full)) return undefined;
+  const url = new URL(full);
+  if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+  return url.protocol === "https:" || isPrivateHost(url.hostname) ? url.origin : undefined;
+};
+
+/** Keeps this computer and the cloud the same. Everything works without it; it only catches up. */
+export class Sync extends Context.Service<
+  Sync,
+  {
+    readonly status: Effect.Effect<SyncStatus, SqlError>;
+    readonly connect: (url: string, key: string) => Effect.Effect<void, DeviceProblem | SqlError>;
+    readonly disconnect: Effect.Effect<void, SqlError>;
+    /** The cloud's address with the key in it, for opening the hub on a phone. */
+    readonly phoneLink: Effect.Effect<string | null, SqlError>;
+    readonly syncNow: Effect.Effect<void>;
+    readonly run: Effect.Effect<never>;
+  }
+>()("@hub/server/Sync") {}
+
+type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem">;
+
+const unreachable = () =>
+  new DeviceProblem({ reason: "unreachable", message: "Couldn't reach the cloud. Changes are sent when it's back." });
+
+const make = Effect.gen(function* () {
+  const webSocket = yield* Socket.WebSocketConstructor;
+  const records = yield* Records;
+  const objects = yield* ObjectStore;
+  const live = yield* Live;
+  const http = yield* HttpClient.HttpClient;
+  const progress = yield* SubscriptionRef.make<Progress>({ state: "off", lastSyncedAt: null, problem: null });
+  const wake = yield* Queue.sliding<void>(1);
+  const oneAtATime = yield* Semaphore.make(1);
+
+  const remote = Effect.gen(function* () {
+    const url = yield* records.getMeta("sync.url");
+    const key = yield* records.getMeta("sync.key");
+    return Option.isSome(url) && Option.isSome(key) && url.value !== ""
+      ? Option.some<Remote>({ url: url.value, key: key.value })
+      : Option.none<Remote>();
+  });
+
+  const signedIn = ({ key }: Remote) => HttpClient.mapRequest(http, HttpClientRequest.bearerToken(key));
+  const connection = yield* SubscriptionRef.make(yield* remote);
+
+  const clientFor = (target: Remote) => HttpClient.mapRequest(signedIn(target), HttpClientRequest.prependUrl(target.url));
+
+  /** Tells a wrong key, a wrong address and no connection apart, before any data moves. */
+  const check = Effect.fn("Sync.check")(function* (target: Remote) {
+    const response = yield* clientFor(target)
+      .get("/api/health")
+      .pipe(Effect.timeout(REQUEST_TIMEOUT), Effect.mapError(unreachable));
+    const isHub = yield* response.json.pipe(
+      Effect.map((body) => typeof body === "object" && body !== null && "app" in body && body["app"] === "hub"),
+      Effect.orElseSucceed(() => false),
+    );
+    if (!isHub) return yield* new DeviceProblem({ reason: "bad-address", message: "There's no hub at this address." });
+    const allowed = yield* clientFor(target).get("/api/whoami").pipe(
+      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.mapError(unreachable),
+    );
+    if (allowed.status === 401) return yield* new DeviceProblem({ reason: "wrong-key", message: "The cloud didn't accept this key." });
+    if (allowed.status >= 400) return yield* unreachable();
+  }, Effect.scoped);
+
+  const rpcFor = (target: Remote) =>
+    RpcClient.make(CoreRpcs).pipe(
+      Effect.provide(
+        RpcClient.layerProtocolHttp({ url: `${target.url}/api/rpc` }).pipe(
+          Layer.provide(RpcSerialization.layerJson),
+          Layer.provide(Layer.succeed(HttpClient.HttpClient, HttpClient.filterStatusOk(signedIn(target)))),
+        ),
+      ),
+    );
+
+  const readTransferred = Effect.map(
+    records.getMeta("sync.files"),
+    (saved) => new Set<string>(Option.isSome(saved) ? (JSON.parse(saved.value) as ReadonlyArray<string>) : []),
+  );
+
+  /** Pictures never change, so each one moves at most once in either direction. */
+  const syncFiles = Effect.fn("Sync.files")(function* (target: Remote) {
+    const transferred = yield* readTransferred;
+    const { attachment } = yield* records.load(["attachment"]);
+    const wanted = new Set([...attachment.values()].filter((item) => item.deletedAt === null).map((item) => item.hash));
+    const pending = [...wanted].filter((hash) => !transferred.has(hash));
+    if (pending.length === 0) return;
+    const client = clientFor(target);
+    for (const hash of pending) {
+      const path = `/api/files/${hash}`;
+      const local = yield* objects.get(`files/${hash}`);
+      if (Option.isSome(local)) {
+        const response = yield* client
+          .put(path, { body: HttpBody.uint8Array(local.value) })
+          .pipe(Effect.timeout(REQUEST_TIMEOUT));
+        if (response.status >= 300) continue;
+      } else {
+        const response = yield* client.get(path).pipe(Effect.timeout(REQUEST_TIMEOUT));
+        // The other device may not have uploaded it yet. The next round asks again.
+        if (response.status !== 200) continue;
+        yield* objects.put(`files/${hash}`, new Uint8Array(yield* response.arrayBuffer));
+      }
+      transferred.add(hash);
+    }
+    yield* records.setMeta("sync.files", JSON.stringify([...transferred].filter((hash) => wanted.has(hash))));
+  }, Effect.scoped);
+
+  const exchange = Effect.fn("Sync.exchange")(function* (target: Remote) {
+    yield* check(target);
+    const rpc = yield* rpcFor(target);
+    const info = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+    if (info.schemaVersion < SCHEMA_VERSION) {
+      return yield* new DeviceProblem({
+        reason: "server-too-old",
+        message: "The cloud runs an older hub. Deploy the new version there first.",
+      });
+    }
+    let cursor = Number(Option.getOrElse(yield* records.getMeta("sync.cursor"), () => "0"));
+    for (let more = true; more; ) {
+      const page = yield* rpc.Pull({ since: cursor, withHistory: true }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      yield* records.push(page.records as ReadonlyArray<Delta>, { fromCloud: true });
+      ({ cursor, more } = page);
+      // Saved after the records, so an interruption repeats a page and never skips one.
+      yield* records.setMeta("sync.cursor", String(cursor));
+    }
+    for (let more = true; more; ) {
+      const page = yield* records.unsynced;
+      if (page.records.length === 0) break;
+      yield* rpc.Push({ records: page.records }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      yield* records.markSynced(page.seqs);
+      more = page.more;
+    }
+    yield* syncFiles(target);
+  }, Effect.scoped);
+
+  const toProblem = (error: unknown): Pick<Progress, "state" | "problem"> => {
+    if (error instanceof DeviceProblem) {
+      return { state: error.reason === "unreachable" ? "offline" : "problem", problem: error.message };
+    }
+    const tag = typeof error === "object" && error !== null && "_tag" in error ? error._tag : undefined;
+    if (tag === "ClockAhead" && error instanceof Error) return { state: "problem", problem: error.message };
+    if (tag === "RpcClientError" || tag === "HttpClientError" || tag === "TimeoutError") {
+      return { state: "offline", problem: unreachable().message };
+    }
+    return { state: "problem", problem: "Syncing failed. The hub's log says why." };
+  };
+
+  const syncNow = oneAtATime.withPermit(
+    Effect.gen(function* () {
+      const target = yield* remote;
+      if (Option.isNone(target)) {
+        yield* SubscriptionRef.set(progress, { state: "off", lastSyncedAt: null, problem: null });
+        return;
+      }
+      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "syncing" as const }));
+      yield* exchange(target.value);
+      const now = yield* Clock.currentTimeMillis;
+      yield* SubscriptionRef.set(progress, { state: "synced", lastSyncedAt: now, problem: null });
+    }).pipe(
+      Effect.catch((error) =>
+        Effect.logDebug("Sync failed", error).pipe(
+          Effect.andThen(SubscriptionRef.update(progress, (value) => ({ ...value, ...toProblem(error) }))),
+        ),
+      ),
+      Effect.catchDefect((defect) =>
+        Effect.logError("Sync crashed", defect).pipe(
+          Effect.andThen(SubscriptionRef.update(progress, (value) => ({ ...value, ...toProblem(defect) }))),
+        ),
+      ),
+    ),
+  );
+
+  const connect = Effect.fn("Sync.connect")(function* (input: string, key: string) {
+    const url = parseAddress(input);
+    if (url === undefined) {
+      return yield* new DeviceProblem({
+        reason: "bad-address",
+        message: "Use an https:// address. Plain http only works inside your own network.",
+      });
+    }
+    const target = { url, key: key.trim() };
+    yield* check(target);
+    yield* oneAtATime.withPermit(
+      Effect.gen(function* () {
+        // This cloud may have none of what an earlier one had.
+        yield* records.markAllUnsynced;
+        yield* records.setMeta("sync.cursor", "0");
+        yield* records.setMeta("sync.files", "[]");
+        yield* records.setMeta("sync.key", target.key);
+        yield* records.setMeta("sync.url", target.url);
+        yield* SubscriptionRef.set(connection, Option.some(target));
+      }),
+    );
+    yield* Queue.offer(wake, undefined);
+  });
+
+  const disconnect = Effect.gen(function* () {
+    yield* records.setMeta("sync.url", "");
+    yield* records.setMeta("sync.key", "");
+    yield* SubscriptionRef.set(connection, Option.none());
+    yield* SubscriptionRef.set(progress, { state: "off", lastSyncedAt: null, problem: null });
+    yield* Queue.offer(wake, undefined);
+  });
+
+  const status = Effect.gen(function* () {
+    const target = yield* remote;
+    return {
+      ...(yield* SubscriptionRef.get(progress)),
+      url: Option.isSome(target) ? target.value.url : null,
+      waiting: Option.isSome(target) ? yield* records.countUnsynced : 0,
+    };
+  });
+
+  const phoneLink = Effect.map(remote, (target) =>
+    Option.isSome(target) ? `${target.value.url}/#key=${encodeURIComponent(target.value.key)}` : null,
+  );
+
+  /** Wakes the loop as soon as another device changes something. The timer covers a lost socket. */
+  const listenTo = (target: Remote) =>
+    Effect.gen(function* () {
+      const socket = yield* Socket.makeWebSocket(`${target.url.replace(/^http/, "ws")}/api/live`, {
+        headers: { authorization: `Bearer ${target.key}` },
+      });
+      const { pull } = yield* socket.reader;
+      yield* Effect.forever(Effect.andThen(pull, Queue.offer(wake, undefined)));
+    }).pipe(
+      Effect.scoped,
+      Effect.ignore,
+      Effect.andThen(Effect.sleep("3 seconds")),
+      Effect.forever,
+      Effect.provideService(Socket.WebSocketConstructor, webSocket),
+    );
+  const listen = SubscriptionRef.changes(connection).pipe(
+    Stream.switchMap((target) => (Option.isNone(target) ? Stream.empty : Stream.fromEffect(listenTo(target.value)))),
+    Stream.runDrain,
+    Effect.tapDefect((defect) => Effect.logError("Listening to the cloud stopped", defect)),
+  );
+
+  const localChanges = live.heads.pipe(
+    Stream.debounce("300 millis"),
+    Stream.runForEach(() =>
+      Effect.flatMap(records.countUnsynced, (count) => (count > 0 ? Queue.offer(wake, undefined) : Effect.void)),
+    ),
+    Effect.ignore,
+  );
+  const timer = Queue.offer(wake, undefined).pipe(Effect.repeat(Schedule.spaced("60 seconds")));
+
+  const run = Effect.gen(function* () {
+    yield* Effect.forkScoped(listen);
+    yield* Effect.forkScoped(localChanges);
+    yield* Effect.forkScoped(timer);
+    return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
+  }).pipe(Effect.scoped);
+
+  return Sync.of({ status, connect, disconnect, phoneLink, syncNow, run });
+});
+
+export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));
+export const layerBackground = Layer.effectDiscard(Effect.flatMap(Sync, (sync) => Effect.forkScoped(sync.run)));

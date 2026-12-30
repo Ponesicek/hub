@@ -1,0 +1,172 @@
+import type { Kind } from "@hub/contracts/model";
+import { DeviceProblem } from "@hub/contracts/rpc";
+import { DAY_MS } from "@hub/domain/days";
+import { handoffMessage } from "@hub/domain/handoff";
+import { liveTasks, pullRequestSeen, updateHandoff } from "@hub/domain/rules";
+import type { HubState, Rec } from "@hub/domain/state";
+import { taskAttachments } from "@hub/domain/views";
+import { pictureType } from "@hub/server-core/Http";
+import { ObjectStore } from "@hub/server-core/ObjectStore";
+import { Records } from "@hub/server-core/Records";
+import * as Clock from "effect/Clock";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import * as Path from "effect/Path";
+import * as Schedule from "effect/Schedule";
+import * as Stream from "effect/Stream";
+
+import { DeviceConfig } from "./DeviceConfig.ts";
+import { Live } from "./Live.ts";
+import { T3Code, type Thread } from "./T3Code.ts";
+
+const messageKinds: ReadonlyArray<Kind> = ["project", "task", "note", "noteVersion", "attachment", "checkout"];
+/** After this long without an end, someone forgot the thread. Stop asking T3 Code about it. */
+const WATCHED_DAYS = 60;
+
+/**
+ * Does what pressing A asked for: starts the thread, then follows its pull request. It reacts to
+ * saved records and not to requests, so a phone can press A, and a restart loses nothing.
+ */
+export class HandoffWorker extends Context.Service<
+  HandoffWorker,
+  {
+    /** Marks hand-overs a crash interrupted. We can't know whether their thread was started. */
+    readonly recover: Effect.Effect<void>;
+    readonly startQueued: Effect.Effect<void>;
+    readonly checkPullRequests: Effect.Effect<void>;
+  }
+>()("@hub/server/HandoffWorker") {}
+
+const make = Effect.gen(function* () {
+  const records = yield* Records;
+  const objects = yield* ObjectStore;
+  const t3 = yield* T3Code;
+  const config = yield* DeviceConfig;
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+
+  const mine = (state: HubState, status: NonNullable<Rec<"task">["handoff"]>["status"]) =>
+    liveTasks(state).filter(
+      (task) =>
+        task.place === "t3" && task.handoff?.deviceId === config.deviceId && task.handoff.status === status,
+    );
+
+  const folderOf = (state: HubState, projectId: string | null) =>
+    state.checkout.get(`${projectId}:${config.deviceId}`)?.path ?? "";
+
+  const update = (taskId: string, fields: Parameters<typeof updateHandoff>[1]) =>
+    records.act(["task"], (state) => {
+      const task = state.task.get(taskId);
+      return task === undefined ? [] : updateHandoff(task, fields);
+    });
+
+  /** The agent needs pictures as files with an extension. */
+  const savePictures = Effect.fnUntraced(function* (state: HubState, taskId: string) {
+    const saved: Array<string> = [];
+    for (const attachment of taskAttachments(state, taskId)) {
+      const bytes = yield* objects.get(`files/${attachment.hash}`);
+      const type = Option.isSome(bytes) ? pictureType(bytes.value) : undefined;
+      if (Option.isNone(bytes) || type === undefined) continue;
+      const file = path.join(config.picturesPath, `${attachment.hash}.${type.slice("image/".length)}`);
+      yield* fs.makeDirectory(config.picturesPath, { recursive: true });
+      yield* fs.writeFile(file, bytes.value);
+      saved.push(file);
+    }
+    return saved;
+  });
+
+  const start = Effect.fn("HandoffWorker.start")(function* (taskId: string) {
+    const state = yield* records.load(messageKinds);
+    const task = state.task.get(taskId);
+    if (task === undefined) return;
+    const folder = folderOf(state, task.projectId);
+    if (folder === "") {
+      return yield* new DeviceProblem({ reason: "no-folder", message: "This project has no code folder on this computer." });
+    }
+    if (!(yield* fs.exists(folder))) {
+      return yield* new DeviceProblem({ reason: "folder-missing", message: `The folder ${folder} doesn't exist.` });
+    }
+    const message = handoffMessage(state, task, yield* savePictures(state, taskId));
+    const threadId = yield* t3.start(folder, message);
+    // Save the id first. Without its link the task still works, but a lost id would lose the thread.
+    yield* update(taskId, { status: "started", threadId, problem: null });
+    const thread = (yield* Effect.orElseSucceed(t3.threads(folder), () => [])).find((item) => item.threadId === threadId);
+    if (thread?.url != null) yield* update(taskId, { threadUrl: thread.url });
+  });
+
+  const startQueued = Effect.gen(function* () {
+    for (const task of mine(yield* records.load(["task"]), "queued")) {
+      yield* update(task.id, { status: "starting" });
+      yield* start(task.id).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Couldn't hand a task to T3 Code", error).pipe(
+            Effect.andThen(
+              update(task.id, {
+                status: "failed",
+                problem: error instanceof DeviceProblem ? error.message : "The hub couldn't prepare this task.",
+              }),
+            ),
+          ),
+        ),
+      );
+    }
+  }).pipe(Effect.catch((error) => Effect.logError("Reading the queue for T3 Code failed", error)), Effect.withSpan("HandoffWorker.startQueued"));
+
+  const recover = Effect.gen(function* () {
+    for (const task of mine(yield* records.load(["task"]), "starting")) {
+      yield* update(task.id, {
+        status: "failed",
+        problem: "The hub closed while it was starting this. Look in T3 Code before you try again.",
+      });
+    }
+  }).pipe(Effect.catch((error) => Effect.logError("Recovering hand-overs failed", error)));
+
+  const checkPullRequests = Effect.gen(function* () {
+    const now = yield* Clock.currentTimeMillis;
+    const state = yield* records.load(["task", "checkout"]);
+    const waiting = mine(state, "started").filter(
+      (task) => (task.handoff?.requestedAt ?? 0) > now - WATCHED_DAYS * DAY_MS,
+    );
+    const folders = Map.groupBy(waiting, (task) => folderOf(state, task.projectId));
+    for (const [folder, tasks] of folders) {
+      if (folder === "") continue;
+      const threads: ReadonlyArray<Thread> = yield* t3.threads(folder).pipe(
+        Effect.catch((error) => Effect.as(Effect.logDebug("T3 Code can't list threads now", error), [])),
+      );
+      for (const { id, handoff } of tasks) {
+        const thread = threads.find((item) => item.threadId === handoff?.threadId);
+        if (thread === undefined) continue;
+        yield* records.act(["task", "settings"], (current, at) => {
+          const task = current.task.get(id);
+          if (task === undefined || task.handoff?.threadId !== thread.threadId) return [];
+          return [
+            ...(task.handoff.threadUrl === thread.url || thread.url === null
+              ? []
+              : updateHandoff(task, { threadUrl: thread.url })),
+            ...(thread.pullRequest === null ? [] : pullRequestSeen(current, task, thread.pullRequest, at)),
+          ];
+        });
+      }
+    }
+  }).pipe(
+    Effect.catch((error) => Effect.logError("Checking pull requests failed", error)),
+    Effect.withSpan("HandoffWorker.checkPullRequests"),
+  );
+
+  return HandoffWorker.of({ recover, startQueued, checkPullRequests });
+});
+
+export const layer = Layer.effect(HandoffWorker, make);
+
+export const layerBackground = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const worker = yield* HandoffWorker;
+    const live = yield* Live;
+    yield* worker.recover;
+    yield* live.heads.pipe(Stream.debounce("50 millis"), Stream.runForEach(() => worker.startQueued), Effect.forkScoped);
+    yield* worker.checkPullRequests.pipe(Effect.repeat(Schedule.spaced("30 seconds")), Effect.forkScoped);
+  }),
+);

@@ -1,0 +1,136 @@
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
+import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { join } from "node:path";
+
+import { Backend } from "./Backend.ts";
+import { channels } from "./channels.ts";
+import { Preferences } from "./Preferences.ts";
+import { Windows } from "./Windows.ts";
+
+const isText = Schema.is(Schema.String.check(Schema.isMaxLength(2000)));
+
+/** Linux has no setting for this in Electron; desktops read this folder instead. */
+const linuxAutostart = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const folder = path.join(app.getPath("appData"), "autostart");
+  const file = path.join(folder, "hub.desktop");
+  const program = process.env["APPIMAGE"] ?? process.execPath;
+  const quoted = `"${program.replace(/(["\\`$])/g, "\\$1").replaceAll("%", "%%")}"`;
+  return {
+    get: Effect.orElseSucceed(fs.exists(file), () => false),
+    set: (on: boolean) =>
+      (on
+        ? Effect.andThen(
+            fs.makeDirectory(folder, { recursive: true }),
+            fs.writeFileString(file, `[Desktop Entry]\nType=Application\nName=Hub\nExec=${quoted} --hidden\n`),
+          )
+        : fs.remove(file, { force: true })
+      ).pipe(Effect.catch((error) => Effect.logWarning("Couldn't change starting at login", error))),
+  };
+});
+
+/** The tray, the global shortcut, and the few things the page may ask of the computer. */
+export const layer = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const windows = yield* Windows;
+    const preferences = yield* Preferences;
+    const { url } = yield* Backend;
+    const autostart = yield* linuxAutostart;
+    const runFork = Effect.runForkWith(yield* Effect.context<never>());
+    const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
+
+    const register = (shortcut: string): boolean => {
+      globalShortcut.unregisterAll();
+      try {
+        return globalShortcut.register(shortcut, () => runFork(windows.toggleCapture)) && globalShortcut.isRegistered(shortcut);
+      } catch {
+        // Electron throws for text that isn't a shortcut at all.
+        return false;
+      }
+    };
+    let shortcutWorks = register((yield* preferences.get).shortcut);
+    if (!shortcutWorks) yield* Effect.logWarning("The capture shortcut is taken by another program");
+
+    const isOurPage = (event: IpcMainEvent | IpcMainInvokeEvent): boolean => {
+      const from = event.senderFrame?.url ?? "";
+      return URL.canParse(from) && new URL(from).origin === url;
+    };
+    const answer = (channel: string, run: (...args: ReadonlyArray<unknown>) => Effect.Effect<unknown>) =>
+      ipcMain.handle(channel, (event, ...args: ReadonlyArray<unknown>) =>
+        isOurPage(event) ? runPromise(run(...args)) : Promise.reject(new Error("Not allowed")),
+      );
+    const listen = (channel: string, run: (...args: ReadonlyArray<unknown>) => Effect.Effect<void>) =>
+      ipcMain.on(channel, (event, ...args: ReadonlyArray<unknown>) => {
+        if (isOurPage(event)) runFork(run(...args));
+      });
+
+    answer(channels.chooseFolder, () =>
+      Effect.promise(async () => {
+        const chosen = await dialog.showOpenDialog(windows.main, { properties: ["openDirectory", "createDirectory"] });
+        return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
+      }),
+    );
+    answer(channels.getShortcut, () => Effect.map(preferences.get, ({ shortcut }) => ({ shortcut, works: shortcutWorks })));
+    answer(channels.setShortcut, (shortcut) =>
+      Effect.gen(function* () {
+        if (!isText(shortcut)) return false;
+        const { shortcut: before } = yield* preferences.get;
+        if (!register(shortcut)) {
+          shortcutWorks = register(before);
+          return false;
+        }
+        shortcutWorks = true;
+        yield* preferences.update({ shortcut });
+        return true;
+      }),
+    );
+    answer(channels.getOpensAtLogin, () =>
+      process.platform === "linux" ? autostart.get : Effect.sync(() => app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin),
+    );
+    listen(channels.setOpensAtLogin, (value) =>
+      process.platform === "linux"
+        ? autostart.set(value === true)
+        : Effect.sync(() => app.setLoginItemSettings({ openAtLogin: value === true, args: ["--hidden"] })),
+    );
+    listen(channels.closeCapture, () => windows.closeCapture);
+    listen(channels.resizeCapture, (height) =>
+      typeof height === "number" && Number.isFinite(height) ? windows.resizeCapture(height) : Effect.void,
+    );
+    listen(channels.notify, (title, body) =>
+      Effect.sync(() => {
+        if (!isText(title) || !isText(body) || !Notification.isSupported()) return;
+        const notification = new Notification({ title, body });
+        notification.on("click", () => runFork(windows.showMain));
+        notification.show();
+      }),
+    );
+
+    const tray = new Tray(nativeImage.createFromPath(join(__dirname, "tray.png")));
+    tray.setToolTip("Hub");
+    tray.setContextMenu(
+      Menu.buildFromTemplate([
+        { label: "Open Hub", click: () => runFork(windows.showMain) },
+        { label: "Add something", click: () => runFork(windows.toggleCapture) },
+        { type: "separator" },
+        { label: "Quit", click: () => app.quit() },
+      ]),
+    );
+    tray.on("click", () => runFork(windows.showMain));
+
+    app.on("second-instance", (_event, args) => runFork(args.includes("--capture") ? windows.toggleCapture : windows.showMain));
+    app.on("activate", () => runFork(windows.showMain));
+    if (process.argv.includes("--capture")) yield* windows.toggleCapture;
+
+    yield* Effect.addFinalizer(() =>
+      Effect.sync(() => {
+        globalShortcut.unregisterAll();
+        tray.destroy();
+      }),
+    );
+  }),
+);

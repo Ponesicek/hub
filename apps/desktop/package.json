@@ -1,0 +1,71 @@
+{
+  "name": "@hub/desktop",
+  "productName": "Hub",
+  "version": "0.1.0",
+  "description": "The tasks and notes for all your projects.",
+  "author": "ponesicek",
+  "homepage": "https://github.com/ponesicek/hub",
+  "private": true,
+  "type": "module",
+  "main": "dist/main.cjs",
+  "scripts": {
+    "build": "node build.ts",
+    "start": "node node_modules/electron/install.js && electron .",
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:win": "electron-builder --win --publish never"
+  },
+  "devDependencies": {
+    "@effect/platform-node": "catalog:",
+    "@hub/contracts": "workspace:*",
+    "effect": "catalog:",
+    "electron": "45.8.3",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.2"
+  },
+  "build": {
+    "appId": "dev.ponesicek.hub",
+    "productName": "Hub",
+    "directories": {
+      "output": "release",
+      "buildResources": "resources"
+    },
+    "files": [
+      "dist/**",
+      "package.json",
+      "!node_modules"
+    ],
+    "extraResources": [
+      {
+        "from": "../server/dist/bin.mjs",
+        "to": "server/bin.mjs"
+      },
+      {
+        "from": "../web/dist",
+        "to": "web"
+      }
+    ],
+    "electronLanguages": [
+      "en-US"
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "icon": "resources/icon.png",
+      "executableName": "hub",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "resources/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false
+    }
+  },
+  "desktopName": "hub.desktop"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "@hub/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "check": "wrangler deploy --dry-run --outdir dist"
+  },
+  "dependencies": {
+    "@effect/sql-sqlite-do": "catalog:",
+    "@hub/contracts": "workspace:*",
+    "@hub/domain": "workspace:*",
+    "@hub/server-core": "workspace:*",
+    "effect": "catalog:"
+  },
+  "devDependencies": { "@cloudflare/workers-types": "^5.20261227.1", "wrangler": "^4.177.0" }
+}

@@ -1,0 +1,41 @@
+import { Announcer } from "@hub/server-core/Server";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Stream from "effect/Stream";
+import * as SubscriptionRef from "effect/SubscriptionRef";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+
+/** The newest change, for browsers over a socket and for the workers in this process. */
+export class Live extends Context.Service<Live, { readonly heads: Stream.Stream<number> }>()("@hub/server/Live") {}
+
+export const layer = Layer.effectContext(
+  Effect.gen(function* () {
+    const head = yield* SubscriptionRef.make(0);
+    return Context.make(Announcer, { announce: (value: number) => SubscriptionRef.set(head, value) }).pipe(
+      Context.add(Live, { heads: SubscriptionRef.changes(head) }),
+    );
+  }),
+);
+
+/** Each message only says how far the server is. The browser pulls what it doesn't have. */
+export const layerRoute = HttpRouter.use(
+  Effect.fnUntraced(function* (router) {
+    const live = yield* Live;
+    yield* router.add(
+      "GET",
+      "/api/live",
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const socket = yield* request.upgrade;
+        const { pull } = yield* socket.reader;
+        const writer = yield* socket.writer;
+        const send = Stream.runForEach(live.heads, (value) => writer.write(JSON.stringify({ head: value })));
+        yield* Effect.race(send, Effect.forever(pull)).pipe(Effect.ignore);
+        return HttpServerResponse.empty();
+      }).pipe(Effect.scoped, Effect.catchTags({ HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })), SocketError: () => Effect.succeed(HttpServerResponse.empty()) })),
+    );
+  }),
+);

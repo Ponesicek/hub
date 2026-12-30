@@ -1,0 +1,90 @@
+/** Starts the real desktop app. Needs a screen: `pnpm e2e:desktop`, or put `xvfb-run` in front of it. */
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+
+import { _electron, type ElectronApplication, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+
+const root = mkdtempSync(join(tmpdir(), "hub-desktop-"));
+const electron = createRequire(join(process.cwd(), "apps/desktop/package.json"))("electron") as string;
+const args = ["apps/desktop", `--user-data-dir=${join(root, "profile")}`];
+const env = { ...process.env, HUB_HOME: join(root, "data") } as Record<string, string>;
+
+let hub: ElectronApplication;
+let main: Page;
+let capture: Page;
+
+const visible = () =>
+  hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((item) => item.isVisible()).map((item) => item.getTitle()));
+
+const launch = async () => {
+  hub = await _electron.launch({ executablePath: process.env["HUB_APP"] ?? electron, args: process.env["HUB_APP"] === undefined ? args : args.slice(1), env });
+  const isCapture = (page: Page) => page.url().includes("/capture");
+  for (let tries = 0; tries < 200 && !(hub.windows().length === 2 && hub.windows().some(isCapture)); tries += 1) await sleep(50);
+  capture = hub.windows().find(isCapture)!;
+  main = hub.windows().find((page) => !isCapture(page))!;
+  await main.getByRole("heading", { name: "Today" }).waitFor({ timeout: 10_000 });
+};
+
+beforeAll(launch, 40_000);
+afterAll(async () => {
+  await hub?.close();
+  rmSync(root, { recursive: true, force: true });
+}, 15_000);
+
+describe("the desktop app", { timeout: 30_000 }, () => {
+  it("opens signed in, without giving the page the key or Node", async () => {
+    expect(await visible()).toHaveLength(1);
+    expect(await main.evaluate(() => "require" in window || "process" in window)).toBe(false);
+    expect(await main.evaluate(() => document.cookie)).toBe("");
+    expect(main.url()).not.toContain("key");
+  });
+
+  it("captures from the small window and hides it again", async () => {
+    spawnSync(electron, [...args, "--capture"], { env, timeout: 10_000 });
+    await expect.poll(visible).toHaveLength(2);
+    await capture.getByLabel("What do you want to remember?").fill("from the capture box");
+    await capture.keyboard.press("Enter");
+    await expect.poll(visible).toHaveLength(1);
+    await main.getByRole("link", { name: "Inbox" }).first().click();
+    await main.getByRole("button", { name: "From the capture box" }).waitFor();
+  });
+
+  it("answers its shortcut settings", async () => {
+    const shortcut = await main.evaluate(() => (window as unknown as { hubDesktop: { getShortcut: () => Promise<{ shortcut: string }> } }).hubDesktop.getShortcut());
+    expect(shortcut.shortcut).toBe("Control+Shift+Space");
+    const accepted = await main.evaluate(() => (window as unknown as { hubDesktop: { setShortcut: (value: string) => Promise<boolean> } }).hubDesktop.setShortcut("not a shortcut"));
+    expect(accepted).toBe(false);
+  });
+
+  it("only hides when closed, and comes back when started again", async () => {
+    await hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((item) => item.close()));
+    await expect.poll(visible).toHaveLength(0);
+    spawnSync(electron, args, { env, timeout: 10_000 });
+    await expect.poll(visible).toHaveLength(1);
+  });
+
+  it("starts its server again when that stops", async () => {
+    const pid = () => (JSON.parse(readFileSync(join(root, "data/running.json"), "utf8")) as { pid: number }).pid;
+    const before = pid();
+    process.kill(before, "SIGKILL");
+    await expect.poll(() => { try { return pid(); } catch { return before; } }, { timeout: 10_000 }).not.toBe(before);
+    await main.reload();
+    await main.getByRole("button", { name: "From the capture box" }).waitFor({ timeout: 10_000 });
+  });
+
+  it("stops everything on quit and keeps the data", async () => {
+    const running = JSON.parse(readFileSync(join(root, "data/running.json"), "utf8")) as { pid: number };
+    await hub.close();
+    expect(() => process.kill(running.pid, 0)).toThrow();
+    // Both are removed only when the server closes properly.
+    expect(existsSync(join(root, "data/server.lock")) || existsSync(join(root, "data/running.json"))).toBe(false);
+    await launch();
+    await main.getByRole("link", { name: "Inbox" }).first().click();
+    await main.getByRole("button", { name: "From the capture box" }).waitFor();
+  });
+});

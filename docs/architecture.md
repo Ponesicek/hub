@@ -1,0 +1,69 @@
+# How the hub fits together
+
+```
+ desktop window ─┐                         ┌─ phone (web app)
+                 │ HTTP + live socket      │
+          device server  ◄── sync ──►  Cloudflare worker
+        SQLite, files, git,           Durable Object SQLite,
+             T3 Code                           R2
+```
+
+| Package | What it holds |
+| --- | --- |
+| `packages/contracts` | The records and the RPCs, as Effect schemas. The only thing every side shares. |
+| `packages/domain` | Every rule, as pure functions: from a state to a list of changes. No Effect, no I/O. |
+| `packages/server-core` | The backend, without a host: record store, sign-in, files, backups, HTTP routes. |
+| `packages/client-runtime` | The browser's copy of the data, undo, the offline outbox and syncing. No React. |
+| `apps/server` | Hosts the backend on a computer, and adds what only a computer can do. |
+| `apps/worker` | Hosts the same backend on Cloudflare. |
+| `apps/web` | The interface, for the desktop app, a browser and a phone. |
+| `apps/desktop` | Electron: windows, tray, global shortcut. Runs `apps/server` in its own process. |
+
+## One backend, two hosts
+
+`server-core` never mentions Node or Cloudflare. It asks for five services, and each host provides them:
+
+| Service | On a computer | On Cloudflare |
+| --- | --- | --- |
+| `SqlClient` | `node:sqlite` | the Durable Object's SQLite |
+| `ObjectStore` | files in the data folder | R2 |
+| `Announcer` | sockets in this process | the object's hibernating sockets |
+| `Server` | name and key from `identity.json` | the `HUB_KEY` secret |
+| `HttpClient` | undici | `fetch` |
+
+`DeviceRpcs` (folders, git, T3 Code) have real handlers on a computer. On Cloudflare they answer `NotOnThisServer`.
+
+It's a Durable Object and not D1 because merging needs a transaction that reads and then writes, and because the object can hold the live sockets.
+
+## Data
+
+There is one table, `records`. A row is a kind, an id, its fields as JSON, and a clock for each field. The schemas in `contracts/model.ts` check everything that comes in.
+
+**Merging.** For each field, the later clock wins (`domain/merge.ts`). The browser, the device and the cloud all use that one function. The result doesn't depend on order or repetition, so any side can resend anything. Clocks are hybrid logical clocks: wall time plus a counter.
+
+**Notes.** "The later one wins" would throw away text, so each save of a note is a record of its own that names the versions it replaces. A version nobody replaced is current. Two current versions mean two devices edited apart, and the note shows both.
+
+**Task checkboxes in notes.** The line stores only the task's id (`^id`). The box is drawn from the task's state, so finishing a task never edits the note.
+
+**Deleting** sets `deletedAt`. The nightly run removes such rows after 30 days.
+
+## Syncing
+
+A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, then pulls everything after the cursor. The live socket carries only `{ head }`, which tells it when there's something to pull. A computer syncs with the cloud the same way, and marks which rows the cloud already has (`synced`).
+
+`SCHEMA_VERSION` goes up when a field is added. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know.
+
+## Handing a task to T3 Code
+
+Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it. If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
+
+While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 seconds and reads the pull requests from it. Merged finishes the task; closed without merging returns it to Next.
+
+On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can start and which misread special characters. That's why folders are always passed as the working directory and messages through standard input, never as arguments.
+
+## Security
+
+- One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`).
+- `Http.ts` guards every path under `/api`, so a new route is closed until someone opens it.
+- Pictures are recognised by their content and served in a sandbox.
+- The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

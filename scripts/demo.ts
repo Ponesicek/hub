@@ -1,0 +1,89 @@
+/** Fills an empty hub with example projects, for trying things out: `node scripts/demo.ts <data folder>`. */
+import { readFileSync } from "node:fs";
+
+import type { Change, Delta } from "../packages/contracts/src/model.ts";
+import { makeClock } from "../packages/domain/src/clock.ts";
+import { DAY_MS } from "../packages/domain/src/days.ts";
+import * as Rules from "../packages/domain/src/rules.ts";
+import { applyDeltas, emptyReplica, stamp } from "../packages/domain/src/state.ts";
+
+const folder = process.argv[2];
+if (folder === undefined) throw new Error("Give the hub's data folder, for example /tmp/hub-demo");
+const { accessKey, deviceId } = JSON.parse(readFileSync(`${folder}/identity.json`, "utf8")) as Record<string, string>;
+const { port } = JSON.parse(readFileSync(`${folder}/running.json`, "utf8")) as { port: number };
+
+const now = Date.now();
+const clock = makeClock("demo");
+let replica = emptyReplica;
+const deltas: Array<Delta> = [];
+const act = (changes: ReadonlyArray<Change>) => {
+  const stamped = stamp(changes, clock, now);
+  replica = applyDeltas(replica, stamped);
+  deltas.push(...stamped);
+};
+const state = () => replica.state;
+
+const projects = [
+  ["cave", "Cave game", "coral", "One small game that friends finish.", "Three caves, one ending, a download page.", 2],
+  ["email", "Email app", "sky", "Read mail without waiting.", "It replaces my current app for a month.", 5],
+  ["server", "Server", "mint", "Everything at home backs itself up.", "A restore test passes.", 9],
+  ["chords", "Chord site", "gold", "Look up a chord in two seconds.", "All common chords have a diagram.", 36],
+] as const;
+for (const [id, name, color, goal, finishedWhen, quiet] of projects) {
+  act(Rules.createProject(state(), { name, color, goal, finishedWhen }, now - 90 * DAY_MS, id));
+  for (let i = 0; i < 26 - quiet / 2; i += 1) {
+    const at = now - (quiet + ((i * 37) % (84 - quiet))) * DAY_MS;
+    act([{ kind: "commit", id: `${id}:${i}`, fields: { projectId: id, sha: String(i), subject: `Example commit ${i + 1}`, at } }]);
+  }
+}
+act(Rules.editProject("cave", { stoppedAt: "The second cave has walls but nothing in it.", asksForPullRequest: true, repoUrl: "https://github.com/example/cave" }));
+const add = (id: string, projectId: string | null, title: string, details = "") =>
+  act(Rules.createTask(state(), { title, projectId, details }, now - 3 * DAY_MS, id));
+add("photos", "email", "Fix sending photos", "Large pictures time out after 30 seconds.");
+add("backup", "server", "Test one backup");
+add("save", "cave", "Save the game on exit");
+add("torch", "cave", "Make the lantern flicker");
+add("sound", "cave", "Water sounds in the second cave");
+add("wrap", "chords", "Wrap long lines on phones");
+add("search", "email", "Search inside attachments");
+add("disk", "server", "Warn when a disk is nearly full");
+add("bats", "cave", "Bats follow the lantern", "Only within 5 metres, and they stop when the light goes out.");
+add("done1", "cave", "Draw the first cave");
+act(Rules.complete("done1", now - 2 * DAY_MS));
+act([{ kind: "task", id: "photos", fields: { place: "today", todaySince: new Date(now - 3 * DAY_MS).toISOString().slice(0, 10) } }]);
+act(Rules.putInToday(state(), "backup", now));
+act([
+  {
+    kind: "task",
+    id: "bats",
+    fields: {
+      place: "t3",
+      handoff: { deviceId: deviceId ?? "", status: "started", requestedAt: now, threadId: "demo", threadUrl: "https://app.t3.codes/threads/demo/demo", problem: null },
+      pullRequest: { url: "https://github.com/example/cave/pull/42", repository: "example/cave", number: 42, state: "open" },
+    },
+  },
+]);
+for (const title of ["Emails with pictures open slowly", "Try a darker palette for the cave", "https://example.com/an-article", "Buy a longer HDMI cable"]) {
+  act(Rules.capture(state(), title, now - DAY_MS));
+}
+act(
+  Rules.createNote(
+    "cave",
+    "Ideas for the second cave",
+    "# Second cave\n\nIt should feel **wet and cold**. Nothing attacks you here.\n\n- drips that echo\n- a rope bridge\n- [ ] Water sounds in the second cave ^sound0000000000a\n\n## Later\n\nMaybe a boat.",
+    "PC",
+    now - DAY_MS,
+    "ideas",
+  ),
+);
+act(Rules.createTask(state(), { title: "Water sounds in the second cave", projectId: "cave", noteId: "ideas" }, now, "sound0000000000a"));
+act(Rules.removeTask("sound", now));
+
+const response = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
+  method: "POST",
+  headers: { authorization: `Bearer ${accessKey}`, "content-type": "application/json" },
+  body: JSON.stringify([{ _tag: "Request", id: "1", tag: "Push", payload: { records: deltas }, headers: [] }]),
+});
+const answer = await response.text();
+if (!response.ok || !answer.includes('"Success"')) throw new Error(`The hub refused: ${answer.slice(0, 500)}`);
+console.log(`Added ${deltas.length} changes.`);

@@ -1,0 +1,19 @@
+{
+  "name": "@hub/server-core",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./*": "./src/*.ts"
+  },
+  "dependencies": {
+    "@hub/contracts": "workspace:*",
+    "@hub/domain": "workspace:*",
+    "effect": "catalog:",
+    "fflate": "^0.8.4"
+  },
+  "devDependencies": {
+    "@effect/sql-sqlite-node": "catalog:",
+    "@effect/vitest": "catalog:"
+  }
+}
