@@ -10,6 +10,7 @@ import { ChevronRight, Code, Ellipsis, FileText, GitCommitHorizontal, GitMerge, 
 import { useMemo, useRef, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
+import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button, buttonVariants } from "~/components/ui/button.tsx";
@@ -101,17 +102,21 @@ const AddTask = ({ projectId }: { readonly projectId: string }) => {
         hub.act(Rules.createTask(hub.store.state, { title: title.trim(), projectId }, Date.now()), `Added ${title.trim()}`);
         setTitle("");
       }}
-      className="flex h-9 items-center gap-2.5 px-5 focus-within:bg-hover max-md:h-12 max-md:gap-3 max-md:px-4"
+      className="group h-9 focus-within:bg-hover max-md:h-12"
     >
-      <Plus size={14} className="shrink-0 text-fg-4" />
-      <input
-        ref={input}
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        aria-label="New task"
-        placeholder="Add a task"
-        className="h-full flex-1 bg-transparent outline-none pointer-coarse:text-base"
-      />
+      {/* The whole line is the field, and the key sits right after its text. */}
+      <label className="flex h-full cursor-text items-center gap-2.5 px-5 max-md:gap-3 max-md:px-4">
+        <Plus size={14} className="shrink-0 text-fg-4" />
+        <input
+          ref={input}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          aria-label="New task"
+          placeholder="Add a task"
+          className="h-full flex-1 bg-transparent outline-none placeholder-shown:field-sizing-content placeholder-shown:flex-none pointer-coarse:text-base"
+        />
+        {title === "" && <span className="flex group-focus-within:hidden"><KeyHint of="newTask" /></span>}
+      </label>
     </form>
   );
 };
