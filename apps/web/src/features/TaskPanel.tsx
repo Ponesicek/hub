@@ -1,7 +1,7 @@
 import { visibleProjects, type TaskRec } from "@hub/domain/views";
 import type { Place } from "@hub/contracts/model";
 import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Calendar, FileText, Trash2, X } from "lucide-react";
+import { ArrowUpRight, Calendar, Check, FileText, Trash2, X } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -123,6 +123,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
                 {(["next", "today", "t3", "done"] as const).map((place) => (
                   <DropdownMenuItem key={place} onSelect={() => place !== task.place && moveTo[place](task)}>
                     <StatusIcon place={place} /> <span className="flex-1">{placeNames[place]}</span>
+                    {place === task.place && <Check className="text-fg-2" />}
                     <KeyHint of={({ next: "putBack", today: "today", t3: "t3", done: "done" } as const)[place]} />
                   </DropdownMenuItem>
                 ))}
@@ -137,7 +138,8 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
               <DropdownMenuContent>
                 {projects.map((item) => (
                   <DropdownMenuItem key={item.id} onSelect={() => item.id !== task.projectId && toProject(task, item.id)}>
-                    <ProjectMark color={item.color} /> {item.name}
+                    <ProjectMark color={item.color} /> <span className="flex-1">{item.name}</span>
+                    {item.id === task.projectId && <Check className="text-fg-2" />}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuContent>

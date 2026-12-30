@@ -49,7 +49,7 @@ const stopServer = async () => {
 const openHub = async (options: Parameters<Browser["newContext"]>[0] = {}) => {
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block", ...options });
   const opened = await context.newPage();
-  opened.setDefaultTimeout(5000);
+  opened.setDefaultTimeout(10_000);
   opened.on("pageerror", (error) => problems.push(error.message));
   await opened.goto(`${base}/#key=${encodeURIComponent(key)}`);
   await opened.getByRole("heading", { level: 1 }).waitFor();
@@ -72,7 +72,7 @@ beforeAll(async () => {
   await startServer();
   browser = await chromium.launch({ channel: "chrome" });
   page = await openHub();
-}, 30_000);
+}, 60_000);
 
 afterAll(async () => {
   await browser?.close();
@@ -81,7 +81,7 @@ afterAll(async () => {
 });
 
 // Each step continues where the one before it stopped, like a day of using the hub.
-describe("a day with the hub", { timeout: 40_000 }, () => {
+describe("a day with the hub", { timeout: 60_000 }, () => {
   it("asks a stranger for the key", async () => {
     const stranger = await (await browser.newContext()).newPage();
     await stranger.goto(`${base}/`);

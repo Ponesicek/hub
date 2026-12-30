@@ -11,12 +11,17 @@ import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, Comma
 
 import { carryOn, dialog, drop, openProjectFolder, resume } from "../actions.ts";
 import { useHubState, useServer } from "../hub.ts";
+import { currentId } from "../ui/cursor.ts";
 import { useKeys, type KeyId } from "../ui/keys.ts";
 import { makeCell } from "../ui/store.ts";
 import { undoLast } from "../ui/toast.ts";
+import { useTaskActions } from "./TaskMenu.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
 
-export const palette = makeCell(false);
+/** Open while there's something in it: the task it was opened on, if any. */
+const palette = makeCell<{ readonly taskId: string | undefined } | null>(null);
+export const openPalette = (): void =>
+  palette.set({ taskId: currentId() ?? document.querySelector<HTMLElement>("[data-pick][aria-current=true]")?.dataset["pick"] });
 
 interface Entry {
   readonly id: string;
@@ -69,19 +74,27 @@ const PaletteContent = () => {
   const navigate = useNavigate();
   const openTask = useOpenTask();
   const commands = useCommands();
+  const actionsFor = useTaskActions();
+  const task = state.task.get(palette.use()?.taskId ?? "");
   const [query, setQuery] = useState("");
   // The list only knows the arrow keys.
   const press = (key: "ArrowDown" | "ArrowUp") => () => document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));
   useKeys([
     ["resultDown", press("ArrowDown")],
     ["resultUp", press("ArrowUp")],
-    ["search", () => palette.set(false)],
+    ["search", () => palette.set(null)],
   ]);
 
   const groups = useMemo(() => {
     const terms = query.toLowerCase().split(/\s+/).filter((term) => term !== "");
-    if (terms.length === 0) return [{ heading: "Commands", entries: commands.slice(0, 9) }];
-    const matching = commands.filter((item) => terms.every((term) => item.title.toLowerCase().includes(term)));
+    const onTask =
+      task === undefined || task.deletedAt !== null
+        ? []
+        : actionsFor(task).map(({ title, icon, run, shortcut }): Entry => ({ id: `task:${title}`, title, icon, run, hint: shortcut !== undefined && <KeyHint of={shortcut} /> }));
+    if (terms.length === 0) {
+      return [...(onTask.length === 0 ? [] : [{ heading: task?.title ?? "", entries: onTask }]), { heading: "Commands", entries: commands.slice(0, 9) }];
+    }
+    const matching = [...onTask, ...commands].filter((item) => terms.every((term) => item.title.toLowerCase().includes(term)));
     const open = (result: SearchResult) => {
       if (result.kind === "task") openTask(result.id);
       else if (result.kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: result.id } });
@@ -104,7 +117,7 @@ const PaletteContent = () => {
     return (isCommand ? [{ heading: "Commands", entries: matching.slice(0, 6) }, results] : [results, { heading: "Commands", entries: matching.slice(0, 4) }]).filter(
       (group) => group.entries.length > 0,
     );
-  }, [query, commands, state, navigate, openTask]);
+  }, [query, commands, state, navigate, openTask, actionsFor, task]);
 
   return (
     // Our own search already ranks across names, details and notes, so the list keeps its order.
@@ -120,7 +133,7 @@ const PaletteContent = () => {
                 value={entry.id}
                 label={entry.title}
                 onSelect={() => {
-                  palette.set(false);
+                  palette.set(null);
                   entry.run();
                 }}
               >
@@ -137,7 +150,7 @@ const PaletteContent = () => {
 };
 
 export const Palette = () => (
-  <CommandDialog open={palette.use()} onOpenChange={(open) => palette.set(open)} title="Search" description="Find a task, note or project, or run a command">
+  <CommandDialog open={palette.use() !== null} onOpenChange={(open) => !open && palette.set(null)} title="Search" description="Find a task, note or project, or run a command">
     <PaletteContent />
   </CommandDialog>
 );

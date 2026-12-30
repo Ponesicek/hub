@@ -16,6 +16,7 @@ import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
 import { relativeDay } from "../ui/format.ts";
 import { keysAreTaken, useKeys, useNumbers, type Binding } from "../ui/keys.ts";
 import { Empty, Page, PageTitle } from "./Page.tsx";
+import { TaskMenuArea } from "./TaskMenu.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 
 interface ListProps {
@@ -28,9 +29,10 @@ const List = ({ tasks, current, onPick }: ListProps) => {
   const state = useHubState();
   const today = useToday();
   return tasks.map((task) => (
-    <button
+    <TaskMenuArea
       key={task.id}
-      type="button"
+      taskId={task.id}
+      render={<button type="button" />}
       aria-current={task.id === current?.id}
       data-pick={task.id}
       data-place={task.id === current?.id || undefined}
@@ -41,7 +43,7 @@ const List = ({ tasks, current, onPick }: ListProps) => {
       <span className="min-w-0 flex-1 truncate font-medium">{task.title}</span>
       {taskAttachments(state, task.id).length > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" />}
       <span className="shrink-0 text-xs text-fg-3">{relativeDay(task.date ?? dayOf(task.createdAt), today)}</span>
-    </button>
+    </TaskMenuArea>
   ));
 };
 
@@ -52,6 +54,7 @@ const useDecisions = (task: TaskRec | undefined) => {
   return {
     suggested,
     accept: () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "next" }) : toProject(task, suggested.id)),
+    choose: () => dialog.set({ type: "project", taskId: task.id, after: "next" }),
     move: (projectId: string) => toProject(task, projectId),
     today: () => toToday(task, suggested?.id ?? null),
     t3: () => handOver(task, suggested?.id ?? null),
@@ -158,6 +161,7 @@ export const InboxView = () => {
           ["today", decide.today, noTaskOpen],
           ["t3", decide.t3, noTaskOpen],
           ["note", decide.note, noTaskOpen],
+          ["project", decide.choose, noTaskOpen],
           ["date", decide.later, noTaskOpen],
           ["done", decide.finish, noTaskOpen],
           ["remove", decide.remove, noTaskOpen],
