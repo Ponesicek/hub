@@ -57,6 +57,8 @@ A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, t
 
 Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it. If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
 
+The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. After the task it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
+
 While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 seconds and reads the pull requests from it. Merged finishes the task; closed without merging returns it to Next.
 
 On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can start and which misread special characters. That's why folders are always passed as the working directory and messages through standard input, never as arguments.

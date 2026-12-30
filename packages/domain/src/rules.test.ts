@@ -162,9 +162,13 @@ describe("T3 Code", () => {
     hub.act(Rules.createNote("cave", "Bats", "- [ ] Done one ^0123456789abcdef", "PC", NOW, "note"));
     hub.act(Rules.createTask(hub.state, { title: "Bats", details: "5 metres", projectId: "cave", noteId: "note" }, NOW, "a"));
     expect(handoffMessage(hub.state, hub.task("a"), [])).toBe(
-      'Bats\n\n5 metres\n\nThis task comes from my note "Bats":\n\n- [x] Done one',
+      'Bats\n\n5 metres\n\nThis task comes from my note "Bats":\n\n- [x] Done one\n\n' +
+        'This task was sent from Hub, the app where I keep the tasks and notes for my projects. It\'s part of the project "Cave game".',
     );
-    hub.act(Rules.editProject("cave", { asksForPullRequest: true }));
+    hub.act(Rules.editProject("cave", { asksForPullRequest: true, goal: "A small game", stoppedAt: "Cave two is empty" }));
+    expect(handoffMessage(hub.state, hub.task("a"), [])).toContain(
+      "not as extra work:\n- Goal: A small game\n- Where I stopped: Cave two is empty\n\n",
+    );
     expect(handoffMessage(hub.state, hub.task("a"), ["/x.png"])).toContain("- /x.png");
     expect(handoffMessage(hub.state, hub.task("a"), [])).toMatch(/open a pull request\.$/);
   });
