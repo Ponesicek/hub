@@ -223,6 +223,10 @@
   field-sizing: content;
 }
 
+@utility no-scrollbar {
+  scrollbar-width: none;
+}
+
 @utility safe-bottom {
   padding-bottom: env(safe-area-inset-bottom);
 }

@@ -177,6 +177,30 @@ describe("a project from the keyboard", { timeout: 40_000 }, () => {
     await press("Escape");
   });
 
+  it("reads a day in words", async () => {
+    await press("g", "g", "s", "i");
+    await page.keyboard.type("in 2 weeks");
+    await press("Enter");
+    await gone(page.getByRole("dialog"));
+    await page.getByRole("region", { name: "Notifications" }).getByText("Reminder set").waitFor();
+    await expect.poll(cursor).toContain("task a");
+  });
+
+  it("chooses a project with # and Tab, also before you type its name", async () => {
+    const line = page.getByLabel("What do you want to remember?");
+    await press("c");
+    await page.keyboard.type("dig #");
+    await press("Tab");
+    expect(await line.inputValue()).toBe("dig #cave-game ");
+    // The keyboard stays in the line. Pressing the project's name asks again.
+    await page.getByRole("button", { name: "Project: Cave game" }).click();
+    expect(await line.inputValue()).toBe("dig #");
+    await press("Enter");
+    expect(await line.inputValue()).toBe("dig #cave-game ");
+    await press("Enter");
+    await row("Dig").waitFor();
+  });
+
   it("leaves the keys to a dialog or menu", async () => {
     await press("g", "g", "s");
     await page.getByRole("dialog").getByRole("button", { name: /Tomorrow/ }).waitFor();

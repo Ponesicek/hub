@@ -1,12 +1,13 @@
-import { addDays } from "@hub/domain/days";
+import { addDays, parseDay } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
 import { visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
+import { Check } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Field, Modal, Toggle } from "~/components/form.tsx";
-import { KeyList } from "~/components/keys.tsx";
+import { KeyHint, KeyList } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -16,7 +17,7 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 import { chooseProject, dialog, freeColor, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
 import { settleCursor } from "../ui/cursor.ts";
-import { nextMondayAfter, relativeDay } from "../ui/format.ts";
+import { exactDay, nextMondayAfter } from "../ui/format.ts";
 import { useKeys, useNumbers } from "../ui/keys.ts";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
@@ -82,6 +83,7 @@ const titles: Record<AfterProject, string> = {
 const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project" }>) => {
   const state = useHubState();
   const projects = visibleProjects(state).filter((project) => project.status !== "dropped");
+  const current = state.task.get(taskId)?.projectId;
   const pick = (projectId: string) => {
     const task = state.task.get(taskId);
     if (task === undefined) return;
@@ -94,7 +96,7 @@ const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project"
         choices={[
           ...projects.map((project) => ({
             id: project.id,
-            content: <><ProjectMark color={project.color} /> <span className="flex-1">{project.name}</span></>,
+            content: <><ProjectMark color={project.color} /> <span className="flex-1">{project.name}</span> {project.id === current && <Check aria-label="Now" className="size-3.5 text-fg-2" />}</>,
             pick: () => pick(project.id),
           })),
           { id: "new", content: <><ProjectMark color={undefined} /> <span className="flex-1 text-fg-3">New project</span></>, pick: () => dialog.set({ type: "new-project", taskId, after }) },
@@ -208,6 +210,10 @@ const SplitDialog = ({ taskId }: Extract<DialogState, { type: "split" }>) => {
 
 const DayChoices = ({ onPick, more }: { readonly onPick: (day: string | null) => void; readonly more?: { readonly label: string; readonly day: string | null } | undefined }) => {
   const today = useToday();
+  const [text, setText] = useState("");
+  const typed = parseDay(text, today);
+  const field = useRef<HTMLInputElement>(null);
+  useKeys([["edit", () => field.current?.focus()]]);
   const options = [
     { label: "Tomorrow", day: addDays(today, 1) },
     { label: "Next Monday", day: addDays(today, nextMondayAfter(today)) },
@@ -218,19 +224,32 @@ const DayChoices = ({ onPick, more }: { readonly onPick: (day: string | null) =>
       <Choices
         choices={[...options, ...(more === undefined ? [] : [more])].map(({ label, day }) => ({
           id: label,
-          content: <><span className="flex-1">{label}</span> {day !== null && <span className="text-xs text-fg-3">{relativeDay(day, today)}</span>}</>,
+          content: <><span className="flex-1">{label}</span> {day !== null && <span className="text-xs text-fg-3">{exactDay(day)}</span>}</>,
           pick: () => onPick(day),
         }))}
       />
       <form
-        className="mt-2 flex gap-2"
+        className="relative mt-2 pointer-coarse:hidden"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (typed !== undefined) onPick(typed);
+        }}
+      >
+        <Input ref={field} aria-label="Another day" aria-invalid={text.trim().length > 3 && typed === undefined} value={text} onChange={(event) => setText(event.target.value)} placeholder="Or type a day: fri, in 2 weeks, jan 5" className="pr-28" />
+        <span className="pointer-events-none absolute inset-y-0 right-2 flex items-center gap-1.5 text-xs text-fg-3">
+          {typed !== undefined ? <>{exactDay(typed)} <Kbd>↵</Kbd></> : text === "" && <KeyHint of="edit" />}
+        </span>
+      </form>
+      {/* A phone has a better way to pick a day than its keyboard. */}
+      <form
+        className="mt-2 flex gap-2 pointer-fine:hidden"
         onSubmit={(event) => {
           event.preventDefault();
           const day = String(new FormData(event.currentTarget).get("day") ?? "");
           if (/^\d{4}-\d{2}-\d{2}$/.test(day)) onPick(day);
         }}
       >
-        <Input type="date" name="day" aria-label="Another day" min={addDays(today, 1)} required />
+        <Input type="date" name="day" aria-label="Choose a date" min={addDays(today, 1)} required />
         <Button type="submit" variant="outline" className="h-8">Choose</Button>
       </form>
     </div>

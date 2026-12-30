@@ -15,11 +15,16 @@ import { sayProblem } from "../ui/toast.ts";
 
 const DRAFT = "hub.capture-draft";
 
+/** A project's name as you'd type it after `#`. */
+const tagFor = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+
 interface CaptureBoxProps {
   /** Called after saving, with what to tell the user, or with nothing when closed. */
   readonly onDone: (message?: string) => void;
   readonly shared?: { readonly text: string; readonly pictures: ReadonlyArray<File> };
 }
+
+const showMarked = (element: HTMLElement | null): void => element?.scrollIntoView({ block: "nearest", inline: "nearest" });
 
 /** One line in, one task out. Closing halfway keeps the text for next time. */
 export const CaptureBox = ({ onDone, shared }: CaptureBoxProps) => {
@@ -45,15 +50,21 @@ export const CaptureBox = ({ onDone, shared }: CaptureBoxProps) => {
 
   // While you type `#ca`, show which projects that could be.
   const tag = /(?:^|\s)#([\p{L}\p{N}_-]*)$/u.exec(text)?.[1];
-  const matches =
-    tag === undefined
-      ? []
-      : openProjects(state)
-          .filter((item) => tag === "" || item.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(tag.toLowerCase())))
-          .slice(0, 4);
+  const matches = tag === undefined ? [] : openProjects(state).filter((item) => tagFor(item.name) !== "" && (tag === "" || item.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(tag.toLowerCase()))));
+  const [marked, setMarked] = useState(0);
+  const match = matches[Math.min(marked, matches.length - 1)];
+  const write = (next: string) => {
+    setText(next);
+    setMarked(0);
+  };
   const complete = (name: string) => {
-    const word = name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
-    setText(text.replace(/#[\p{L}\p{N}_-]*$/u, `#${word} `));
+    write(text.replace(/#[\p{L}\p{N}_-]*$/u, `#${tagFor(name)} `));
+    input.current?.focus();
+  };
+  /** Pressing the project's name is the same as typing `#`, in place of the project that's there. */
+  const chooseProject = () => {
+    const rest = text.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (whole, _space, word: string) => (projectForTag(state, word) === undefined ? whole : "")).trimEnd();
+    write(rest === "" ? "#" : `${rest} #`);
     input.current?.focus();
   };
 
@@ -91,12 +102,15 @@ export const CaptureBox = ({ onDone, shared }: CaptureBoxProps) => {
           ref={input}
           rows={1}
           value={text}
-          onChange={(event) => setText(event.target.value.replaceAll("\n", " "))}
+          onChange={(event) => write(event.target.value.replaceAll("\n", " "))}
           onKeyDown={(event) => {
             if (event.nativeEvent.isComposing) return;
-            if (event.key === "Tab" && matches[0] !== undefined && projectForTag(state, tag ?? "") !== undefined) {
+            if (match !== undefined && ((event.key === "Tab" && !event.shiftKey) || (event.key === "Enter" && (tag === "" || marked > 0)))) {
               event.preventDefault();
-              complete(matches[0].name);
+              complete(match.name);
+            } else if (matches.length > 1 && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
+              event.preventDefault();
+              setMarked((Math.min(marked, matches.length - 1) + (event.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length);
             } else if (event.key === "Enter") {
               event.preventDefault();
               void save();
@@ -129,18 +143,19 @@ export const CaptureBox = ({ onDone, shared }: CaptureBoxProps) => {
         )}
       </div>
       <div className="flex h-11 items-center gap-1.5 border-t pr-3 pl-2 pointer-coarse:h-14">
-        <div className="flex min-w-0 flex-1 items-center overflow-hidden">
+        {/* The padding leaves room for the focus ring, which this would cut off. */}
+        <div className="no-scrollbar -m-1 flex min-w-0 flex-1 items-center overflow-x-auto p-1">
           {matches.length > 0 ? (
-            matches.map((item, index) => (
-              <Button key={item.id} variant="ghost" onClick={() => complete(item.name)}>
-                <ProjectMark color={item.color} /> {item.name} {index === 0 && <Kbd>Tab</Kbd>}
+            matches.map((item) => (
+              <Button key={item.id} variant="ghost" tabIndex={-1} aria-current={item === match || undefined} className="aria-current:bg-selected aria-current:text-foreground" ref={item === match ? showMarked : undefined} onClick={() => complete(item.name)}>
+                <ProjectMark color={item.color} /> {item.name} {item === match && <Kbd>Tab</Kbd>}
               </Button>
             ))
           ) : (
-            <span className="flex min-w-0 items-center gap-1.5 px-2.5 text-fg-3">
+            <Button variant="ghost" className="min-w-0 shrink" aria-label={`Project: ${project?.name ?? "none, goes to the Inbox"}`} onClick={chooseProject}>
               {project === undefined ? <StatusIcon place="inbox" /> : <ProjectMark color={project.color} />}
-              <span className="truncate">{project === undefined ? "Inbox, or type #project" : project.name}</span>
-            </span>
+              <span className="truncate">{project?.name ?? "Inbox"}</span> <Kbd>#</Kbd>
+            </Button>
           )}
         </div>
         <input ref={files} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden onChange={(event) => { setPictures([...pictures, ...(event.target.files ?? [])]); event.target.value = ""; }} />

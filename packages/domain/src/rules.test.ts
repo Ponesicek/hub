@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 
 import { parseCapture, suggestProject } from "./capture.ts";
 import { makeClock } from "./clock.ts";
-import { addDays, dayOf } from "./days.ts";
+import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
 import { handoffMessage } from "./handoff.ts";
 import * as Rules from "./rules.ts";
@@ -55,6 +55,32 @@ describe("capture", () => {
     expect(suggestProject(state, "Emails with pictures open slowly")?.id).toBe("email");
     expect(suggestProject(state, "buy milk")).toBeUndefined();
   });
+});
+
+describe("a day in words", () => {
+  // 30 December 2026 is a Wednesday.
+  it.each([
+    ["tom", "2026-12-31"],
+    ["Fri", "2027-01-01"],
+    ["next wednesday", "2027-01-06"],
+    ["next week", "2027-01-04"],
+    ["next month", "2027-01-01"],
+    ["3d", "2027-01-02"],
+    ["in 2 weeks", "2027-01-13"],
+    ["in a month", "2027-01-30"],
+    ["2 months", "2027-02-28"],
+    ["Jan 5", "2027-01-05"],
+    ["31 dec", "2026-12-31"],
+    ["dec 30", "2027-12-30"],
+    ["5th January, 2028", "2028-01-05"],
+    ["feb 30", undefined],
+    ["2027-1-5", "2027-01-05"],
+    ["2020-01-01", undefined],
+    ["fr", undefined],
+    ["0d", undefined],
+    ["soon", undefined],
+    ["", undefined],
+  ])("reads %j", (text, day) => expect(parseDay(text, "2026-12-30")).toBe(day));
 });
 
 describe("another project", () => {
