@@ -2,7 +2,7 @@ import type { Delta } from "@hub/contracts/model";
 import { makeClock } from "@hub/domain/clock";
 import * as Rules from "@hub/domain/rules";
 import { stamp } from "@hub/domain/state";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vite-plus/test";
 
 import { HubStore } from "./HubStore.ts";
 

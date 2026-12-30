@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { _electron, type ElectronApplication, type Page } from "playwright-core";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { desktopPort } from "../scripts/dev-ports.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hub-desktop-"));
 const electron = createRequire(join(process.cwd(), "apps/desktop/package.json"))("electron") as string;
 const args = ["apps/desktop", `--user-data-dir=${join(root, "profile")}`];
-const env = { ...process.env, HUB_HOME: join(root, "data") } as Record<string, string>;
+const env = { ...process.env, HUB_HOME: join(root, "data"), HUB_PORT: String(desktopPort() ?? 4790) } as Record<string, string>;
 
 let hub: ElectronApplication;
 let main: Page;

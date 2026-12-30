@@ -281,6 +281,32 @@ describe("over HTTP", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("keeps hubs on other ports of the same host signed in", () =>
+    Effect.gen(function* () {
+      const { handler } = yield* makeServer;
+      const send = (host: string, path: string, { headers, ...init }: { method?: string; body?: string; headers?: Record<string, string> } = {}) =>
+        Effect.promise(() => handler(new Request(`http://${host}${path}`, { ...init, headers: { host, ...headers } })));
+      const signIn = (host: string) =>
+        Effect.map(
+          send(host, "/api/session", { method: "POST", body: JSON.stringify({ key: KEY }), headers: { "content-type": "application/json" } }),
+          (response) => (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "",
+        );
+      const first = yield* signIn("localhost:5190");
+      assert.notStrictEqual(first.split("=")[0], (yield* signIn("localhost:20001")).split("=")[0]);
+
+      // The browser sends every port's cookie, here with one that belongs to another hub.
+      const status = (host: string, cookie: string) => Effect.map(send(host, "/api/export", { headers: { cookie } }), (response) => response.status);
+      assert.strictEqual(yield* status("localhost:5190", `hub_session=other; hub_session_20001=other; ${first}`), 200);
+      assert.strictEqual(yield* status("localhost:20001", first), 401);
+
+      // Cookies from before ports had their own still count, until signing out.
+      const old = `hub_session=${first.split("=")[1]}`;
+      assert.strictEqual(yield* status("localhost:5190", old), 200);
+      const cleared = (yield* send("localhost:5190", "/api/session", { method: "DELETE" })).headers.getSetCookie();
+      assert.sameMembers(cleared.map((cookie) => cookie.split(";")[0]), ["hub_session=", "hub_session_5190="]);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("syncs a task, names its link, stores pictures and exports", () =>
     Effect.gen(function* () {
       const { handler } = yield* makeServer;

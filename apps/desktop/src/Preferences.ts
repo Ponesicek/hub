@@ -17,7 +17,8 @@ const Values = Schema.Struct({
 });
 export type Values = typeof Values.Type;
 
-const defaults: Values = { port: 4790, shortcut: "Control+Shift+Space", bounds: null, maximized: false };
+/** `HUB_PORT` keeps a development copy away from the port of the installed app. */
+const defaults: Values = { port: Number(process.env["HUB_PORT"] ?? 4790), shortcut: "Control+Shift+Space", bounds: null, maximized: false };
 
 /** What the desktop app itself remembers. Everything else is in the hub. */
 export class Preferences extends Context.Service<

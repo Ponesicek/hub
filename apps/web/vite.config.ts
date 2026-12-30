@@ -2,13 +2,15 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { fileURLToPath } from "node:url";
 
-import { defineConfig } from "vite";
+import { defineConfig, lazyPlugins } from "vite-plus";
 
-const server = process.env["HUB_SERVER"] ?? "http://127.0.0.1:4790";
+import { devPorts } from "../../scripts/dev-ports.ts";
+
+const ports = devPorts();
 
 export default defineConfig({
   resolve: { alias: { "~": fileURLToPath(new URL("./src", import.meta.url)) } },
-  plugins: [
+  plugins: lazyPlugins(() => [
     react(),
     tailwindcss(),
     {
@@ -17,7 +19,7 @@ export default defineConfig({
       // Hot reloading needs inline scripts. The built app keeps the strict policy.
       transformIndexHtml: (html) => html.replace(/<meta\s+http-equiv="Content-Security-Policy"[\s\S]*?\/>/, ""),
     },
-  ],
+  ]),
   build: { target: "es2024", chunkSizeWarningLimit: 900 },
-  server: { port: 5190, strictPort: true, proxy: { "/api": { target: server, ws: true } } },
+  server: { port: ports.web, strictPort: true, proxy: { "/api": { target: `http://127.0.0.1:${ports.server}`, ws: true } } },
 });

@@ -1,7 +1,6 @@
 import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
-import { SESSION_COOKIE } from "@hub/contracts/rpc";
 import * as App from "@hub/server-core/App";
-import { Auth } from "@hub/server-core/Auth";
+import { Auth, sessionFrom } from "@hub/server-core/Auth";
 import * as Handlers from "@hub/server-core/Handlers";
 import { Maintenance } from "@hub/server-core/Maintenance";
 import { Records } from "@hub/server-core/Records";
@@ -11,6 +10,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import * as Redacted from "effect/Redacted";
+import * as Cookies from "effect/http/Cookies";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
@@ -26,12 +26,6 @@ const nextNight = (now: number): number => {
   next.setUTCHours(NIGHTLY_HOUR_UTC, 0, 0, 0);
   return next.getTime() > now ? next.getTime() : next.getTime() + 86_400_000;
 };
-
-const cookieFrom = (header: string | null): string | undefined =>
-  header
-    ?.split(";")
-    .map((part) => part.trim().split("="))
-    .find(([name]) => name === SESSION_COOKIE)?.[1];
 
 /**
  * The whole backend for one person lives in one object: its SQLite, its connected browsers and its
@@ -94,7 +88,7 @@ export class Hub extends DurableObject<Env> {
           host: headers.get("host") ?? undefined,
           origin: headers.get("origin") ?? undefined,
           authorization: headers.get("authorization") ?? undefined,
-          cookie: cookieFrom(headers.get("cookie")),
+          cookie: sessionFrom(Cookies.parseHeader(headers.get("cookie") ?? ""), headers.get("host") ?? undefined),
         }),
       ),
     );

@@ -21,6 +21,16 @@ const sameText = (a: string, b: string): boolean => {
   return difference === 0;
 };
 
+/** Browsers share cookies between all ports of a host, so each port has a cookie of its own. */
+export const sessionCookieName = (host: string | undefined): string => {
+  const port = /:(\d+)$/.exec(host ?? "")?.[1];
+  return port === undefined ? SESSION_COOKIE : `${SESSION_COOKIE}_${port}`;
+};
+
+/** The second name is what every port used before. It keeps those browsers signed in. */
+export const sessionFrom = (cookies: Readonly<Record<string, string | undefined>>, host: string | undefined): string | undefined =>
+  cookies[sessionCookieName(host)] ?? cookies[SESSION_COOKIE];
+
 export interface Credentials {
   readonly method: string;
   readonly host: string | undefined;
@@ -74,4 +84,3 @@ const make = Effect.gen(function* () {
 });
 
 export const layer = Layer.effect(Auth, make);
-export { SESSION_COOKIE };
