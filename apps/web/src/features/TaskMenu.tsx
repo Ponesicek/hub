@@ -1,14 +1,16 @@
+import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
+import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowUpRight, Box, Calendar, GitPullRequest, Trash2, Undo2 } from "lucide-react";
+import { ArrowUpRight, Bot, Box, Calendar, FilePlus, GitPullRequest, ListTree, Maximize2, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, toToday } from "../actions.ts";
-import { useHubState } from "../hub.ts";
+import { dialog, finish, handOver, putBack, remove, reopen, start, toToday } from "../actions.ts";
+import { hub, useHubState } from "../hub.ts";
 import { settleCursor } from "../ui/cursor.ts";
 import { keys, type KeyId } from "../ui/keys.ts";
 import { useOpenTask } from "./TaskRow.tsx";
@@ -26,6 +28,7 @@ export interface TaskAction {
 /** What you can do with a task right now. The right-click menu and the search box both list this. */
 export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>) => {
   const openTask = useOpenTask();
+  const navigate = useNavigate();
   return (task) => {
     const { place, handoff, pullRequest } = task;
     const isOver = place === "done";
@@ -34,9 +37,13 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
     return [
       isOver ? key("done", <Undo2 />, () => reopen(task), "Reopen") : key("done", <StatusIcon place="done" />, () => { openTask(undefined); finish(task); }),
       ...(place === "today" ? [] : [key("today", <StatusIcon place="today" />, () => toToday(task))]),
-      ...(isOver || (place === "t3" && handoff?.status !== "failed") ? [] : [key("t3", <StatusIcon place="t3" />, () => handOver(task))]),
+      ...(isOver || place === "t3" ? [] : [key("start", <StatusIcon place="t3" />, () => start(task))]),
+      ...(isOver || isHandedOver(task) ? [] : [key("t3", <Bot />, () => handOver(task))]),
       ...(place === "today" || place === "t3" ? [key("putBack", <StatusIcon place="next" />, () => putBack(task))] : []),
+      ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
       { ...key("project", <Box />, () => dialog.set({ type: "project", taskId: task.id, after: "next" })), starts: true },
+      ...(isOver || isBig(hub.store.state, task.id) ? [] : [key("into", <ListTree />, () => dialog.set({ type: "into", taskId: task.id }))]),
+      { title: "Add a document", icon: <FilePlus />, run: () => dialog.set({ type: "add-document", taskId: task.id }) },
       ...(isOver ? [] : [key("date", <Calendar />, () => dialog.set({ type: "date", taskId: task.id }), task.date === null ? "Set a date" : "Change the date")]),
       ...(handoff?.threadUrl == null ? [] : [link("Open thread", <ArrowUpRight />, handoff.threadUrl)]),
       ...(pullRequest === null ? [] : [link(`Open pull request #${pullRequest.number}`, <GitPullRequest />, pullRequest.url)]),
@@ -53,7 +60,7 @@ export const TaskMenuArea = ({ taskId, ...props }: { readonly taskId: string } &
   <MenuContextTrigger controller={controller} payload={taskId} {...props} />
 );
 
-const Items = ({ taskId }: { readonly taskId: string }) => {
+export const TaskMenuItems = ({ taskId }: { readonly taskId: string }) => {
   const task = useHubState().task.get(taskId);
   const actionsFor = useTaskActions();
   if (task === undefined) return null;
@@ -69,6 +76,6 @@ const Items = ({ taskId }: { readonly taskId: string }) => {
 
 export const TaskMenu = () => (
   <DropdownMenu controller={controller}>
-    <DropdownMenuContent aria-label="Task">{({ payload }) => (typeof payload === "string" ? <Items taskId={payload} /> : null)}</DropdownMenuContent>
+    <DropdownMenuContent aria-label="Task">{({ payload }) => (typeof payload === "string" ? <TaskMenuItems taskId={payload} /> : null)}</DropdownMenuContent>
   </DropdownMenu>
 );

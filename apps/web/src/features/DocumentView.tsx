@@ -20,7 +20,7 @@ import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
 import { sayDone, sayProblem } from "../ui/toast.ts";
 import { Backlinks } from "./Backlinks.tsx";
-import { DocumentBody, editsSource, setEditsSource } from "./DocumentBody.tsx";
+import { DocumentBody, editsSource, focusEditor, setEditsSource } from "./DocumentBody.tsx";
 import { DocumentMenuItems, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 import { templates } from "./templates.ts";
@@ -94,18 +94,6 @@ const Step = ({ children }: { readonly children: ReactNode }) => (
   </>
 );
 const crumb = "flex min-w-0 shrink items-center gap-1.5 text-fg-3 hover:text-foreground max-md:hidden";
-
-/** Goes to the text. The first time, the editor may still be loading, so this waits for it. */
-const focusEditor = () => {
-  const until = performance.now() + 5000;
-  const look = () => {
-    const editor = document.querySelector<HTMLElement>("#page [contenteditable='true']");
-    if (editor !== null) editor.focus();
-    // You may have gone somewhere else in the meantime.
-    else if (performance.now() < until && document.activeElement === document.body) requestAnimationFrame(look);
-  };
-  look();
-};
 
 /** An empty document offers something to start from. */
 const StartFrom = ({ onPick }: { readonly onPick: (body: string) => void }) => {

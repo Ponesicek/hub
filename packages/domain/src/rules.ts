@@ -4,9 +4,10 @@ import { SETTINGS_ID } from "@hub/contracts/model";
 import { parseCapture } from "./capture.ts";
 import { addDays, dayOf } from "./days.ts";
 import { newId } from "./ids.ts";
-import { homeId, noteVersions, pagesInside } from "./notes.ts";
+import { homeId, noteVersions, pagesInside, planId } from "./notes.ts";
 import { byOrder, orderAtEnd, orderAtStart, orderBetween } from "./order.ts";
 import type { HubState, Rec } from "./state.ts";
+import { bigOf, isBig, isHandedOver, openSubTasks, placeOf, subTasks } from "./tasks.ts";
 
 /**
  * Every action the hub knows, as pure functions from the state to a list of changes. The browser
@@ -34,9 +35,18 @@ const live = new WeakMap<object, ReadonlyArray<Rec<"task">>>();
 export const nextTasks = (state: HubState, projectId: string): ReadonlyArray<Rec<"task">> =>
   liveTasks(state).filter((item) => item.place === "next" && item.projectId === projectId);
 
+/** What you can start on, in order. The sub-tasks of a big task stand in its place, unless T3 Code has all of it. */
+export const nextUp = (state: HubState, projectId: string): ReadonlyArray<Rec<"task">> =>
+  liveTasks(state).flatMap((item) => {
+    if (item.projectId !== projectId || bigOf(state, item) !== undefined) return [];
+    const open = openSubTasks(state, item.id);
+    if (open.length > 0) return isHandedOver(item) ? [] : open.filter((sub) => sub.place === "next");
+    return placeOf(state, item) === "next" ? [item] : [];
+  });
+
 export const todayTasks = (state: HubState): ReadonlyArray<Rec<"task">> =>
   liveTasks(state)
-    .filter((item) => item.place === "today" && !isDropped(state, item.projectId))
+    .filter((item) => item.place === "today" && !isDropped(state, item.projectId) && !isBig(state, item.id))
     .sort((a, b) => (a.todaySince ?? "").localeCompare(b.todaySince ?? "") || byOrder(a, b));
 
 export const isDropped = (state: HubState, projectId: string | null): boolean => {
@@ -60,21 +70,31 @@ export interface NewTask {
   readonly links?: ReadonlyArray<string>;
   readonly noteId?: string | null;
   readonly documentIds?: ReadonlyArray<string>;
+  /** The bigger task it's part of. It then goes in that one's project. */
+  readonly parentId?: string | null;
 }
 
+/** A big task isn't in Today itself, only its sub-tasks are. */
+const leaveToday = (state: HubState, item: Rec<"task">): Changes => (item.place === "today" ? putBack(state, item.id) : []);
+
 export const createTask = (state: HubState, input: NewTask, now: number, id = newId()): Changes => {
-  const projectId = input.projectId ?? null;
+  const big = input.parentId == null ? undefined : state.task.get(input.parentId);
+  const projectId = big === undefined ? (input.projectId ?? null) : big.projectId;
+  // The first step of something you picked for today is for today too.
+  const inToday = big?.place === "today" && !isBig(state, big.id);
   return [
+    ...(big === undefined ? [] : leaveToday(state, big)),
     task(id, {
       title: input.title,
       details: input.details ?? "",
       links: input.links ?? [],
-      place: projectId === null ? "inbox" : "next",
+      place: projectId === null ? "inbox" : inToday ? "today" : "next",
       projectId,
+      parentId: big?.id ?? null,
       order: orderAtEnd(projectId === null ? [] : nextTasks(state, projectId)),
       date: null,
       remindedFor: null,
-      todaySince: null,
+      todaySince: inToday ? big.todaySince : null,
       keptAt: null,
       noteId: input.noteId ?? null,
       documentIds: input.documentIds ?? [],
@@ -98,12 +118,49 @@ export const moveToNext = (state: HubState, id: string, projectId: string): Chan
   ];
 };
 
-/** Gives a task another project. Only one from the Inbox moves to Next; the others stay where they are. */
+/**
+ * Gives a task another project. Only one from the Inbox moves to Next; the others stay where they
+ * are. A big task takes its sub-tasks and plan along, and a sub-task leaves its big task.
+ */
 export const changeProject = (state: HubState, id: string, projectId: string): Changes => {
   const item = state.task.get(id);
   if (item === undefined || item.projectId === projectId) return [];
   if (item.place === "inbox") return moveToNext(state, id, projectId);
-  return [task(id, { projectId, ...(item.place === "next" ? { order: orderAtEnd(nextTasks(state, projectId)) } : {}) })];
+  return [
+    task(id, { projectId, parentId: null, ...(item.place === "next" ? { order: orderAtEnd(nextTasks(state, projectId)) } : {}) }),
+    ...subTasks(state, id).map((sub) => task(sub.id, { projectId })),
+    ...(state.note.has(planId(id)) ? [{ kind: "note", id: planId(id), fields: { projectId } } as const] : []),
+  ];
+};
+
+/** Whether a task can become part of another: there's one level, and only inside a project. */
+export const fitsInto = (state: HubState, item: Rec<"task">, big: Rec<"task">): boolean =>
+  item.id !== big.id && big.deletedAt === null && big.projectId !== null && bigOf(state, big) === undefined && !isBig(state, item.id);
+
+/** Makes a task part of a bigger one, at the end. */
+export const putInto = (state: HubState, id: string, bigId: string): Changes => {
+  const item = state.task.get(id);
+  const big = state.task.get(bigId);
+  if (item === undefined || big === undefined || !fitsInto(state, item, big) || bigOf(state, item)?.id === bigId) return [];
+  return [
+    ...leaveToday(state, big),
+    ...(big.parentId === null ? [] : [task(bigId, { parentId: null })]),
+    task(id, {
+      parentId: bigId,
+      projectId: big.projectId,
+      order: orderAtEnd([...nextTasks(state, big.projectId ?? ""), ...subTasks(state, bigId)].sort(byOrder)),
+      ...(item.place === "inbox" ? { place: "next" as const, date: null } : {}),
+    }),
+  ];
+};
+
+/** Takes a task out of its big task. It goes right after it. */
+export const takeOut = (state: HubState, id: string): Changes => {
+  const item = state.task.get(id);
+  const big = item === undefined ? undefined : bigOf(state, item);
+  if (big === undefined) return [];
+  const others = liveTasks(state).filter((other) => other.projectId === big.projectId && bigOf(state, other) === undefined);
+  return [task(id, { parentId: null, order: orderBetween(big.order, others[others.indexOf(big) + 1]?.order ?? null) })];
 };
 
 /** Back from Today: to the top of Next, because it was already chosen once. */
@@ -141,9 +198,17 @@ export const putInToday = (
   }),
 ];
 
-export const complete = (id: string, now: number): Changes => [
-  task(id, { place: "done", doneAt: now, todaySince: null }),
-];
+/** You work on it yourself. A hand-over that hasn't started is off; a thread that has stays with the task. */
+export const start = (state: HubState, id: string): Changes => {
+  const item = state.task.get(id);
+  if (item === undefined) return [];
+  const waits = item.handoff !== null && item.handoff.status !== "started";
+  return [task(id, { place: "t3", todaySince: null, doneAt: null, ...(waits ? { handoff: null } : {}) })];
+};
+
+/** Finishing a big task finishes what's left of it. */
+export const complete = (state: HubState, id: string, now: number): Changes =>
+  [id, ...openSubTasks(state, id).map((sub) => sub.id)].map((each) => task(each, { place: "done", doneAt: now, todaySince: null }));
 
 export const editTask = (
   id: string,
@@ -152,24 +217,35 @@ export const editTask = (
 
 export const snooze = (id: string, date: string): Changes => [task(id, { date })];
 export const keep = (id: string, now: number): Changes => [task(id, { keptAt: now })];
-export const removeTask = (id: string, now: number): Changes => [task(id, { deletedAt: now })];
-export const restoreTask = (id: string): Changes => [task(id, { deletedAt: null })];
 
-/** Splits a task that got stuck: each line becomes its own Next task and the original leaves. */
+/** Sub-tasks go to the bin with their big task, at the same moment, and come back with it. */
+export const removeTask = (state: HubState, id: string, now: number): Changes =>
+  [id, ...subTasks(state, id).map((sub) => sub.id)].map((each) => task(each, { deletedAt: now }));
+export const restoreTask = (state: HubState, id: string): Changes => {
+  const at = state.task.get(id)?.deletedAt ?? null;
+  const together = at === null ? [] : [...state.task.values()].filter((item) => item.parentId === id && item.deletedAt === at);
+  return [id, ...together.map((sub) => sub.id)].map((each) => task(each, { deletedAt: null }));
+};
+
+/**
+ * Splits a task that got stuck: each line becomes a sub-task in Next. A sub-task can't have its own,
+ * so its parts replace it.
+ */
 export const splitTask = (state: HubState, id: string, titles: ReadonlyArray<string>, now: number): Changes => {
   const item = state.task.get(id);
   const names = titles.map((title) => title.trim()).filter((title) => title !== "");
   if (item === undefined || names.length === 0) return [];
+  const replaces = item.projectId === null || bigOf(state, item) !== undefined;
   const others = item.projectId === null ? [] : nextTasks(state, item.projectId);
   let before: string | null = null;
   const after = others[0]?.order ?? null;
   const parts = names.flatMap((title) => {
-    const [created] = createTask(state, { title, projectId: item.projectId, noteId: item.noteId, documentIds: item.documentIds }, now);
+    const [created] = createTask(state, { title, projectId: item.projectId, noteId: replaces ? item.noteId : null, documentIds: replaces ? item.documentIds : [] }, now);
     if (created?.kind !== "task") return [];
     before = orderBetween(before, after);
-    return [task(created.id, { ...created.fields, order: before })];
+    return [task(created.id, { ...created.fields, order: before, parentId: replaces ? item.parentId : id })];
   });
-  return [...parts, ...removeTask(id, now)];
+  return [...(replaces ? removeTask(state, id, now) : leaveToday(state, item)), ...parts];
 };
 
 // ---- T3 Code ------------------------------------------------------------------------------------
@@ -217,7 +293,7 @@ export const pullRequestSeen = (
     item.place !== "t3"
       ? []
       : seen.state === "merged"
-        ? complete(item.id, now)
+        ? complete(state, item.id, now)
         : seen.state === "closed"
           ? putBack(state, item.id)
           : [];
@@ -265,7 +341,7 @@ export const resumeProject = (id: string, now: number): Changes => [
 
 /** Makes the project active and moves its top task into Today, if there's a task and room for it. */
 export const carryOn = (state: HubState, id: string, now: number): Changes => {
-  const top = nextTasks(state, id)[0];
+  const top = nextUp(state, id)[0];
   return [
     ...resumeProject(id, now),
     ...(top === undefined || todayIsFull(state) ? [] : putInToday(state, top.id, now)),
@@ -314,7 +390,7 @@ export const createNote = (
   id = newId(),
   { parentId = null, template = false }: { readonly parentId?: string | null; readonly template?: boolean } = {},
 ): Changes => [
-  { kind: "note", id, fields: { projectId, parentId, title, template, createdAt: now, deletedAt: null } },
+  { kind: "note", id, fields: { projectId, parentId, taskId: null, title, template, createdAt: now, deletedAt: null } },
   version({ noteId: id, parents: [], body, createdAt: now, author, superseded: false }),
 ];
 
@@ -364,7 +440,25 @@ export const moveNote = (
   }));
 };
 
-/** Saves the text of a project's own page. It exists from the first time you write there. */
+/** Saves a page that belongs to something else. It exists from the first time you write there. */
+const saveOwned = (
+  state: HubState,
+  id: string,
+  owner: Pick<Models["note"], "projectId" | "taskId">,
+  parents: ReadonlyArray<string>,
+  body: string,
+  author: string,
+  now: number,
+): Changes => {
+  const save = saveNote(id, parents, body, author, now);
+  if (state.note.get(id)?.deletedAt === null) return save;
+  return [
+    { kind: "note", id, fields: { ...owner, parentId: null, title: "", template: false, createdAt: now, deletedAt: null } },
+    ...save,
+  ];
+};
+
+/** Saves the text of a project's own page. */
 export const saveHome = (
   state: HubState,
   projectId: string,
@@ -372,13 +466,22 @@ export const saveHome = (
   body: string,
   author: string,
   now: number,
+): Changes => saveOwned(state, homeId(projectId), { projectId, taskId: null }, parents, body, author, now);
+
+/** Saves a big task's plan. It starts from the task's details and then replaces them. */
+export const savePlan = (
+  state: HubState,
+  taskId: string,
+  parents: ReadonlyArray<string>,
+  body: string,
+  author: string,
+  now: number,
 ): Changes => {
-  const id = homeId(projectId);
-  const save = saveNote(id, parents, body, author, now);
-  if (state.note.get(id)?.deletedAt === null) return save;
+  const item = state.task.get(taskId);
+  if (item === undefined) return [];
   return [
-    { kind: "note", id, fields: { projectId, parentId: null, title: "", template: false, createdAt: now, deletedAt: null } },
-    ...save,
+    ...saveOwned(state, planId(taskId), { projectId: item.projectId, taskId }, parents, body, author, now),
+    ...(item.details === "" ? [] : [task(taskId, { details: "" })]),
   ];
 };
 
@@ -402,7 +505,7 @@ export const inboxToNote = (
   const item = state.task.get(id);
   if (item === undefined) return [];
   const body = [item.details, ...item.links].filter((part) => part !== "").join("\n\n");
-  return [...createNote(projectId, item.title, body, author, now), ...removeTask(id, now)];
+  return [...createNote(projectId, item.title, body, author, now), ...removeTask(state, id, now)];
 };
 
 // ---- Reminders and undo -------------------------------------------------------------------------

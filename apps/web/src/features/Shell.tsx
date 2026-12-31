@@ -1,3 +1,4 @@
+import { bigOf, isBig, isHandedOver } from "@hub/domain/tasks";
 import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain/views";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
@@ -10,9 +11,9 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, stoppedQuestion, toToday } from "../actions.ts";
+import { dialog, finish, handOver, putBack, remove, reopen, start, stoppedQuestion, toToday } from "../actions.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
-import { currentId, editName, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
+import { currentId, editName, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { useKeys } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
@@ -21,6 +22,7 @@ import { preloadEditor } from "./DocumentBody.tsx";
 import { openPalette, Palette } from "./Palette.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
+import { toggleFold } from "./TaskList.tsx";
 import { TaskMenu } from "./TaskMenu.tsx";
 import { TaskPanel } from "./TaskPanel.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
@@ -150,9 +152,18 @@ const useHubKeys = () => {
 
     ["done", act((task) => { if (task.place === "done") return reopen(task); openTask(undefined); finish(task); }), is(() => true)],
     ["today", act(toToday), is((task) => task.place !== "today")],
-    ["t3", act(handOver), is((task) => task.place !== "done")],
+    ["start", act((task) => start(task)), is((task) => task.place !== "done" && task.place !== "t3")],
+    ["t3", act(handOver), is((task) => task.place !== "done" && !isHandedOver(task))],
     ["putBack", act(putBack), is((task) => task.place === "today" || task.place === "t3")],
     ["project", act((task) => dialog.set({ type: "project", taskId: task.id, after: "next" })), is(() => true)],
+    ["into", act((task) => dialog.set({ type: "into", taskId: task.id })), is((task) => task.place !== "done" && !isBig(hub.store.state, task.id))],
+    ["fold", () => {
+      const task = current();
+      const big = task === undefined ? undefined : (bigOf(hub.store.state, task) ?? task);
+      if (big === undefined) return;
+      goToRow(big.id);
+      toggleFold(big.id);
+    }, is((task) => noTaskOpen() && (isBig(hub.store.state, task.id) || bigOf(hub.store.state, task) !== undefined))],
     ["date", act((task) => dialog.set({ type: "date", taskId: task.id })), is((task) => task.place !== "done")],
     ["edit", editName, is(() => true)],
     ["remove", act((task) => { openTask(undefined); remove(task); }), is(() => true)],
@@ -227,7 +238,7 @@ export const Shell = () => {
           <main id="main" className="@container min-w-0 flex-1">
             <HotkeysProvider scope="page">{loaded && <Outlet />}</HotkeysProvider>
           </main>
-          {selected !== undefined && selected.deletedAt === null && <TaskPanel key={selected.id} taskId={selected.id} />}
+          {selected !== undefined && selected.deletedAt === null && <HotkeysProvider scope="panel"><TaskPanel key={selected.id} taskId={selected.id} /></HotkeysProvider>}
         </div>
         <StoppedQuestion />
       </div>

@@ -38,17 +38,22 @@ export const noteBody = (state: HubState, noteId: string): string => noteVersion
 /** A project's own page is the document with this id, so two devices can't each start one. */
 export const homeId = (projectId: string): string => `home:${projectId}`;
 export const isHome = (id: string): boolean => id.startsWith("home:");
+/** The same for a big task's plan. */
+export const planId = (taskId: string): string => `plan:${taskId}`;
+export const isPlan = (id: string): boolean => id.startsWith("plan:");
+/** Belongs to a project or a task, so it isn't in any list of documents. */
+export const isOwned = (id: string): boolean => isHome(id) || isPlan(id);
 
 export const titleOf = (note: { readonly title: string }): string => note.title.trim() || "Untitled";
 
-/** The same for a project's own page, which goes by the project's name. */
+/** The same for a page that belongs to a project or a big task, which goes by its name. */
 export const nameOf = (state: HubState, note: Rec<"note">): string =>
-  (isHome(note.id) ? state.project.get(note.projectId ?? "")?.name : undefined) ?? titleOf(note);
+  (isHome(note.id) ? state.project.get(note.projectId ?? "")?.name : isPlan(note.id) ? state.task.get(note.taskId ?? "")?.title : undefined) ?? titleOf(note);
 
 // ---- Pages inside pages -------------------------------------------------------------------------
 
-/** A document you can open: not in the bin, not a template, and not a project's own page. */
-const isDocument = (note: Rec<"note">): boolean => note.deletedAt === null && !note.template && !isHome(note.id);
+/** A document you can open: not in the bin, not a template, and not the page of a project or a task. */
+const isDocument = (note: Rec<"note">): boolean => note.deletedAt === null && !note.template && !isOwned(note.id);
 
 const statedParent = (state: HubState, note: Rec<"note">): Rec<"note"> | undefined => {
   const parent = note.parentId === null ? undefined : state.note.get(note.parentId);
@@ -191,22 +196,22 @@ export interface Backlinks {
   readonly tasks: ReadonlyArray<Rec<"task">>;
 }
 
-/** What links to something. A task links to the documents that belong to it. */
+/** What links to something. A task links from its plan, and to the documents that belong to it. */
 export const backlinksTo = (state: HubState, target: LinkTarget): Backlinks => {
   const { byId } = documentsOf(state);
-  const from = [...(linksIn(state).get(targetText(target)) ?? [])].filter((id) => id !== target.id && id !== homeId(target.id));
+  const from = [...(linksIn(state).get(targetText(target)) ?? [])].filter((id) => id !== target.id && id !== homeId(target.id) && id !== planId(target.id));
+  const plans = new Set(from.filter(isPlan));
   return {
     documents: from.flatMap((id) => byId.get(id)?.note ?? []),
     projects: from.flatMap((id) => {
       const project = isHome(id) ? state.project.get(id.slice(homeId("").length)) : undefined;
       return project === undefined || project.deletedAt !== null ? [] : [project];
     }),
-    tasks:
-      target.kind !== "note"
-        ? []
-        : [...state.task.values()].filter(
-            (task) => task.deletedAt === null && (task.noteId === target.id || task.documentIds.includes(target.id)),
-          ),
+    tasks: [...state.task.values()].filter(
+      (task) =>
+        task.deletedAt === null &&
+        (plans.has(planId(task.id)) || (target.kind === "note" && (task.noteId === target.id || task.documentIds.includes(target.id)))),
+    ),
   };
 };
 

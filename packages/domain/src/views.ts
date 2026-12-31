@@ -1,5 +1,5 @@
 import { addDays, dayOf, daysBetween, startOfWeek } from "./days.ts";
-import { documentsOf, homeId, isHome, noteBody, noteVersions, titleOf } from "./notes.ts";
+import { documentsOf, homeId, isOwned, noteBody, noteVersions, titleOf } from "./notes.ts";
 import { byOrder } from "./order.ts";
 import {
   ASK_AFTER_INBOX_DAYS,
@@ -8,11 +8,13 @@ import {
   isActive,
   isDropped,
   liveTasks,
+  nextUp,
   settingsOf,
   STUCK_ON_DAY,
   todayTasks,
 } from "./rules.ts";
 import type { HubState, Rec } from "./state.ts";
+import { openSubTasks, placeOf, planOf } from "./tasks.ts";
 
 export type TaskRec = Rec<"task">;
 export type ProjectRec = Rec<"project">;
@@ -66,8 +68,9 @@ export const activityOf = (state: HubState): ReadonlyMap<string, Activity> => {
     const item = task.projectId === null ? undefined : all.get(task.projectId);
     if (item === undefined || task.projectId === null) continue;
     if (task.place === "t3") item.inT3 += 1;
-    if (task.place !== "done") {
-      item.open += 1;
+    if (placeOf(state, task) !== "done") {
+      // A big task counts as what's left of it.
+      if (openSubTasks(state, task.id).length === 0) item.open += 1;
       continue;
     }
     const at = task.doneAt ?? task.createdAt;
@@ -153,7 +156,7 @@ export const todayView = (state: HubState, today: string): TodayView => {
     next: active
       .map((project) => ({
         project,
-        tasks: tasks.filter((task) => task.place === "next" && task.projectId === project.id).slice(0, 2),
+        tasks: nextUp(state, project.id).slice(0, 2),
       }))
       .filter((group) => group.tasks.length > 0),
     quiet: !settings.asksAboutQuietProjects
@@ -204,11 +207,14 @@ export const binView = (state: HubState, now: number): ReadonlyArray<BinItem> =>
   const add = (kind: BinItem["kind"], id: string, title: string, deletedAt: number | null) => {
     if (deletedAt !== null && deletedAt > since) items.push({ kind, id, title, deletedAt });
   };
-  for (const task of state.task.values()) add("task", task.id, task.title, task.deletedAt);
+  for (const task of state.task.values()) {
+    // What went to the bin inside something else comes back with it, so it isn't listed.
+    const big = task.parentId === null ? undefined : state.task.get(task.parentId);
+    if (big === undefined || big.deletedAt !== task.deletedAt) add("task", task.id, task.title, task.deletedAt);
+  }
   for (const note of state.note.values()) {
-    // Pages that went to the bin inside a document come back with it, so they aren't listed.
     const around = note.parentId === null ? undefined : state.note.get(note.parentId);
-    if (isHome(note.id) || (around !== undefined && around.deletedAt === note.deletedAt)) continue;
+    if (isOwned(note.id) || (around !== undefined && around.deletedAt === note.deletedAt)) continue;
     add("note", note.id, titleOf(note), note.deletedAt);
   }
   for (const project of state.project.values()) add("project", project.id, project.name, project.deletedAt);
@@ -246,8 +252,8 @@ export const search = (state: HubState, query: string, limit = 30): ReadonlyArra
   }
   for (const task of liveTasks(state)) {
     consider(
-      { kind: "task", id: task.id, title: task.title, projectId: task.projectId, place: task.place },
-      task.details,
+      { kind: "task", id: task.id, title: task.title, projectId: task.projectId, place: placeOf(state, task) },
+      planOf(state, task),
       task.place === "done" ? 5 : 1,
     );
   }

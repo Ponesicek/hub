@@ -1,8 +1,8 @@
 import type { Kind } from "@hub/contracts/model";
 import { DeviceProblem } from "@hub/contracts/rpc";
 import { DAY_MS } from "@hub/domain/days";
-import { documentsFor, handoffMessage } from "@hub/domain/handoff";
-import { noteBody, picturesIn } from "@hub/domain/notes";
+import { handoffMessage, textsFor } from "@hub/domain/handoff";
+import { picturesIn } from "@hub/domain/notes";
 import { liveTasks, pullRequestSeen, updateHandoff } from "@hub/domain/rules";
 import type { HubState, Rec } from "@hub/domain/state";
 import { taskAttachments } from "@hub/domain/views";
@@ -91,8 +91,8 @@ const make = Effect.gen(function* () {
       return yield* new DeviceProblem({ reason: "folder-missing", message: `The folder ${folder} doesn't exist.` });
     }
     const pictures = yield* savePictures(taskAttachments(state, taskId).map((item) => item.hash));
-    const inDocuments = documentsFor(state, task).flatMap((note) => picturesIn(noteBody(state, note.id)));
-    const message = handoffMessage(state, task, [...pictures.values()], yield* savePictures(inDocuments));
+    const inTexts = textsFor(state, task).flatMap(picturesIn);
+    const message = handoffMessage(state, task, [...pictures.values()], yield* savePictures(inTexts));
     const threadId = yield* t3.start(folder, message);
     // Save the id first. Without its link the task still works, but a lost id would lose the thread.
     yield* update(taskId, { status: "started", threadId, problem: null });

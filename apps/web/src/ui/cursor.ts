@@ -9,7 +9,6 @@ const SCROLL_STEP = 60;
 
 let last: { readonly path: string; readonly id: string; readonly index: number } | undefined;
 
-const rows = () => [...document.querySelectorAll<HTMLElement>("[data-row]")].filter((row) => row.offsetParent !== null);
 const page = () => document.querySelector<HTMLElement>("#page");
 const inRange = (index: number, count: number) => Math.min(count - 1, Math.max(0, index));
 
@@ -17,13 +16,18 @@ const inRange = (index: number, count: number) => Math.min(count - 1, Math.max(0
 export const openTaskId = (): string | undefined => new URLSearchParams(window.location.search).get("task") ?? undefined;
 export const noTaskOpen = (): boolean => openTaskId() === undefined;
 
+/** The rows you move through. Those in a task that's open beside them aren't part of the list. */
+const rows = () => [...document.querySelectorAll<HTMLElement>("#main [data-row]")].filter((row) => row.offsetParent !== null);
+/** Puts the cursor on something's row, if it has one here. */
+export const goToRow = (id: string): void => rows().find((row) => row.dataset["row"] === id)?.focus();
+
 const remember = (row: HTMLElement): void => {
   last = { path: window.location.pathname, id: row.dataset["row"] ?? "", index: rows().indexOf(row) };
 };
-/** Whether the list had the focus last. A menu or dialog over it doesn't count. */
+/** Whether the list had the focus last. A menu or dialog over it doesn't count, and neither does the task beside it. */
 let cameFromRow = false;
 document.addEventListener("focusin", ({ target }) => {
-  if (!(target instanceof HTMLElement) || target.closest("[role=dialog], [role=menu]") !== null) return;
+  if (!(target instanceof HTMLElement) || target.closest("[role=dialog], [role=menu], aside") !== null) return;
   cameFromRow = target.dataset["row"] !== undefined;
   if (cameFromRow) remember(target);
 });

@@ -25,6 +25,18 @@ export const preloadEditor = (): void => {
   else setTimeout(load, 2000);
 };
 
+/** Goes to the text. The first time, the editor may still be loading, so this waits for it. */
+export const focusEditor = () => {
+  const until = performance.now() + 5000;
+  const look = () => {
+    const editor = document.querySelector<HTMLElement>("#page [contenteditable='true']");
+    if (editor !== null) editor.focus();
+    // You may have gone somewhere else in the meantime.
+    else if (performance.now() < until && document.activeElement === document.body) requestAnimationFrame(look);
+  };
+  look();
+};
+
 const SOURCE = "hub.source";
 /** Whether this device edits documents as Markdown. */
 export const editsSource = makeCell(localStorage.getItem(SOURCE) === "yes");
@@ -68,6 +80,8 @@ interface DocumentBodyProps {
   readonly noteId: string;
   /** Where tasks written in it go. */
   readonly projectId: string | null;
+  /** The big task whose plan it is. A line of it becomes a sub-task. */
+  readonly bigTaskId?: string;
   readonly text: string;
   readonly onEdit: (text: string) => void;
   readonly label: string;
@@ -76,7 +90,7 @@ interface DocumentBodyProps {
 }
 
 /** The text of a document or of a project's own page, in the editor this device uses. */
-export const DocumentBody = ({ noteId, projectId, text, onEdit, label, placeholder, readOnly = false }: DocumentBodyProps) => {
+export const DocumentBody = ({ noteId, projectId, bigTaskId, text, onEdit, label, placeholder, readOnly = false }: DocumentBodyProps) => {
   const state = useHubState();
   const open = useOpenTask();
   const source = editsSource.use();
@@ -93,8 +107,8 @@ export const DocumentBody = ({ noteId, projectId, text, onEdit, label, placehold
         onChange={onEdit}
         onTask={(title) => {
           const id = newId();
-          hub.act(Rules.createTask(hub.store.state, { title, projectId, noteId }, Date.now(), id));
-          say(projectId === null ? "Added to the Inbox" : "Added to Next");
+          hub.act(Rules.createTask(hub.store.state, { title, ...(bigTaskId === undefined ? { projectId, noteId } : { parentId: bigTaskId }) }, Date.now(), id));
+          say(bigTaskId !== undefined ? "Added as a sub-task" : projectId === null ? "Added to the Inbox" : "Added to Next");
           return id;
         }}
         onToggle={(id) => {

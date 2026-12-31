@@ -1,7 +1,8 @@
 import { dayOf } from "./days.ts";
-import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, titleOf, type DocumentNode } from "./notes.ts";
+import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, planId, titleOf, type DocumentNode } from "./notes.ts";
 import { liveTasks, projectLinks } from "./rules.ts";
 import type { HubState } from "./state.ts";
+import { bigOf, placeOf, plainPlan } from "./tasks.ts";
 import { visibleProjects } from "./views.ts";
 
 /** Quotes a cell. The apostrophe stops spreadsheets from running text that starts like a formula. */
@@ -33,7 +34,7 @@ const extension = (mime: string | undefined): string => mime?.replace(/^image\//
 /** The pictures the exported documents show: their hash, and their place in the export. */
 export const exportPictures = (state: HubState): ReadonlyMap<string, string> => {
   const types = new Map([...state.attachment.values()].map((item) => [item.hash, item.mime]));
-  const shown = [...documentsOf(state).byId.keys(), ...visibleProjects(state).map((project) => homeId(project.id))];
+  const shown = [...documentsOf(state).byId.keys(), ...visibleProjects(state).map((project) => homeId(project.id)), ...liveTasks(state).map((task) => planId(task.id))];
   return new Map(
     shown.flatMap((id) => picturesIn(noteBody(state, id))).map((hash) => [hash, `Pictures/${hash.slice(0, 16)}.${extension(types.get(hash))}`]),
   );
@@ -43,31 +44,33 @@ export const exportPictures = (state: HubState): ReadonlyMap<string, string> => 
 export const exportFiles = (state: HubState): Readonly<Record<string, string>> => {
   const files: Record<string, string> = {};
   const day = (at: number | null) => (at === null ? "" : dayOf(at));
+  const pictures = exportPictures(state);
+  /** A picture's address in a file that's this many folders deep. */
+  const pictureFrom = (hash: string, depth: number) => {
+    const file = pictures.get(hash);
+    return file === undefined ? undefined : `${"../".repeat(depth)}${file}`;
+  };
   const taskTable = (projectId: string | null) =>
     [
-      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request"],
+      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of"],
       ...liveTasks(state)
         .filter((task) => task.projectId === projectId)
         .map((task) => [
           task.title,
-          task.details,
-          { inbox: "Inbox", next: "Next", today: "Today", t3: "In progress", done: "Done" }[task.place],
+          plainPlan(state, task, (hash) => pictureFrom(hash, projectId === null ? 0 : 1)),
+          { inbox: "Inbox", next: "Next", today: "Today", t3: "In progress", done: "Done" }[placeOf(state, task)],
           task.date ?? "",
           task.links.join(" "),
           day(task.createdAt),
           day(task.doneAt),
           task.handoff?.threadUrl ?? "",
           task.pullRequest?.url ?? "",
+          bigOf(state, task)?.title ?? "",
         ]),
     ]
       .map((row) => row.map(cell).join(","))
       .join("\r\n");
-  const pictures = exportPictures(state);
-  const text = (body: string, folder: string) =>
-    plainMarkdown(state, body, (hash) => {
-      const file = pictures.get(hash);
-      return file === undefined ? undefined : `${"../".repeat(folder.split("/").length)}${file}`;
-    });
+  const text = (body: string, folder: string) => plainMarkdown(state, body, (hash) => pictureFrom(hash, folder.split("/").length));
   const addDocuments = (nodes: ReadonlyArray<DocumentNode>, folder: string, name = uniqueNames()) => {
     for (const { note, pages } of nodes) {
       const own = name(fileName(titleOf(note)));

@@ -23,6 +23,8 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { Live } from "./Live.ts";
 
+/** How far this version has read the cloud. An older one left out fields it didn't know, so a new one reads everything once. */
+const CURSOR = `sync.cursor:${SCHEMA_VERSION}`;
 const REQUEST_TIMEOUT = "60 seconds";
 
 interface Remote {
@@ -158,13 +160,13 @@ const make = Effect.gen(function* () {
         message: "The cloud runs an older hub. Deploy the new version there first.",
       });
     }
-    let cursor = Number(Option.getOrElse(yield* records.getMeta("sync.cursor"), () => "0"));
+    let cursor = Number(Option.getOrElse(yield* records.getMeta(CURSOR), () => "0"));
     for (let more = true; more; ) {
       const page = yield* rpc.Pull({ since: cursor, withHistory: true }).pipe(Effect.timeout(REQUEST_TIMEOUT));
       yield* records.push(page.records as ReadonlyArray<Delta>, { fromCloud: true });
       ({ cursor, more } = page);
       // Saved after the records, so an interruption repeats a page and never skips one.
-      yield* records.setMeta("sync.cursor", String(cursor));
+      yield* records.setMeta(CURSOR, String(cursor));
     }
     for (let more = true; more; ) {
       const page = yield* records.unsynced;
@@ -227,7 +229,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         // This cloud may have none of what an earlier one had.
         yield* records.markAllUnsynced;
-        yield* records.setMeta("sync.cursor", "0");
+        yield* records.setMeta(CURSOR, "0");
         yield* records.setMeta("sync.files", "[]");
         yield* records.setMeta("sync.key", target.key);
         yield* records.setMeta("sync.url", target.url);

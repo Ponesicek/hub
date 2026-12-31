@@ -1,16 +1,13 @@
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
-import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
 import { dayOf } from "@hub/domain/days";
 import { backlinksTo, documentsOf, homeId, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
-import { activityOf, taskAttachments, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
+import { bigOf, placeOf } from "@hub/domain/tasks";
+import { activityOf, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, GripVertical, Link2, Plus } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, Link2, Plus } from "lucide-react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
-import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -23,11 +20,14 @@ import { dayLabel, relativeDay } from "../ui/format.ts";
 import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
 import { sayDone } from "../ui/toast.ts";
+import { AddLine, startAdding } from "./AddLine.tsx";
 import { DocumentBody } from "./DocumentBody.tsx";
 import { DocumentRow, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
 import { ProjectSettings } from "./ProjectSettings.tsx";
-import { TaskRow, useOpenTask } from "./TaskRow.tsx";
+import { TaskIcon } from "./TaskIcon.tsx";
+import { TaskLine, TaskList } from "./TaskList.tsx";
+import { useOpenTask } from "./TaskRow.tsx";
 import { useDocumentText } from "./useDocumentText.ts";
 
 const HISTORY_PAGE = 40;
@@ -55,96 +55,6 @@ const Fact = ({ label, value, placeholder, onSave, readOnly }: FactProps) => (
     </div>
   </Property>
 );
-
-const SortableTask = ({ task, pictures }: { readonly task: TaskRec; readonly pictures: number }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
-  return (
-    <div
-      ref={setNodeRef}
-      style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={isDragging ? "relative z-20 mx-2 rounded-md bg-popover shadow-popover *:mx-0" : ""}
-    >
-      <TaskRow
-        task={task}
-        pictures={pictures}
-        handle={
-          <button
-            type="button"
-            {...attributes}
-            {...listeners}
-            tabIndex={-1}
-            aria-label={`Move ${task.title}`}
-            onClick={(event) => event.stopPropagation()}
-            className="absolute -left-1.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
-          >
-            <GripVertical size={13} />
-          </button>
-        }
-      />
-    </div>
-  );
-};
-
-const NextList = ({ tasks }: { readonly tasks: ReadonlyArray<TaskRec> }) => {
-  const state = useHubState();
-  const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
-  );
-  const onDragEnd = ({ active, over }: DragEndEvent) => {
-    if (over === null || active.id === over.id) return;
-    const from = tasks.findIndex((task) => task.id === active.id);
-    const to = tasks.findIndex((task) => task.id === over.id);
-    if (from === -1 || to === -1) return;
-    const [before, after] = from < to ? [tasks[to], tasks[to + 1]] : [tasks[to - 1], tasks[to]];
-    hub.act(Rules.reorder(String(active.id), before?.order ?? null, after?.order ?? null), "Moved a task");
-  };
-  return (
-    <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
-        {tasks.map((task) => <SortableTask key={task.id} task={task} pictures={taskAttachments(state, task.id).length} />)}
-      </SortableContext>
-    </DndContext>
-  );
-};
-
-/** Set by `o` on another tab: the line to add a task takes the cursor when it appears. */
-let addsTask = false;
-
-const AddTask = ({ projectId }: { readonly projectId: string }) => {
-  const [title, setTitle] = useState("");
-  const input = useRef<HTMLInputElement>(null);
-  useKeys([["newTask", () => input.current?.focus(), noTaskOpen]]);
-  useEffect(() => {
-    if (addsTask) input.current?.focus();
-    addsTask = false;
-  }, []);
-  return (
-    <form
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (title.trim() === "") return;
-        hub.act(Rules.createTask(hub.store.state, { title: title.trim(), projectId }, Date.now()), `Added ${title.trim()}`);
-        setTitle("");
-      }}
-      className="group mx-2 h-9 rounded-md focus-within:bg-hover hover:bg-hover max-md:h-12"
-    >
-      {/* The whole line is the field, and the key sits right after its text. */}
-      <label className="flex h-full cursor-text items-center gap-2.5 px-3 max-md:gap-3 max-md:px-2">
-        <Plus size={14} className="shrink-0 text-fg-4" />
-        <input
-          ref={input}
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          aria-label="New task"
-          placeholder="Add a task"
-          className="h-full flex-1 bg-transparent outline-none placeholder-shown:field-sizing-content placeholder-shown:flex-none pointer-coarse:text-base"
-        />
-        {title === "" && <span className="flex group-focus-within:hidden"><KeyHint of="newTask" /></span>}
-      </label>
-    </form>
-  );
-};
 
 const HistoryRow = ({ item, today }: { readonly item: HistoryItem; readonly today: string }) => {
   const open = useOpenTask();
@@ -225,10 +135,11 @@ const statusLine = (project: ProjectRec, today: string): string | null =>
 
 const tab = "relative flex h-9 items-center gap-1.5 text-fg-3 outline-none hover:text-foreground focus-visible:text-foreground data-[status=active]:font-medium data-[status=active]:text-foreground data-[status=active]:after:absolute data-[status=active]:after:inset-x-0 data-[status=active]:after:-bottom-px data-[status=active]:after:h-0.5 data-[status=active]:after:rounded-full data-[status=active]:after:bg-foreground";
 
+/** What there is to do in a project, by where it is. A big task counts as what's left of it. */
 const openTasks = (state: ReturnType<typeof useHubState>, projectId: string) => {
-  const tasks = Rules.liveTasks(state).filter((task) => task.projectId === projectId && task.place !== "done");
-  const inPlace = (place: TaskRec["place"]) => tasks.filter((task) => task.place === place);
-  return { count: tasks.length, today: inPlace("today"), t3: inPlace("t3"), next: inPlace("next") };
+  const tasks = Rules.liveTasks(state).filter((task) => task.projectId === projectId && bigOf(state, task) === undefined);
+  const inPlace = (place: TaskRec["place"]) => tasks.filter((task) => placeOf(state, task) === place);
+  return { count: activityOf(state).get(projectId)?.open ?? 0, today: inPlace("today"), t3: inPlace("t3"), next: inPlace("next") };
 };
 
 const tabs = ["/projects/$projectId", "/projects/$projectId/tasks", "/projects/$projectId/history"] as const;
@@ -311,19 +222,21 @@ const ProjectFrame = ({ projectId, on, children }: { readonly projectId: string;
 export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
   const { today, t3, next } = useMemo(() => openTasks(state, projectId), [state, projectId]);
-  const row = (task: TaskRec) => <TaskRow key={task.id} task={task} pictures={taskAttachments(state, task.id).length} />;
   return (
     <ProjectFrame projectId={projectId} on="/projects/$projectId/tasks">
-      {(_, readOnly) => (
+      {(_, readOnly) => {
+        const row = (task: TaskRec) => <TaskLine key={task.id} task={task} actions={!readOnly} />;
+        return (
         <div className="pb-6">
           {today.length > 0 && <Group icon={<StatusIcon place="today" />} title="Today" count={today.length}>{today.map(row)}</Group>}
           {t3.length > 0 && <Group icon={<StatusIcon place="t3" />} title="In progress" count={t3.length}>{t3.map(row)}</Group>}
           <Group icon={<StatusIcon place="next" />} title="Next" count={next.length}>
-            {readOnly ? next.map((task) => <TaskRow key={task.id} task={task} actions={false} />) : <NextList tasks={next} />}
-            {!readOnly && <AddTask projectId={projectId} />}
+            {readOnly ? next.map(row) : <TaskList tasks={next} />}
+            {!readOnly && <AddLine label="New task" placeholder="Add a task" onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId }, Date.now()), `Added ${title}`)} />}
           </Group>
         </div>
-      )}
+        );
+      }}
     </ProjectFrame>
   );
 };
@@ -347,12 +260,16 @@ const column = "mx-auto max-w-190 px-8 pb-[20vh] max-md:px-4";
 const NextTask = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
   const open = useOpenTask();
-  const { count, today, t3, next } = openTasks(state, projectId);
-  const task = today[0] ?? next[0] ?? t3[0];
+  const { count } = openTasks(state, projectId);
+  const mine = (task: TaskRec) => task.projectId === projectId;
+  const task = Rules.todayTasks(state).find(mine) ?? Rules.nextUp(state, projectId)[0] ?? Rules.liveTasks(state).find((item) => mine(item) && item.place === "t3");
   if (task === undefined) return <Link to="/projects/$projectId/tasks" params={{ projectId }} className={`${inline} w-fit text-fg-4`}>Add a task</Link>;
+  const big = bigOf(state, task);
   return (
     <div className="flex items-center gap-4">
-      <button type="button" onClick={() => open(task.id)} className={inline}><StatusIcon place={task.place} /> <span className="truncate">{task.title}</span></button>
+      <button type="button" onClick={() => open(task.id)} className={inline}>
+        <TaskIcon task={task} /> <span className="truncate">{task.title}</span> {big !== undefined && <span className="truncate text-fg-3">{big.title}</span>}
+      </button>
       {count > 1 && <Link to="/projects/$projectId/tasks" params={{ projectId }} className="shrink-0 text-fg-3 hover:text-foreground">{count - 1} more</Link>}
     </div>
   );
@@ -368,7 +285,7 @@ export const ProjectOverview = ({ projectId }: { readonly projectId: string }) =
   const elsewhere = backlinks.documents.filter((note) => note.projectId !== projectId);
   useKeys([
     ["newTask", () => {
-      addsTask = true;
+      startAdding();
       void navigate({ to: "/projects/$projectId/tasks", params: { projectId } });
     }, noTaskOpen],
   ]);

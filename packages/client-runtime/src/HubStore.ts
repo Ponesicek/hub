@@ -89,7 +89,7 @@ export class HubStore {
     this.#merge(saved.outbox);
     for (const delta of saved.outbox) this.#enqueue(delta);
     this.#cursor = saved.cursor;
-    this.#publish({ loaded: this.#snapshot.loaded || saved.cursor > 0 });
+    this.#publish({ loaded: this.#snapshot.loaded || saved.cursor > 0 || saved.records.length > 0 });
   }
 
   /** Runs an action. With a label it can be undone. */

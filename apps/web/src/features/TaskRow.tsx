@@ -1,4 +1,5 @@
 import type { PullRequest } from "@hub/contracts/model";
+import { isHandedOver } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { ArrowUpRight, GitMerge, GitPullRequest, GitPullRequestClosed, Paperclip, Undo2 } from "lucide-react";
@@ -7,7 +8,7 @@ import { memo, type MouseEvent, type ReactNode } from "react";
 import { IconButton } from "~/components/icon-button.tsx";
 import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { StatusIcon } from "~/components/status-icon.tsx";
+import { ProgressIcon, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { finish, handOver, putBack, reopen, toToday } from "../actions.ts";
@@ -20,7 +21,11 @@ import { TaskMenuArea } from "./TaskMenu.tsx";
 export const useOpenTask = () => {
   const navigate = useNavigate();
   // Going from one open task to the next is still one step, so Back closes it.
-  return (id: string | undefined) => void navigate({ to: ".", search: id === undefined ? {} : { task: id }, replace: id !== undefined && !noTaskOpen() });
+  return (id: string | undefined) => {
+    // The page of a task doesn't need the task beside it as well.
+    const isHere = id !== undefined && window.location.pathname === `/tasks/${id}`;
+    void navigate({ to: ".", search: id === undefined || isHere ? {} : { task: id }, replace: id !== undefined && !noTaskOpen() });
+  };
 };
 
 const only = (action: () => void) => (event: MouseEvent) => {
@@ -109,14 +114,21 @@ interface TaskRowProps {
   readonly actions?: boolean;
   /** A few words about the task, such as how long it has been in Today. */
   readonly note?: ReactNode;
+  /** The big task it's part of, shown where that isn't clear from the list. */
+  readonly partOf?: string | undefined;
+  /** It stands under its big task. */
+  readonly inside?: boolean;
+  /** For a big task: how far along it is, and the button that folds its sub-tasks away. */
+  readonly progress?: { readonly done: number; readonly all: number };
+  readonly fold?: ReactNode;
 }
 
-export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note }: TaskRowProps) => {
+export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note, partOf, inside = false, progress, fold }: TaskRowProps) => {
   const open = useOpenTask();
   const today = useToday();
   const openId = useSearch({ strict: false, select: (search) => search.task });
   const isOpen = openId === task.id;
-  const isOver = task.place === "done";
+  const isOver = progress === undefined && task.place === "done";
   return (
     <TaskMenuArea
       taskId={task.id}
@@ -126,11 +138,14 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       aria-current={isOpen || undefined}
       aria-label={task.title}
       onClick={() => open(task.id)}
-      className="group relative mx-2 flex h-9 scroll-my-11 cursor-default items-center gap-2.5 rounded-md px-3 outline-none pointed:bg-hover focus:bg-hover aria-current:bg-selected keyed:bg-selected keyed:inset-ring keyed:inset-ring-fg-4/50 max-md:h-12 max-md:gap-3 max-md:px-2"
+      className={`${inside ? "pl-9 max-md:pl-8.5" : ""} group relative mx-2 flex h-9 scroll-my-11 cursor-default items-center gap-2.5 rounded-md px-3 outline-none pointed:bg-hover focus:bg-hover aria-current:bg-selected keyed:bg-selected keyed:inset-ring keyed:inset-ring-fg-4/50 max-md:h-12 max-md:gap-3 max-md:px-2`}
     >
       {handle}
-      <StatusButton task={task} />
-      <span className={`min-w-0 flex-1 truncate font-medium max-md:text-md ${isOver ? "text-fg-3" : ""}`}>{task.title}</span>
+      {progress === undefined ? <StatusButton task={task} /> : <ProgressIcon {...progress} />}
+      <span className={`min-w-0 flex-1 truncate font-medium max-md:text-md ${isOver ? "text-fg-3" : ""}`}>
+        {task.title}
+        {partOf !== undefined && <span className="ml-2 font-normal text-fg-4">{partOf}</span>}
+      </span>
       {/* While a task is open the keys belong to it, and its panel has the same buttons. */}
       {actions && !isOver && openId === undefined && (
         <span className="hidden shrink-0 items-center gap-0.5 reveal:flex max-md:hidden!">
@@ -139,7 +154,7 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
               Today <KeyHint of="today" />
             </Button>
           )}
-          {(task.place !== "t3" || task.handoff?.status === "failed") && (
+          {!isHandedOver(task) && (
             <Button size="sm" variant="ghost" tabIndex={-1} onClick={only(() => handOver(task))}>
               T3 Code <KeyHint of="t3" />
             </Button>
@@ -157,6 +172,8 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       {task.date !== null && !isOver && (
         <span className={`shrink-0 text-xs tabular-nums ${task.date <= today ? "text-amber" : "text-fg-3"}`}>{dayLabel(task.date, today)}</span>
       )}
+      {progress !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{progress.done} of {progress.all}</span>}
+      {fold}
       {project !== undefined && (
         <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-fg-3 max-md:w-auto">
           <ProjectMark color={project.color} />

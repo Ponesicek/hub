@@ -28,6 +28,17 @@ const Pie = ({ share }: { readonly share: number }) => {
   );
 };
 
+/** How much of a big task is done, as a ring that fills up. No status looks like it. */
+export const ProgressIcon = ({ done, all }: { readonly done: number; readonly all: number }) => {
+  const length = 2 * Math.PI * 5.5;
+  return (
+    <svg viewBox="0 0 14 14" aria-hidden className="size-3.5 shrink-0" fill="none" strokeWidth="2.5">
+      <circle cx="7" cy="7" r="5.5" stroke="var(--input)" />
+      <circle cx="7" cy="7" r="5.5" stroke="var(--primary)" strokeDasharray={`${(length * done) / all} ${length}`} transform="rotate(-90 7 7)" />
+    </svg>
+  );
+};
+
 interface StatusIconProps {
   readonly place: Place;
   readonly failed?: boolean;

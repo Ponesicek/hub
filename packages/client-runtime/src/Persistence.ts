@@ -1,4 +1,4 @@
-import type { Delta } from "@hub/contracts/model";
+import { SCHEMA_VERSION, type Delta } from "@hub/contracts/model";
 import { mergeEntry } from "@hub/domain/merge";
 import { entryKey } from "@hub/domain/state";
 
@@ -44,6 +44,12 @@ const result = <A>(request: IDBRequest<A>): Promise<A> =>
 
 const STORES = ["records", "outbox", "meta", "files"] as const;
 
+/**
+ * An older version of the hub leaves out fields it doesn't know, and a tab with it may still be open.
+ * So each version counts for itself what it has seen, and a new one asks for everything once.
+ */
+const CURSOR = `cursor:${SCHEMA_VERSION}`;
+
 /** Several tabs share one database, so records are merged into what's there and never overwrite it. */
 export const indexedDbPersistence = (tab: string): Persistence => {
   let opened: Promise<IDBDatabase> | undefined;
@@ -67,7 +73,7 @@ export const indexedDbPersistence = (tab: string): Persistence => {
         result(transaction.objectStore("records").getAll() as IDBRequest<Array<Delta>>),
         result(transaction.objectStore("outbox").getAll() as IDBRequest<Array<Delta>>),
         result(transaction.objectStore("outbox").getAllKeys()),
-        result(transaction.objectStore("meta").get("cursor") as IDBRequest<number | undefined>),
+        result(transaction.objectStore("meta").get(CURSOR) as IDBRequest<number | undefined>),
       ]);
       // Unsent changes from a closed tab are ours to send now.
       myKeys = new Set(keys.map(String));
@@ -87,9 +93,9 @@ export const indexedDbPersistence = (tab: string): Persistence => {
         });
       }
       const meta = transaction.objectStore("meta");
-      const known = meta.get("cursor") as IDBRequest<number | undefined>;
+      const known = meta.get(CURSOR) as IDBRequest<number | undefined>;
       known.addEventListener("success", () => {
-        if (cursor > (known.result ?? 0)) meta.put(cursor, "cursor");
+        if (cursor > (known.result ?? 0)) meta.put(cursor, CURSOR);
       });
       await done(transaction);
     },

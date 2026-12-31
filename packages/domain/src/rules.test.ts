@@ -9,6 +9,7 @@ import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "./state.ts";
+import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, planOf, progressOf, subTasks } from "./tasks.ts";
 import { activityOf, binView, inboxView, search, todayView, weeklyWork } from "./views.ts";
 
 const NOW = new Date(2026, 11, 30, 12).getTime();
@@ -147,20 +148,155 @@ describe("lists", () => {
     expect(hub.next("cave")).toEqual(["a", "c", "b"]);
   });
 
-  it("splits a stuck task into Next tasks at the top", () => {
-    const hub = withTasks("a", "b");
-    hub.act(Rules.putInToday(hub.state, "b", NOW));
-    hub.act(Rules.splitTask(hub.state, "b", ["first", " ", "second"], NOW));
-    expect(Rules.nextTasks(hub.state, "cave").map((item) => item.title)).toEqual(["first", "second", "a"]);
-    expect(Rules.todayTasks(hub.state)).toEqual([]);
-  });
-
   it("hides a snoozed Inbox task until its date", () => {
     const hub = makeHub();
     hub.act(Rules.capture(hub.state, "later", NOW, "later"));
     hub.act(Rules.snooze("later", addDays(today, 3)));
     expect(inboxView(hub.state, today).tasks).toEqual([]);
     expect(inboxView(hub.state, addDays(today, 3)).tasks).toHaveLength(1);
+  });
+});
+
+describe("big tasks", () => {
+  /** Next in Cave game: a, then "big" with the sub-tasks one, two and three, then z. */
+  const withBig = () => {
+    const hub = withTasks("a", "big", "z");
+    for (const id of ["one", "two", "three"]) hub.act(Rules.createTask(hub.state, { title: id, parentId: "big" }, NOW, id));
+    const place = (id: string) => placeOf(hub.state, hub.task(id));
+    const up = () => Rules.nextUp(hub.state, "cave").map((item) => item.id);
+    return { hub, place, up };
+  };
+
+  it("puts the sub-tasks where the big task is", () => {
+    const { hub, up } = withBig();
+    expect(hub.task("one")).toMatchObject({ projectId: "cave", parentId: "big", place: "next" });
+    expect(up()).toEqual(["a", "one", "two", "three", "z"]);
+    expect(todayView(hub.state, today).next[0]?.tasks.map((item) => item.id)).toEqual(["a", "one"]);
+    expect(activityOf(hub.state).get("cave")?.open).toBe(5);
+  });
+
+  it("is wherever its sub-tasks are furthest", () => {
+    const { hub, place, up } = withBig();
+    hub.act(Rules.putInToday(hub.state, "two", NOW));
+    expect(place("big")).toBe("today");
+    hub.act(Rules.handOver("one", "pc", NOW));
+    expect(place("big")).toBe("t3");
+    expect(up()).toEqual(["a", "three", "z"]);
+    hub.act(Rules.start(hub.state, "big"));
+    expect(up()).toEqual(["a", "three", "z"]);
+    hub.act(Rules.handOver("big", "pc", NOW));
+    expect(up()).toEqual(["a", "z"]);
+  });
+
+  it("asks whether it's finished once every sub-task is, until you say there's more", () => {
+    const { hub, place, up } = withBig();
+    for (const id of ["one", "two", "three"]) {
+      expect(mayBeFinished(hub.state, hub.task("big"))).toBe(false);
+      hub.act(Rules.complete(hub.state, id, NOW));
+    }
+    expect(progressOf(hub.state, "big")).toEqual({ done: 3, all: 3 });
+    expect(mayBeFinished(hub.state, hub.task("big"))).toBe(true);
+    expect(place("big")).toBe("next");
+    expect(up()).toEqual(["a", "big", "z"]);
+    hub.act(Rules.keep("big", NOW + 1));
+    expect(mayBeFinished(hub.state, hub.task("big"))).toBe(false);
+  });
+
+  it("finishes what's left when you finish it, and is open again with a new sub-task", () => {
+    const { hub, place } = withBig();
+    const finish = Rules.complete(hub.state, "big", NOW);
+    const undo = Rules.inverse(hub.state, finish, NOW);
+    hub.act(finish);
+    expect(["big", "one", "three"].map(place)).toEqual(["done", "done", "done"]);
+    hub.act(undo);
+    expect(["big", "one", "three"].map(place)).toEqual(["next", "next", "next"]);
+    hub.act(finish);
+    hub.act(Rules.createTask(hub.state, { title: "four", parentId: "big" }, NOW, "four"));
+    expect(place("big")).toBe("next");
+  });
+
+  it("goes to the bin and to another project with its sub-tasks and plan", () => {
+    const { hub } = withBig();
+    hub.act(Rules.savePlan(hub.state, "big", [], "The plan", "PC", NOW));
+    hub.act(Rules.changeProject(hub.state, "big", "email"));
+    expect(subTasks(hub.state, "big")).toHaveLength(3);
+    expect(hub.state.note.get("plan:big")).toMatchObject({ projectId: "email", taskId: "big" });
+    hub.act(Rules.removeTask(hub.state, "two", NOW - DAY));
+    hub.act(Rules.removeTask(hub.state, "big", NOW));
+    expect(binView(hub.state, NOW).map((item) => item.id)).toEqual(["big", "two"]);
+    hub.act(Rules.restoreTask(hub.state, "big"));
+    expect(subTasks(hub.state, "big").map((item) => item.id)).toEqual(["one", "three"]);
+  });
+
+  it("takes tasks in and lets them out again, one level deep", () => {
+    const { hub, up } = withBig();
+    hub.act(Rules.putInto(hub.state, "a", "big"));
+    expect(up()).toEqual(["one", "two", "three", "a", "z"]);
+    expect(Rules.putInto(hub.state, "big", "z")).toEqual([]);
+    expect(Rules.putInto(hub.state, "z", "one")).toEqual([]);
+    hub.act(Rules.takeOut(hub.state, "one"));
+    expect(up()).toEqual(["two", "three", "a", "one", "z"]);
+    hub.act(Rules.changeProject(hub.state, "two", "email"));
+    expect(bigOf(hub.state, hub.task("two"))).toBeUndefined();
+  });
+
+  it("still shows both tasks after two devices put each into the other", () => {
+    const hub = withTasks("a", "b");
+    hub.act([...Rules.putInto(hub.state, "a", "b"), ...Rules.putInto(hub.state, "b", "a")]);
+    expect(Rules.nextUp(hub.state, "cave").map((item) => item.id).sort()).toEqual(["a", "b"]);
+  });
+
+  it("gives its place in Today to its first sub-task", () => {
+    const hub = withTasks("a");
+    hub.act(Rules.putInToday(hub.state, "a", NOW));
+    hub.act(Rules.createTask(hub.state, { title: "one", parentId: "a" }, NOW, "one"));
+    hub.act(Rules.createTask(hub.state, { title: "two", parentId: "a" }, NOW, "two"));
+    expect(Rules.todayTasks(hub.state).map((item) => item.id)).toEqual(["one"]);
+  });
+
+  it("splits a stuck task into sub-tasks at the top of Next, and a sub-task into its neighbours", () => {
+    const hub = withTasks("a", "b");
+    const up = () => Rules.nextUp(hub.state, "cave").map((item) => item.title);
+    hub.act(Rules.putInToday(hub.state, "b", NOW));
+    hub.act(Rules.splitTask(hub.state, "b", ["first", " ", "second"], NOW));
+    expect(up()).toEqual(["first", "second", "a"]);
+    expect(Rules.todayTasks(hub.state)).toEqual([]);
+    const [first] = subTasks(hub.state, "b");
+    hub.act(Rules.splitTask(hub.state, first!.id, ["half", "other half"], NOW));
+    expect(subTasks(hub.state, "b").map((item) => item.title)).toEqual(["half", "other half", "second"]);
+  });
+
+  it("starts its plan from the details, and finds what the plan mentions", () => {
+    const { hub } = withBig();
+    hub.act(Rules.editTask("z", { details: "Old details" }));
+    expect(hasPlan(hub.state, hub.task("z"))).toBe(false);
+    hub.act(Rules.savePlan(hub.state, "z", [], "Old details, see [[task:a|a]]", "PC", NOW));
+    expect(hub.task("z").details).toBe("");
+    expect(planOf(hub.state, hub.task("z"))).toContain("Old details, see");
+    expect(hasPlan(hub.state, hub.task("z"))).toBe(true);
+    expect(backlinksTo(hub.state, { kind: "task", id: "a" }).tasks.map((item) => item.id)).toEqual(["z"]);
+    expect(search(hub.state, "old details").map((item) => item.id)).toEqual(["z"]);
+    expect(documentsOf(hub.state).byId.size).toBe(0);
+    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toContain("three,,Next,,,2026-12-30,,,,big");
+  });
+
+  it("tells T3 Code about the whole for a part, and about the parts for the whole", () => {
+    const { hub } = withBig();
+    hub.act(Rules.savePlan(hub.state, "big", [], "A darker cave.\n\n- [ ] one ^one", "PC", NOW));
+    hub.act(Rules.editTask("two", { details: "Eight pixels\n\nNo colours" }));
+    hub.act(Rules.complete(hub.state, "one", NOW));
+    expect(handoffMessage(hub.state, hub.task("three"), [])).toContain(
+      'three\n\nThis is one part of a bigger task, "big". Do only this part. The plan for all of it, as background:\n\nA darker cave.',
+    );
+    expect(handoffMessage(hub.state, hub.task("big"), [])).toContain("What's left to do:\n- two\n  Eight pixels\n\n  No colours\n- three\n\n");
+  });
+
+  it("reads tasks from before they had sub-tasks", () => {
+    const { hub } = withBig();
+    const { id: _, parentId: __, ...fields } = hub.task("a");
+    const at = makeClock("old").next(NOW);
+    const clocks = Object.fromEntries(Object.keys(fields).map((name) => [name, at]));
+    expect(applyDeltas(emptyReplica, [{ kind: "task", id: "a", fields, clocks }]).state.task.get("a")?.parentId).toBeNull();
   });
 });
 
@@ -194,10 +330,32 @@ describe("T3 Code", () => {
     }
   });
 
+  it("starts a task from the Inbox that you give a project on the way", () => {
+    const hub = makeHub();
+    hub.act(Rules.capture(hub.state, "bats", NOW, "bats"));
+    hub.act([...Rules.moveToNext(hub.state, "bats", "cave"), ...Rules.handOver("bats", "pc", NOW)]);
+    expect(hub.task("bats")).toMatchObject({ place: "t3", projectId: "cave", handoff: { status: "queued" } });
+  });
+
+  it("stays out of what you do yourself", () => {
+    const hub = withTasks("a", "b");
+    hub.act(Rules.start(hub.state, "a"));
+    expect(hub.task("a")).toMatchObject({ place: "t3", handoff: null });
+    expect(isHandedOver(hub.task("a"))).toBe(false);
+    // Put back before it started, and then done by hand: no thread may start any more.
+    hub.act(Rules.handOver("b", "pc", NOW));
+    hub.act(Rules.putBack(hub.state, "b"));
+    hub.act(Rules.start(hub.state, "b"));
+    expect(hub.task("b").handoff).toBeNull();
+    expect(todayView(hub.state, today).inT3.map((item) => item.id)).toEqual(["a", "b"]);
+    hub.act(Rules.putBack(hub.state, "a"));
+    expect(hub.task("a").place).toBe("next");
+  });
+
   it("doesn't move a task you already finished yourself", () => {
     const hub = withTasks("a");
     hub.act(Rules.handOver("a", "pc", NOW));
-    hub.act(Rules.complete("a", NOW));
+    hub.act(Rules.complete(hub.state, "a", NOW));
     hub.act(Rules.pullRequestSeen(hub.state, hub.task("a"), pr("closed"), NOW));
     expect(hub.task("a").place).toBe("done");
   });
@@ -205,7 +363,7 @@ describe("T3 Code", () => {
   it("writes the task, its note and the pull request wish into the message", () => {
     const hub = makeHub();
     hub.act(Rules.createTask(hub.state, { title: "Done one", projectId: "cave" }, NOW, "0123456789abcdef"));
-    hub.act(Rules.complete("0123456789abcdef", NOW));
+    hub.act(Rules.complete(hub.state, "0123456789abcdef", NOW));
     hub.act(Rules.createNote("cave", "Bats", "- [ ] Done one ^0123456789abcdef", "PC", NOW, "note"));
     hub.act(Rules.createTask(hub.state, { title: "Bats", details: "5 metres", projectId: "cave", noteId: "note" }, NOW, "a"));
     expect(handoffMessage(hub.state, hub.task("a"), [])).toBe(
@@ -225,7 +383,7 @@ describe("undo", () => {
   it("puts back a move, and sends new things to the bin", () => {
     const hub = withTasks("a");
     const before = hub.task("a");
-    const move = Rules.complete("a", NOW);
+    const move = Rules.complete(hub.state, "a", NOW);
     const undo = Rules.inverse(hub.state, move, NOW);
     hub.act(move);
     hub.act(undo);
@@ -242,7 +400,7 @@ describe("undo", () => {
 describe("overview", () => {
   it("counts work per week and lists history newest first", () => {
     const hub = withTasks("a", "b");
-    hub.act(Rules.complete("a", NOW - 8 * DAY));
+    hub.act(Rules.complete(hub.state, "a", NOW - 8 * DAY));
     hub.act([{ kind: "commit", id: "cave:1", fields: { projectId: "cave", sha: "1", subject: "Add bats", at: NOW } }]);
     const activity = activityOf(hub.state).get("cave")!;
     expect(activity).toMatchObject({ open: 1, lastWorkedAt: NOW });

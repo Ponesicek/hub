@@ -59,7 +59,7 @@ describe("undo", () => {
   it("goes back one action at a time", () => {
     const store = make();
     store.act(Rules.putInToday(store.state, "bats", NOW), "Moved to Today");
-    store.act(Rules.complete("bats", NOW), "Done");
+    store.act(Rules.complete(store.state, "bats", NOW), "Done");
     expect(store.undo()).toEqual({ type: "undone", label: "Done" });
     expect(store.state.task.get("bats")?.place).toBe("today");
     expect(store.undo()).toEqual({ type: "undone", label: "Moved to Today" });
