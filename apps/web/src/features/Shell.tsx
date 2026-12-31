@@ -3,7 +3,7 @@ import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleDot, CloudOff, FileText, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { NextKeys } from "~/components/keys.tsx";
@@ -12,7 +12,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
 import { dialog, finish, handOver, putBack, remove, reopen, start, stoppedQuestion, toToday } from "../actions.ts";
-import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
+import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { currentId, editName, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { useKeys } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
@@ -213,7 +213,7 @@ const useShared = (): readonly [Shared | null, () => void] => {
   return [shared, () => setShared(null)];
 };
 
-export const Shell = () => {
+const HubShell = () => {
   const { loaded } = useSnapshot();
   const { task } = useSearch({ strict: false });
   const selected = useHubState().task.get(task ?? "");
@@ -253,4 +253,13 @@ export const Shell = () => {
       <Toaster align="end" />
     </div>
   );
+};
+
+const Onboarding = lazy(() => import("./Onboarding.tsx"));
+
+export const Shell = () => {
+  const firstStart = useFirstStart();
+  // The answer takes a moment only when the hub is empty, so nothing flashes by in normal use.
+  if (firstStart === "asking") return null;
+  return firstStart === "needed" ? <Suspense><Onboarding /></Suspense> : <HubShell />;
 };

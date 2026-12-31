@@ -61,6 +61,37 @@ export const useServer = (): ServerInfo | undefined => {
   );
 };
 
+type FirstStart = "asking" | "needed" | "done";
+let firstStart: FirstStart = "asking";
+const firstStartListeners = new Set<() => void>();
+const setFirstStart = (value: FirstStart): void => {
+  firstStart = value;
+  for (const listener of firstStartListeners) listener();
+};
+
+/** Whether to ask how you want to use the hub. Only a computer's hub that has nothing in it asks. */
+export const useFirstStart = (): FirstStart => {
+  const { connection, state } = useSnapshot();
+  const isEmpty = state.project.size + state.task.size + state.note.size === 0;
+  const saved = useSyncExternalStore(
+    (listener) => {
+      firstStartListeners.add(listener);
+      return () => firstStartListeners.delete(listener);
+    },
+    () => firstStart,
+  );
+  useEffect(() => {
+    if (saved !== "asking" || !isEmpty || connection !== "online") return;
+    // Cloudflare's hub refuses, and has nothing to ask.
+    hub.call((rpc) => rpc.GetSetup()).then(({ done }) => setFirstStart(done ? "done" : "needed"), () => setFirstStart("done"));
+  }, [saved, isEmpty, connection]);
+  return saved === "asking" && (!isEmpty || connection === "offline") ? "done" : saved;
+};
+export const finishFirstStart = async (): Promise<void> => {
+  await hub.call((rpc) => rpc.FinishSetup());
+  setFirstStart("done");
+};
+
 export const serverInfo = (): ServerInfo | undefined => info;
 /** How this device signs the notes it writes. */
 export const authorName = (): string => {

@@ -70,6 +70,16 @@ const make = Effect.sync(() => {
     return { ...env, PATH: [...known, ...extra.filter((folder) => !known.includes(folder))].join(":") };
   };
 
+  /** A hub that started at login may be older than the desktop, and then doesn't know its screen. */
+  const screen = Effect.callback<NodeJS.ProcessEnv>((resume) => {
+    const { DISPLAY: x11, WAYLAND_DISPLAY: wayland } = process.env;
+    if (process.platform !== "linux" || x11 !== undefined || wayland !== undefined) return resume(Effect.succeed({}));
+    NodeChildProcess.execFile("systemctl", ["--user", "show-environment"], { timeout: 5000 }, (_error, stdout) => {
+      const wanted = /^(DISPLAY|WAYLAND_DISPLAY|XAUTHORITY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE)=(\S+)$/gm;
+      resume(Effect.succeed(Object.fromEntries([...stdout.matchAll(wanted)].map(([, name, value]) => [name, value]))));
+    });
+  });
+
   const prepare = (command: string, args: ReadonlyArray<string>) => {
     const [program = "", ...own] = splitCommand(command);
     return { name: program, ...commandFor(isWindows, program, [...own, ...args]) };
@@ -119,8 +129,9 @@ const make = Effect.sync(() => {
       }),
     );
 
-  const open: Programs["Service"]["open"] = (options) =>
-    Effect.callback<void, DeviceProblem>((resume) => {
+  const open: Programs["Service"]["open"] = Effect.fnUntraced(function* (options) {
+    const env = { ...environment(), ...(yield* screen) };
+    return yield* Effect.callback<void, DeviceProblem>((resume) => {
       const { program, args, name, verbatim } = prepare(options.command, ["."]);
       if (program === "") {
         resume(Effect.fail(missing(name)));
@@ -128,7 +139,7 @@ const make = Effect.sync(() => {
       }
       const child = NodeChildProcess.spawn(program, args, {
         cwd: options.cwd,
-        env: environment(),
+        env,
         stdio: "ignore",
         detached: !isWindows,
         windowsHide: true,
@@ -152,6 +163,7 @@ const make = Effect.sync(() => {
         );
       });
     });
+  });
 
   return Programs.of({ run, open });
 });

@@ -88,6 +88,16 @@ export const FolderCheck = Schema.Struct({
   repoUrl: Schema.NullOr(Schema.String),
 });
 
+/** What the first start asks about this computer. All of it can be changed later in Settings. */
+export const Setup = Schema.Struct({
+  done: Schema.Boolean,
+  /** Runs from login on, so the browser and T3 Code don't need the desktop app. */
+  background: Schema.Struct({ supported: Schema.Boolean, on: Schema.Boolean }),
+  /** Lets other devices in over the private network. The key is only given while this is on. */
+  sharing: Schema.Struct({ on: Schema.Boolean, addresses: Schema.Array(Schema.String), key: Schema.NullOr(Schema.String) }),
+});
+export type Setup = typeof Setup.Type;
+
 /** What every backend answers, on a device and on Cloudflare. */
 export const CoreRpcs = RpcGroup.make(
   Rpc.make("ServerInfo", { success: ServerInfo }),
@@ -134,6 +144,10 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("ConnectSync", { payload: { url: Schema.String, key: Schema.String }, error: deviceError }),
   Rpc.make("DisconnectSync", { error: deviceError }),
   Rpc.make("GetPhoneLink", { success: Schema.NullOr(Schema.String), error: deviceError }),
+  Rpc.make("GetSetup", { success: Setup, error: deviceError }),
+  Rpc.make("FinishSetup", { error: deviceError }),
+  Rpc.make("SetBackground", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
+  Rpc.make("SetSharing", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
 );
 
 export const HubRpcs = CoreRpcs.merge(DeviceRpcs);

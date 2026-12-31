@@ -15,6 +15,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as NodeHttp from "node:http";
 
+import * as Background from "./Background.ts";
 import * as DeviceConfig from "./DeviceConfig.ts";
 import * as DeviceHandlers from "./DeviceHandlers.ts";
 import * as DevicePreferences from "./DevicePreferences.ts";
@@ -23,7 +24,9 @@ import * as Git from "./Git.ts";
 import * as GitWorker from "./GitWorker.ts";
 import * as HandoffWorker from "./HandoffWorker.ts";
 import * as Live from "./Live.ts";
+import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
+import * as Sharing from "./Sharing.ts";
 import * as Sync from "./Sync.ts";
 import * as T3Code from "./T3Code.ts";
 
@@ -33,6 +36,8 @@ export interface Options {
   readonly port: number;
   /** The built web client. Without it the server only answers `/api`. */
   readonly webRoot: string | null;
+  /** Started at login. It waits while another hub uses the folder. */
+  readonly background?: boolean;
 }
 
 const layerServer = Layer.effect(
@@ -53,7 +58,7 @@ const layerDatabase = Layer.unwrap(
 );
 
 /** Everything below HTTP: storage, the shared backend, and what only a computer can do. */
-export const layerServices = Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, Sync.layer).pipe(
+const layerServices = Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, Sync.layer).pipe(
   Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer)),
   Layer.provideMerge(DevicePreferences.layer),
   Layer.provideMerge(Programs.layer),
@@ -99,13 +104,18 @@ const securityHeaders = HttpRouter.middleware(
 );
 
 /** Written once the port is open, and read by the desktop app. */
-const layerAnnouncePort = Layer.effectDiscard(
+const layerAnnouncePort = (background: boolean) => Layer.effectDiscard(
   Effect.gen(function* () {
     const { address } = yield* HttpServer.HttpServer;
     const config = yield* DeviceConfig.DeviceConfig;
     const fs = yield* FileSystem.FileSystem;
     if (address._tag === "UnixPathAddress") return;
-    const running = yield* Schema.encodeEffect(DeviceConfig.Running)({ pid: process.pid, port: address.port });
+    const running = yield* Schema.encodeEffect(DeviceConfig.Running)({
+      pid: process.pid,
+      port: address.port,
+      background,
+      build: Program.build(),
+    });
     yield* Effect.acquireRelease(fs.writeFileString(config.runningPath, running, { mode: 0o600 }), () =>
       Effect.ignore(fs.remove(config.runningPath, { force: true })),
     );
@@ -113,18 +123,46 @@ const layerAnnouncePort = Layer.effectDiscard(
   }),
 );
 
+/**
+ * Closing waits for the requests that are being answered. Node then keeps their connections open for
+ * more, for seconds, and the desktop app would end the server before it has closed its database.
+ */
+const createServer = (): NodeHttp.Server => {
+  const server = NodeHttp.createServer();
+  server.on("request", (_request, response) => {
+    response.once("close", () => {
+      if (!server.listening) setImmediate(() => server.closeIdleConnections());
+    });
+  });
+  return server;
+};
+
 export const layer = (options: Options) => {
+  const background = options.background ?? false;
+  let server: NodeHttp.Server | undefined;
+  const layerComputer = Layer.mergeAll(
+    Background.layer({ isBackground: background }),
+    Sharing.layer({ host: options.host, server: () => server }),
+  );
   const routes = Layer.mergeAll(
     App.layerRoutes.pipe(Layer.provide(DeviceHandlers.layer)),
     Live.layerRoute,
     ...(options.webRoot === null ? [] : [HttpStaticServer.layer({ root: options.webRoot, spa: true, cacheControl: "no-cache" })]),
   ).pipe(Layer.provide(securityHeaders));
 
-  return Layer.mergeAll(HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }), layerWorkers).pipe(
-    Layer.provideMerge(layerAnnouncePort),
-    Layer.provide(NodeHttpServer.layer(NodeHttp.createServer, { port: options.port, host: options.host })),
+  return Layer.mergeAll(
+    HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }),
+    layerWorkers,
+    Sharing.layerBackground,
+    Background.layerBackground(background),
+  ).pipe(
+    Layer.provide(layerComputer),
+    Layer.provideMerge(layerAnnouncePort(background)),
+    Layer.provide(
+      NodeHttpServer.layer(() => (server = createServer()), { port: options.port, host: options.host }),
+    ),
     Layer.provide(layerServices),
-    Layer.provide(DeviceConfig.layerLock),
+    Layer.provide(DeviceConfig.layerLock(background)),
     Layer.provide(DeviceConfig.layer(options.directory)),
   );
 };

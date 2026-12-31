@@ -63,6 +63,10 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       ConnectSync: refuse("ConnectSync"),
       DisconnectSync: refuse("DisconnectSync"),
       GetPhoneLink: refuse("GetPhoneLink"),
+      GetSetup: refuse("GetSetup"),
+      FinishSetup: refuse("FinishSetup"),
+      SetBackground: refuse("SetBackground"),
+      SetSharing: refuse("SetSharing"),
     });
   }),
 );

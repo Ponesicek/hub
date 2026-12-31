@@ -7,4 +7,5 @@ export const channels = {
   setShortcut: "hub:set-shortcut",
   getOpensAtLogin: "hub:get-opens-at-login",
   setOpensAtLogin: "hub:set-opens-at-login",
+  openInBrowser: "hub:open-in-browser",
 } as const;

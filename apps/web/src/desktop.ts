@@ -11,6 +11,8 @@ export interface HubDesktop {
   readonly setShortcut: (shortcut: string) => Promise<boolean>;
   readonly getOpensAtLogin: () => Promise<boolean>;
   readonly setOpensAtLogin: (value: boolean) => void;
+  /** Opens the hub in your normal browser, signed in. */
+  readonly openInBrowser: () => void;
 }
 
 declare global {

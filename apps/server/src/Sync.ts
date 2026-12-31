@@ -33,7 +33,7 @@ interface Remote {
 }
 
 /** Plain http is fine where nobody else can listen: this computer, a home network, or Tailscale. */
-const isPrivateHost = (host: string): boolean =>
+export const isPrivateHost = (host: string): boolean =>
   host === "[::1]" ||
   !host.includes(".") ||
   /\.(ts\.net|local|home\.arpa)$/.test(host) ||

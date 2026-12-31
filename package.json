@@ -16,7 +16,7 @@
     "cloud:deploy": "vp run --cache --filter @hub/web build && pnpm --filter @hub/worker run deploy",
     "typecheck": "vp check --no-fmt --no-lint",
     "test": "vp test run",
-    "e2e": "vp test run -c vitest.e2e.config.ts e2e/hub.e2e.ts e2e/keys.e2e.ts e2e/documents.e2e.ts e2e/big-tasks.e2e.ts e2e/labels.e2e.ts",
+    "e2e": "vp test run -c vitest.e2e.config.ts e2e/hub.e2e.ts e2e/keys.e2e.ts e2e/documents.e2e.ts e2e/big-tasks.e2e.ts e2e/labels.e2e.ts e2e/onboarding.e2e.ts",
     "e2e:desktop": "vp test run -c vitest.e2e.config.ts e2e/desktop.e2e.ts",
     "lint": "vp lint",
     "fmt": "vp fmt",

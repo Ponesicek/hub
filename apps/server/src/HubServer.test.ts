@@ -7,8 +7,10 @@ import { applyDeltas, emptyReplica, emptyState, stamp, type HubState } from "@hu
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
+import * as Scope from "effect/Scope";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
@@ -16,12 +18,15 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
+import * as NodeHttp from "node:http";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { nameFor, unitFor } from "./Background.ts";
 import { parseLog, webAddress } from "./Git.ts";
 import * as HubServer from "./HubServer.ts";
 import { commandFor, splitCommand } from "./Programs.ts";
+import { privateAddresses } from "./Sharing.ts";
 import { parseAddress } from "./Sync.ts";
 import { mainPullRequest } from "./T3Code.ts";
 
@@ -261,6 +266,123 @@ describe("starting on one data folder", () => {
       NodeFS.writeFileSync(running, JSON.stringify({ pid: other.pid, port: 9 }));
       yield* Effect.scoped(Layer.build(again));
     }).pipe(Effect.scoped),
+  );
+});
+
+describe("the first start", () => {
+  it.live(
+    "asks once, and not when the hub has been used before",
+    () =>
+      Effect.gen(function* () {
+        const [fresh, used] = yield* Effect.all([makeHub("fresh"), makeHub("used")]);
+        assert.isFalse((yield* fresh.client.GetSetup()).done);
+        yield* fresh.client.FinishSetup();
+        assert.isTrue((yield* fresh.client.GetSetup()).done);
+        yield* used.act(Rules.createTask(emptyState, { title: "Bats", projectId: null }, Date.now(), "bats"));
+        assert.isTrue((yield* used.client.GetSetup()).done);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "opens the hub to other devices only while that is on",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* makeHub("pcpc");
+        const isOpen = (address: string) =>
+          Effect.promise(() => fetch(`${address}/api/health`).then((response) => response.ok, () => false));
+        assert.deepStrictEqual((yield* hub.client.GetSetup()).sharing, { on: false, addresses: [], key: null });
+        const { sharing } = yield* hub.client.SetSharing({ on: true });
+        assert.strictEqual(sharing.key, hub.accessKey);
+        // A computer without a network has no addresses to test.
+        for (const address of sharing.addresses) {
+          assert.isTrue(yield* isOpen(address), address);
+          const stranger = yield* Effect.promise(() => fetch(`${address}/api/whoami`));
+          assert.strictEqual(stranger.status, 401);
+        }
+        assert.isFalse((yield* hub.client.SetSharing({ on: false })).sharing.on);
+        for (const address of sharing.addresses) assert.isFalse(yield* isOpen(address), address);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it("offers private addresses, with Tailscale first", () => {
+    const at = (address: string, internal = false) => [
+      { address, internal, family: "IPv4" as const, netmask: "", mac: "", cidr: null },
+    ];
+    assert.deepStrictEqual(
+      privateAddresses({ lo: at("127.0.0.1", true), wlan0: at("192.168.1.5"), tailscale0: at("100.100.1.2"), docker0: at("172.17.0.1"), eth0: at("8.8.8.8") }),
+      ["100.100.1.2", "192.168.1.5"],
+    );
+  });
+});
+
+describe("closing", () => {
+  it.live(
+    "doesn't wait for a connection whose request was still being answered",
+    () =>
+      Effect.gen(function* () {
+        const scope = yield* Scope.make();
+        const hub = yield* makeHub("pcpc").pipe(Effect.provideService(Scope.Scope, scope));
+        // Like a browser, this keeps its connection open for the next request.
+        const agent = new NodeHttp.Agent({ keepAlive: true });
+        const answered = new Promise<void>((resolve) => {
+          // A wrong key takes half a second to answer.
+          const body = JSON.stringify({ key: "wrong key" });
+          const headers = { "content-type": "application/json", "content-length": body.length };
+          const request = NodeHttp.request(`${hub.url}/api/session`, { agent, method: "POST", headers }, (response) => {
+            response.resume();
+            response.once("end", resolve);
+          });
+          request.end(body);
+        });
+        yield* Effect.sleep("150 millis");
+        const start = Date.now();
+        yield* Scope.close(scope, Exit.void);
+        yield* Effect.promise(() => answered);
+        assert.isBelow(Date.now() - start, 2000);
+        agent.destroy();
+      }),
+    30_000,
+  );
+});
+
+describe("the hub in the background", () => {
+  it("writes a systemd unit that survives odd names", () => {
+    const unit = unitFor({ command: ["/opt/My $Hub/100%.AppImage", `say "hi"`], env: { PATH: "/a b:/c%$" } });
+    assert.include(unit, String.raw`ExecStart="/opt/My $$Hub/100%%.AppImage" "say \"hi\""`);
+    assert.include(unit, 'Environment="PATH=/a b:/c%%$"');
+  });
+
+  it("has a name of its own for each data folder", () => {
+    assert.strictEqual(nameFor(NodePath.join(NodeOS.homedir(), ".hub")), "hub-background");
+    assert.notStrictEqual(nameFor("/one"), nameFor("/two"));
+  });
+
+  it.live(
+    "waits while another hub uses the folder, then takes over",
+    () =>
+      Effect.gen(function* () {
+        const directory = yield* temporaryFolder;
+        const lock = NodePath.join(directory, "server.lock");
+        const other = NodeChildProcess.spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"]);
+        yield* Effect.addFinalizer(() => Effect.sync(() => void other.kill()));
+        NodeFS.writeFileSync(lock, String(other.pid));
+        const running = NodePath.join(directory, "running.json");
+        yield* Layer.build(
+          HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null, background: true }).pipe(Layer.provide(NodeServices.layer)),
+        ).pipe(Effect.forkScoped);
+        yield* Effect.sleep("1500 millis");
+        assert.isFalse(NodeFS.existsSync(running));
+        other.kill();
+        yield* Effect.sync(() => NodeFS.existsSync(running)).pipe(
+          Effect.repeat({ schedule: Schedule.spaced("50 millis"), until: (exists) => exists }),
+          Effect.timeout("8 seconds"),
+        );
+        assert.strictEqual(NodeFS.readFileSync(lock, "utf8"), String(process.pid));
+        assert.isTrue((JSON.parse(NodeFS.readFileSync(running, "utf8")) as { background: boolean }).background);
+      }).pipe(Effect.scoped),
+    30_000,
   );
 });
 
