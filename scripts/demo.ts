@@ -37,19 +37,25 @@ for (const [id, name, color, goal, finishedWhen, quiet] of projects) {
   }
 }
 act(Rules.editProject("cave", { stoppedAt: "The second cave has walls but nothing in it.", asksForPullRequest: true, repoUrl: "https://github.com/example/cave" }));
-const add = (id: string, projectId: string | null, title: string, details = "") =>
-  act(Rules.createTask(state(), { title, projectId, details }, now - 3 * DAY_MS, id));
+const add = (id: string, projectId: string | null, title: string, details = "", parentId: string | null = null) =>
+  act(Rules.createTask(state(), { title, projectId, details, parentId }, now - 3 * DAY_MS, id));
 add("photos", "email", "Fix sending photos", "Large pictures time out after 30 seconds.");
 add("backup", "server", "Test one backup");
+add("second", "cave", "Second cave");
 add("save", "cave", "Save the game on exit");
 add("torch", "cave", "Make the lantern flicker");
 add("sound", "cave", "Water sounds in the second cave");
 add("wrap", "chords", "Wrap long lines on phones");
 add("search", "email", "Search inside attachments");
 add("disk", "server", "Warn when a disk is nearly full");
-add("bats", "cave", "Bats follow the lantern", "Only within 5 metres, and they stop when the light goes out.");
+add("map", "cave", "Draw the cave map", "", "second");
+add("walls", "cave", "Walls that look wet", "", "second");
+add("bats", "cave", "Bats follow the lantern", "Only within 5 metres, and they stop when the light goes out.", "second");
+add("sprite", "cave", "Bat sprite", "", "second");
+add("door", "cave", "Door between the caves", "", "second");
+for (const id of ["map", "walls"]) act(Rules.complete(state(), id, now - DAY_MS));
 add("done1", "cave", "Draw the first cave");
-act(Rules.complete("done1", now - 2 * DAY_MS));
+act(Rules.complete(state(), "done1", now - 2 * DAY_MS));
 act([{ kind: "task", id: "photos", fields: { place: "today", todaySince: new Date(now - 3 * DAY_MS).toISOString().slice(0, 10) } }]);
 act(Rules.putInToday(state(), "backup", now));
 act([
@@ -77,7 +83,7 @@ act(
   ),
 );
 act(Rules.createTask(state(), { title: "Water sounds in the second cave", projectId: "cave", noteId: "ideas" }, now, "sound0000000000a"));
-act(Rules.removeTask("sound", now));
+act(Rules.removeTask(state(), "sound", now));
 
 const write = (id: string, projectId: string | null, title: string, body: string, daysAgo: number, parentId: string | null = null, template = false) =>
   act(Rules.createNote(projectId, title, body, "PC", now - daysAgo * DAY_MS, id, { parentId, template }));
@@ -103,7 +109,7 @@ A cave under water. Swimming needs its own controls, and one small game has room
 
 </details>
 
-Next up is [[task:torch|Make the lantern flicker]].
+Next up is [[task:second|Second cave]], and then [[task:torch|Make the lantern flicker]].
 `,
   4,
 );
@@ -126,6 +132,16 @@ act(
     "A game for the four of us. You carry a lantern through three caves, and it’s finished when everyone has seen the ending.\n\n## How we work\n\nEverything about the caves is in [[levels|Level design]]. If something takes longer than an evening, it’s too big for this game.\n",
     "PC",
     now - 3 * DAY_MS,
+  ),
+);
+act(
+  Rules.savePlan(
+    state(),
+    "second",
+    [],
+    "A darker cave below the first one. The bats only leave you alone while you’re in the light of the lantern.\n\n## What it needs\n\n- One way in and one way out\n- A reason to look up\n- The mood from [[ideas|Ideas for the second cave]]\n",
+    "PC",
+    now - DAY_MS,
   ),
 );
 act(Rules.createLink(state(), "cave", { url: "https://freesound.org", title: "Sounds we may use" }, now));

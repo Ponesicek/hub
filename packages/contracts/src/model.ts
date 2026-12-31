@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -49,6 +49,7 @@ export const Project = Schema.Struct({
 });
 export type Project = typeof Project.Type;
 
+/** `t3` is "in progress", from when only T3 Code could be working on something. */
 export const Place = Schema.Literals(["inbox", "next", "today", "t3", "done"]);
 export type Place = typeof Place.Type;
 
@@ -80,6 +81,8 @@ export const Task = Schema.Struct({
   links: Schema.Array(WebUrl),
   place: Place,
   projectId: Schema.NullOr(Id),
+  /** The bigger task this one is part of. */
+  parentId: Schema.NullOr(Id),
   /** Position within its list. Fractional, so moving one task changes only that task. */
   order: Schema.String,
   /** In the Inbox this hides the task until then. Elsewhere it is a reminder. */
@@ -107,6 +110,8 @@ export const Note = Schema.Struct({
   projectId: Schema.NullOr(Id),
   /** The document this one is a page of. */
   parentId: Schema.NullOr(Id),
+  /** The big task whose plan this is. Such a document is in no list. */
+  taskId: Schema.NullOr(Id),
   title: Name,
   /** Not a document itself, but a text to start new ones from. */
   template: Schema.Boolean,
@@ -217,8 +222,8 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  * complete without them; every other field has to be there.
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
-  task: { documentIds: [] },
-  note: { parentId: null, template: false },
+  task: { documentIds: [], parentId: null },
+  note: { parentId: null, taskId: null, template: false },
   attachment: { noteId: null },
 };
 

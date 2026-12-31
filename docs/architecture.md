@@ -47,6 +47,12 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 - A project's own page is the document `home:<project id>`, so that two devices can't each start one. It's in no list.
 - A document with `template` set is a text to start others from.
 
+**Big tasks.** A task with a `parentId` is part of that task, and a task with parts is a big one. Nothing else marks it, so it stops being one when its last part leaves. There is one level. `domain/tasks.ts` answers every question about them, also when two devices put two tasks into each other.
+
+- Ask `placeOf` where a big task is, not its `place`: it's wherever its parts are furthest. Today and the counts hold the parts, never the big task.
+- Its plan is the document `plan:<task id>`, which starts from the task's details and replaces them. A line of it that becomes a task becomes a part.
+- Finishing, deleting or moving it to another project does the same to its parts. When the last part is done the hub only asks; "Not yet" is saved in `keptAt`.
+
 **What Markdown stores for the hub's own things.** A line that is a task ends in its id (`- [ ] Text ^id`). The box is drawn from the task's state, so finishing a task never edits the document. A link is `[[id|Title]]`, `[[task:id|Title]]` or `[[project:id|Name]]`: the id finds it, and the hub shows today's name. `plainMarkdown` replaces all of this for export and for T3 Code. Backlinks are read from the texts and stored nowhere.
 
 **New fields.** A record without one of its fields is incomplete and stays hidden. So a field added later needs its value for older records in `laterFields` (`contracts/model.ts`); it's filled in when a record is read, and nothing has to be migrated.
@@ -57,13 +63,15 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, then pulls everything after the cursor. The live socket carries only `{ head }`, which tells it when there's something to pull. A computer syncs with the cloud the same way, and marks which rows the cloud already has (`synced`).
 
-`SCHEMA_VERSION` goes up when a field is added. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know.
+`SCHEMA_VERSION` goes up when a field is added. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know. A client that's older than the server drops them too, for example a tab that stayed open during an update. So browsers and computers keep a cursor for each version, and a new version reads everything once.
 
 ## Handing a task to T3 Code
 
+The place `t3` means "in progress", whoever does it. Only a task with a `handoff` is T3 Code's; ask `isHandedOver`. What you start yourself has none, and the worker never looks at it.
+
 Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it. If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
 
-The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. After the task come the documents that belong to it. Then it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
+The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. A big task brings its plan and what's left of it; a part brings the plan of the whole, and is told to do only its part. After that come the documents that belong to it. Then it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
 
 While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 seconds and reads the pull requests from it. Merged finishes the task; closed without merging returns it to Next.
 

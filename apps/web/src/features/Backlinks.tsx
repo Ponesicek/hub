@@ -3,8 +3,8 @@ import { Link } from "@tanstack/react-router";
 import { FileText } from "lucide-react";
 
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { StatusIcon } from "~/components/status-icon.tsx";
 
+import { TaskIcon } from "./TaskIcon.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
 
 const line = "-mx-2 flex h-7.5 w-[calc(100%+1rem)] items-center gap-2 rounded-md px-2 text-left text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:h-11";
@@ -28,7 +28,7 @@ export const Backlinks = ({ links: { documents, projects, tasks } }: { readonly 
       ))}
       {tasks.map((task) => (
         <button key={task.id} type="button" onClick={() => openTask(task.id)} className={line}>
-          <StatusIcon place={task.place} /> <span className="truncate">{task.title}</span>
+          <TaskIcon task={task} /> <span className="truncate">{task.title}</span>
         </button>
       ))}
     </section>

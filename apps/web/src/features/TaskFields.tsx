@@ -1,7 +1,7 @@
 import * as Rules from "@hub/domain/rules";
 import type { TaskRec } from "@hub/domain/views";
 import { ImagePlus, Link2, X } from "lucide-react";
-import { useRef, useState, type ClipboardEvent, type DragEvent } from "react";
+import { useRef, useState, type ClipboardEvent, type DragEvent, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -28,11 +28,30 @@ export const pictureHandlers = (taskId: string) => ({
   },
 });
 
+const saveLinks = (task: TaskRec, links: ReadonlyArray<string>) => hub.act(Rules.editTask(task.id, { links }), "Changed links");
+
+/** The web addresses kept with a task. */
+export const TaskLinks = ({ task }: { readonly task: TaskRec }) =>
+  task.links.length > 0 && (
+    <ul className="mt-3">
+      {task.links.map((link) => (
+        <li key={link} className="group -mx-2 flex h-8 items-center gap-2 rounded-md px-2 hover:bg-hover pointer-coarse:h-11">
+          <Link2 size={15} className="shrink-0 text-fg-3" />
+          <a href={link} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-fg-2 hover:text-foreground hover:underline">
+            {link.replace(/^https?:\/\/(www\.)?/, "")}
+          </a>
+          <IconButton label="Remove link" size="icon-sm" className="hidden reveal:inline-flex" onClick={() => saveLinks(task, task.links.filter((item) => item !== link))}>
+            <X />
+          </IconButton>
+        </li>
+      ))}
+    </ul>
+  );
+
 /** A task's own content: its name, details, links and pictures, all edited in place. */
-export const TaskFields = ({ task }: { readonly task: TaskRec }) => {
+export const TaskFields = ({ task, plan }: { readonly task: TaskRec; /** Instead of the details, for a big task. */ readonly plan?: ReactNode }) => {
   const [addsLink, setAddsLink] = useState(false);
   const files = useRef<HTMLInputElement>(null);
-  const saveLinks = (links: ReadonlyArray<string>) => hub.act(Rules.editTask(task.id, { links }), "Changed links");
   return (
     <>
       <QuietField
@@ -43,7 +62,7 @@ export const TaskFields = ({ task }: { readonly task: TaskRec }) => {
         onSave={(title) => hub.act(Rules.editTask(task.id, { title }), "Renamed a task")}
         className="text-title font-semibold tracking-[-0.018em]"
       />
-      <QuietField
+      {plan ?? <QuietField
         key={`${task.id}-details`}
         label="Details"
         value={task.details}
@@ -51,23 +70,9 @@ export const TaskFields = ({ task }: { readonly task: TaskRec }) => {
         placeholder="Add details…"
         onSave={(details) => hub.act(Rules.editTask(task.id, { details }), "Changed details")}
         className="mt-2 min-h-12 text-base text-fg-2"
-      />
+      />}
       <Pictures taskId={task.id} />
-      {task.links.length > 0 && (
-        <ul className="mt-3">
-          {task.links.map((link) => (
-            <li key={link} className="group -mx-2 flex h-8 items-center gap-2 rounded-md px-2 hover:bg-hover pointer-coarse:h-11">
-              <Link2 size={15} className="shrink-0 text-fg-3" />
-              <a href={link} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate text-fg-2 hover:text-foreground hover:underline">
-                {link.replace(/^https?:\/\/(www\.)?/, "")}
-              </a>
-              <IconButton label="Remove link" size="icon-sm" className="hidden reveal:inline-flex" onClick={() => saveLinks(task.links.filter((item) => item !== link))}>
-                <X />
-              </IconButton>
-            </li>
-          ))}
-        </ul>
-      )}
+      <TaskLinks task={task} />
       {addsLink && (
         <form
           className="mt-3 flex gap-2"
@@ -76,7 +81,7 @@ export const TaskFields = ({ task }: { readonly task: TaskRec }) => {
             const text = String(new FormData(event.currentTarget).get("link") ?? "").trim();
             const link = /^https?:\/\//i.test(text) ? text : `https://${text}`;
             if (text !== "" && !URL.canParse(link)) return sayProblem("That isn't a web address.");
-            if (text !== "") saveLinks([...new Set([...task.links, link])]);
+            if (text !== "") saveLinks(task, [...new Set([...task.links, link])]);
             setAddsLink(false);
           }}
           onKeyDown={(event) => {

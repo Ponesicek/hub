@@ -1,7 +1,7 @@
 import { dayOf } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { inboxView, isOldInboxTask, taskAttachments, visibleProjects, type ProjectRec, type TaskRec } from "@hub/domain/views";
-import { Calendar, FileText, Paperclip, Plus, Trash2 } from "lucide-react";
+import { Bot, Calendar, FileText, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -10,7 +10,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { dialog, finish, handOver, remove, suggestionFor, toNote, toProject, toToday } from "../actions.ts";
+import { dialog, finish, handOver, remove, start, suggestionFor, toNote, toProject, toToday } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
@@ -57,6 +57,7 @@ const useDecisions = (task: TaskRec | undefined) => {
     choose: () => dialog.set({ type: "project", taskId: task.id, after: "next" }),
     move: (projectId: string) => toProject(task, projectId),
     today: () => toToday(task, suggested?.id ?? null),
+    start: () => start(task, suggested?.id ?? null),
     t3: () => handOver(task, suggested?.id ?? null),
     note: () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "note" }) : toNote(task, suggested.id)),
     later: () => dialog.set({ type: "date", taskId: task.id }),
@@ -124,7 +125,7 @@ const Triage = ({ task, projects, decide }: TriageProps) => {
       <div className="flex min-h-12 shrink-0 flex-wrap items-center gap-0.5 border-t bg-background px-4 py-2 max-md:sticky max-md:bottom-0 max-md:z-10 max-md:justify-between max-md:gap-0 max-md:px-2">
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.finish}><StatusIcon place="done" className="max-md:hidden" /> Done <KeyHint of="done" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.today}><StatusIcon place="today" className="max-md:hidden" /> Today <KeyHint of="today" /></Button>
-        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.t3}><StatusIcon place="t3" className="max-md:hidden" /> T3 Code <KeyHint of="t3" /></Button>
+        <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.t3}><Bot className="text-fg-3 max-md:hidden" /> T3 Code <KeyHint of="t3" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.note}><FileText className="text-fg-3 max-md:hidden" /> <span className="max-md:hidden">Document</span><span className="md:hidden">Doc</span> <KeyHint of="note" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.later}><Calendar className="text-fg-3 max-md:hidden" /> Later <KeyHint of="date" /></Button>
         <Button variant="ghost" className="max-md:px-1.75! max-[24rem]:px-1!" onClick={decide.remove}><Trash2 className="text-fg-3 max-md:hidden" /> Delete <KeyHint of="remove" /></Button>
@@ -160,6 +161,7 @@ export const InboxView = () => {
       : [
           ["accept", decide.accept, noTaskOpen],
           ["today", decide.today, noTaskOpen],
+          ["start", decide.start, noTaskOpen],
           ["t3", decide.t3, noTaskOpen],
           ["note", decide.note, noTaskOpen],
           ["project", decide.choose, noTaskOpen],

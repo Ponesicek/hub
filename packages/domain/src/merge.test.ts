@@ -66,7 +66,7 @@ describe("merging", () => {
     pc.act(editTask("bats", { title: "Bats follow the lamp" }), NOW + 1000);
     phone.act(editTask("bats", { details: "only within 5 metres" }), NOW + 2000);
     phone.act(editTask("bats", { title: "Bats fly to the lantern" }), NOW + 3000);
-    pc.act(complete("bats", NOW + 4000), NOW + 4000);
+    pc.act(complete(pc.state, "bats", NOW + 4000), NOW + 4000);
 
     const all = [...pc.sent, ...phone.sent];
     const results = Array.from({ length: 50 }, (_, seed) =>

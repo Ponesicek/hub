@@ -1,77 +1,47 @@
-import { backlinksTo, isHome, nameOf, titleOf } from "@hub/domain/notes";
-import type { Rec } from "@hub/domain/state";
+import { backlinksTo } from "@hub/domain/notes";
+import { bigOf, hasPlan, isHandedOver } from "@hub/domain/tasks";
 import { visibleProjects, type TaskRec } from "@hub/domain/views";
-import type { Place } from "@hub/contracts/model";
-import { Link } from "@tanstack/react-router";
-import { ArrowUpRight, Calendar, Check, FileText, Plus, Trash2, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import { useNavigate } from "@tanstack/react-router";
+import { Calendar, Check, Maximize2, Plus, Trash2, X } from "lucide-react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, setDocuments, toProject, toToday } from "../actions.ts";
+import { addSubTask, dialog, finish, handOver, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
 import { enterPane, returnToList } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
+import { useKeys } from "../ui/keys.ts";
+import { startAdding } from "./AddLine.tsx";
 import { Backlinks } from "./Backlinks.tsx";
+import { Plan, SubTasks } from "./BigTask.tsx";
+import { Property, T3Properties, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
-import { PullRequestLink, useOpenTask } from "./TaskRow.tsx";
+import { TaskIcon } from "./TaskIcon.tsx";
+import { useOpenTask } from "./TaskRow.tsx";
 
-const Property = ({ label, children }: { readonly label: string; readonly children: ReactNode }) => (
-  <div className="flex min-h-8 items-center pointer-coarse:min-h-11">
-    <dt className="w-24 shrink-0 text-fg-3">{label}</dt>
-    <dd className="flex min-w-0 flex-1 items-center">{children}</dd>
-  </div>
-);
-
-/** A project's own page opens as the project. */
-const DocumentLink = ({ note, name }: { readonly note: Rec<"note">; readonly name: string }) => {
-  const className = "-ml-2 flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground";
-  const content = <><FileText size={14} className="shrink-0 text-fg-3" /> <span className="truncate">{name}</span></>;
-  return isHome(note.id) ? (
-    <Link to="/projects/$projectId" params={{ projectId: note.projectId ?? "" }} className={className}>{content}</Link>
-  ) : (
-    <Link to="/documents/$noteId" params={{ noteId: note.id }} className={className}>{content}</Link>
-  );
-};
-
-const value = "-ml-2 max-w-full justify-start px-2 font-normal";
-
-const moveTo: Record<Exclude<Place, "inbox">, (task: TaskRec) => void> = {
-  next: (task) => (task.place === "done" ? reopen(task) : task.projectId === null ? dialog.set({ type: "project", taskId: task.id, after: "next" }) : putBack(task)),
-  today: (task) => toToday(task),
-  t3: (task) => handOver(task),
-  done: (task) => finish(task),
-};
-
-const T3Properties = ({ task }: { readonly task: TaskRec }) => {
-  const state = useHubState();
-  const { handoff, pullRequest } = task;
-  if (handoff === null || (task.place !== "t3" && handoff.threadUrl === null)) return null;
-  const device = state.device.get(handoff.deviceId)?.name ?? "your computer";
+/** The first sub-task makes a task a big one, which then has a list of them. */
+const AddSubTask = ({ task }: { readonly task: TaskRec }) => {
+  const [title, setTitle] = useState("");
   return (
-    <>
-      <Property label="Thread">
-        {handoff.threadUrl !== null ? (
-          <a href={handoff.threadUrl} target="_blank" rel="noreferrer" className="-ml-2 flex h-7 items-center gap-1 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground">
-            Open thread <ArrowUpRight size={14} />
-          </a>
-        ) : handoff.status === "failed" ? (
-          <span className="py-1.5 text-pretty text-destructive">{handoff.problem ?? "The thread didn’t start."}</span>
-        ) : (
-          <span className="text-fg-2">{handoff.status === "queued" ? `Starts when ${device} is online` : `Starting on ${device}`}</span>
-        )}
-      </Property>
-      {(pullRequest !== null || handoff.status === "started") && (
-        <Property label="Pull request">
-          {pullRequest === null ? <span className="text-fg-4">None yet</span> : <span className="-ml-1.5"><PullRequestLink pullRequest={pullRequest} long /></span>}
-        </Property>
-      )}
-    </>
+    <Property label="Sub-tasks">
+      <form
+        className="-ml-2 flex h-8 flex-1 items-center gap-1.5 rounded-md px-2 focus-within:bg-hover hover:bg-hover"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (title.trim() === "") return;
+          startAdding();
+          addSubTask(task, title.trim());
+        }}
+      >
+        <Plus size={14} className="shrink-0 text-fg-3" />
+        <input aria-label="New sub-task" placeholder="Add a sub-task" value={title} onChange={(event) => setTitle(event.target.value)} className="h-full min-w-0 flex-1 bg-transparent outline-none pointer-coarse:text-base" />
+      </form>
+    </Property>
   );
 };
 
@@ -79,6 +49,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
   const state = useHubState();
   const today = useToday();
   const open = useOpenTask();
+  const navigate = useNavigate();
   const panel = useRef<HTMLElement>(null);
   const task = state.task.get(taskId);
   const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
@@ -101,16 +72,16 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
     [],
   );
 
+  const openPage = () => void navigate({ to: "/tasks/$taskId", params: { taskId } });
+  useKeys([["open", openPage, () => task !== undefined && hasPlan(state, task)]]);
+
   if (task === undefined || task.deletedAt !== null) return null;
   const project = task.projectId === null ? undefined : state.project.get(task.projectId);
-  const note = task.noteId === null ? undefined : state.note.get(task.noteId);
-  const documents = task.documentIds.flatMap((id) => {
-    const item = state.note.get(id);
-    return item === undefined || item.deletedAt !== null ? [] : [item];
-  });
+  const big = bigOf(state, task);
   const found = backlinksTo(state, { kind: "task", id: taskId });
   const mentions = { ...found, documents: found.documents.filter((item) => item.id !== task.noteId) };
-  const canHandOver = task.place !== "done" && (task.place !== "t3" || task.handoff?.status === "failed");
+  const isPlanned = hasPlan(state, task);
+  const canHandOver = task.place !== "done" && !isHandedOver(task);
 
   return (
     <aside
@@ -126,30 +97,17 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
           {project !== undefined && <ProjectMark color={project.color} />}
           <span className="truncate">{project?.name ?? "Inbox"}</span>
         </span>
+        {isPlanned && <IconButton label="Open as a page" shortcut="open" onClick={openPage}><Maximize2 /></IconButton>}
         <IconButton label="Delete task" shortcut="remove" onClick={() => { open(undefined); remove(task); }}><Trash2 /></IconButton>
         <IconButton label="Close" shortcut="close" onClick={() => open(undefined)}><X /></IconButton>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 pt-5 pb-8 max-md:px-4">
-        <TaskFields task={task} />
+        <TaskFields task={task} {...(isPlanned ? { plan: <div className="mt-3"><Plan task={task} /></div> } : {})} />
+        {isPlanned && task.projectId !== null && <SubTasks task={task} inPanel />}
 
         <dl className="mt-5 border-t pt-3">
-          <Property label="Status">
-            <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" className={value} />}>
-                <StatusIcon place={task.place} failed={task.place === "t3" && task.handoff?.status === "failed"} /> {placeNames[task.place]}
-              </DropdownMenuTrigger>
-              <DropdownMenuContent>
-                {(["next", "today", "t3", "done"] as const).map((place) => (
-                  <DropdownMenuItem key={place} onSelect={() => place !== task.place && moveTo[place](task)}>
-                    <StatusIcon place={place} /> <span className="flex-1">{place === "t3" && task.place !== "t3" ? "Give to T3 Code" : placeNames[place]}</span>
-                    {place === task.place && <Check className="text-fg-2" />}
-                    <KeyHint of={({ next: "putBack", today: "today", t3: "t3", done: "done" } as const)[place]} />
-                  </DropdownMenuItem>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </Property>
+          <TaskStatus task={task} />
           <Property label="Project">
             <DropdownMenu>
               <DropdownMenuTrigger render={<Button variant="ghost" className={value} />}>
@@ -165,38 +123,27 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
               </DropdownMenuContent>
             </DropdownMenu>
           </Property>
+          {big !== undefined && (
+            <Property label="Part of">
+              <Button variant="ghost" className={value} onClick={() => open(big.id)}><TaskIcon task={big} /> <span className="truncate">{big.title}</span></Button>
+            </Property>
+          )}
           <Property label="Reminder">
             <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "date", taskId: task.id })}>
               <Calendar className="text-fg-3" /> {task.date === null ? <span className="text-fg-4">Set a date</span> : dayLabel(task.date, today)}
             </Button>
           </Property>
           <T3Properties task={task} />
-          {note !== undefined && note.deletedAt === null && (
-            <Property label="Written in">
-              <DocumentLink note={note} name={nameOf(state, note)} />
-            </Property>
-          )}
-          <div className="flex min-h-8 items-start pointer-coarse:min-h-11">
-            <dt className="flex h-8 w-24 shrink-0 items-center text-fg-3 pointer-coarse:h-11">Documents</dt>
-            <dd className="min-w-0 flex-1 pt-0.5">
-              {documents.map((item) => (
-                <span key={item.id} className="group flex items-center">
-                  <DocumentLink note={item} name={titleOf(item)} />
-                  <IconButton label={`Take ${titleOf(item)} off the task`} size="icon-sm" className="hidden reveal:inline-flex" onClick={() => setDocuments(task, task.documentIds.filter((id) => id !== item.id))}><X /></IconButton>
-                </span>
-              ))}
-              <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "add-document", taskId: task.id })}>
-                <Plus className="text-fg-3" /> <span className="text-fg-4">Add a document</span>
-              </Button>
-            </dd>
-          </div>
+          <WrittenIn task={task} />
+          <TaskDocuments task={task} />
+          {!isPlanned && big === undefined && task.projectId !== null && task.place !== "done" && <AddSubTask task={task} />}
         </dl>
         <Backlinks links={mentions} />
       </div>
 
       <div className="border-t safe-bottom">
         <div className="flex h-12 items-center gap-1.5 px-4 max-md:h-16">
-          {canHandOver && <Button onClick={() => handOver(task)}>{task.place === "t3" ? "Try again" : "Give to T3 Code"}</Button>}
+          {canHandOver && <Button onClick={() => handOver(task)}>{task.place === "t3" && task.handoff !== null ? "Try again" : "Give to T3 Code"}</Button>}
           {task.place === "done" ? (
             <Button variant="outline" onClick={() => reopen(task)}>Reopen <KeyHint of="done" /></Button>
           ) : (

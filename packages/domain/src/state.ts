@@ -49,14 +49,22 @@ export const applyDeltas = (replica: Replica, deltas: ReadonlyArray<Delta>): Rep
   return { state: { ...replica.state, ...touched } as HubState, entries };
 };
 
-/** Gives a rule's changes their clocks. One clock covers the whole action. */
+/**
+ * Gives a rule's changes their clocks. One clock covers the whole action, so changes to the same
+ * record become one: with equal clocks the first value of a field would win instead of the last.
+ */
 export const stamp = (
   changes: ReadonlyArray<Change>,
   clock: ClockSource,
   now: number,
 ): ReadonlyArray<Delta> => {
   const at = clock.next(now);
-  return changes.map((change) => ({
+  const byRecord = new Map<string, Change>();
+  for (const change of changes) {
+    const key = entryKey(change.kind, change.id);
+    byRecord.set(key, { ...change, fields: { ...byRecord.get(key)?.fields, ...change.fields } } as Change);
+  }
+  return [...byRecord.values()].map((change) => ({
     ...change,
     clocks: Object.fromEntries(Object.keys(change.fields).map((name) => [name, at])),
   })) as ReadonlyArray<DeltaOf<Kind>>;

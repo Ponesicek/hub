@@ -1,5 +1,6 @@
 import { nameOf, noteBody, plainMarkdown } from "./notes.ts";
 import type { HubState, Rec } from "./state.ts";
+import { bigOf, openSubTasks, plainPlan, planOf } from "./tasks.ts";
 
 /** Tells the agent, which knows nothing about the hub, where the task comes from and what it's part of. */
 const background = (project: Rec<"project"> | undefined): string => {
@@ -16,29 +17,48 @@ const background = (project: Rec<"project"> | undefined): string => {
     : `${part} About the project, as background and not as extra work:\n${facts.join("\n")}`;
 };
 
-/** The documents T3 Code gets with a task: the one it was written in, and those added to it. */
+/** The documents T3 Code gets with a task: the one it was written in, and those added to it or to its big task. */
 export const documentsFor = (state: HubState, task: Rec<"task">): ReadonlyArray<Rec<"note">> =>
-  [...new Set([...(task.noteId === null ? [] : [task.noteId]), ...task.documentIds])].flatMap((id) => {
+  [...new Set([...(task.noteId === null ? [] : [task.noteId]), ...task.documentIds, ...(bigOf(state, task)?.documentIds ?? [])])].flatMap((id) => {
     const note = state.note.get(id);
     return note === undefined || note.deletedAt !== null ? [] : [note];
   });
+
+/** Every text of the hub's that goes with a task. Their pictures have to be there too. */
+export const textsFor = (state: HubState, task: Rec<"task">): ReadonlyArray<string> => {
+  const big = bigOf(state, task);
+  return [planOf(state, task), ...(big === undefined ? [] : [planOf(state, big)]), ...documentsFor(state, task).map((note) => noteBody(state, note.id))];
+};
+
+/** What the rest of a big task is about, for someone who does only one part. */
+const around = (big: Rec<"task">, plan: string): string => {
+  const part = `This is one part of a bigger task, "${big.title}". Do only this part.`;
+  return plan === "" ? part : `${part} The plan for all of it, as background:\n\n${plan}`;
+};
+
+const withDetails = ({ title, details }: Rec<"task">): string =>
+  details.trim() === "" ? title : `${title}\n${details.trim().replace(/^(?=.)/gm, "  ")}`;
 
 /** The first message of a T3 Code thread. Its first line becomes the thread's title, so the task goes first. */
 export const handoffMessage = (
   state: HubState,
   task: Rec<"task">,
   pictures: ReadonlyArray<string>,
-  /** Where the pictures in the documents are on this computer, by hash. */
+  /** Where the pictures in the texts are on this computer, by hash. */
   documentPictures: ReadonlyMap<string, string> = new Map(),
 ): string => {
   const project = task.projectId === null ? undefined : state.project.get(task.projectId);
+  const big = bigOf(state, task);
+  const plan = (item: Rec<"task">) => plainPlan(state, item, (hash) => documentPictures.get(hash)).trim();
   const list = (title: string, items: ReadonlyArray<string>) =>
     items.length === 0 ? "" : `${title}\n${items.map((item) => `- ${item}`).join("\n")}`;
   return [
     task.title,
-    task.details.trim(),
+    plan(task),
+    list("What's left to do:", openSubTasks(state, task.id).map(withDetails)),
     list("Links:", task.links),
     list("Pictures (local files):", pictures),
+    big === undefined ? "" : around(big, plan(big)),
     ...documentsFor(state, task).map((note) => {
       const text = plainMarkdown(state, noteBody(state, note.id), (hash) => documentPictures.get(hash)).trim();
       const opening = note.id === task.noteId ? `This task comes from my document "${nameOf(state, note)}":` : `A document that belongs to this task, "${nameOf(state, note)}":`;

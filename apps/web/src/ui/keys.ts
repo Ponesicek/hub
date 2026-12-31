@@ -26,9 +26,12 @@ export const keys = define({
 
   done: { hotkey: "Space", name: "Done", needsPlace: true },
   today: { hotkey: "T", name: "Put in Today" },
+  start: { hotkey: "W", name: "Put in progress" },
   t3: { hotkey: "A", name: "Give to T3 Code" },
   putBack: { hotkey: "B", name: "Put back in Next" },
   project: { hotkey: "P", name: "Move to a project" },
+  into: { hotkey: "M", name: "Make part of a bigger task" },
+  fold: { hotkey: hotkey(["Z", "A"]), name: "Show or hide sub-tasks" },
   date: { hotkey: "S", name: "Set a date" },
   edit: { hotkey: "I", name: "Edit" },
   remove: { hotkey: hotkey({ default: ["D", "D"], alternates: ["Delete"] }), name: "Delete" },

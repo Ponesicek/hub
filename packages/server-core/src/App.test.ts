@@ -200,7 +200,7 @@ describe("backups", () => {
         yield* records.push([
           ...write(Rules.editTask("a", { title: "changed" })),
           ...write(Rules.saveNote("note", version, "ruined", "PC", NOW)),
-          ...write(Rules.complete("w", NOW)),
+          ...write(Rules.complete(emptyState, "w", NOW)),
           ...write(Rules.createTask(emptyState, { title: "newer" }, NOW, "b")),
         ]);
         yield* maintenance.restore(backup.name);

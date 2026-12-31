@@ -8,9 +8,9 @@ import { type EditorElementProps, EditorElement, useEditor, useElementSelected, 
 import { useId, type ReactNode } from "react";
 
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { StatusIcon } from "~/components/status-icon.tsx";
 
 import { hub, useHubState } from "../../hub.ts";
+import { TaskIcon } from "../TaskIcon.tsx";
 import { useEditorActions } from "./context.ts";
 import { CheckMark, useIsDone } from "./hub-task.tsx";
 import { TableTools } from "./TableTools.tsx";
@@ -82,6 +82,11 @@ export const WebLink = (props: EditorElementProps) => {
   );
 };
 
+const LinkedTask = ({ id }: { readonly id: string }) => {
+  const task = useHubState().task.get(id);
+  return task === undefined ? null : <TaskIcon task={task} />;
+};
+
 /** A link to a document, a task or a project, always with its name of today. */
 export const HubLink = (props: EditorElementProps) => {
   const { ref, alias } = props.element as { ref?: string; alias?: string };
@@ -118,7 +123,7 @@ export const HubLink = (props: EditorElementProps) => {
           {name === undefined ? (
             <FileX className="text-fg-4" />
           ) : target.kind === "task" ? (
-            <StatusIcon place={state.task.get(target.id)?.place ?? "next"} />
+            <LinkedTask id={target.id} />
           ) : target.kind === "project" ? (
             <span className="self-center"><ProjectMark color={state.project.get(target.id)?.color} /></span>
           ) : (

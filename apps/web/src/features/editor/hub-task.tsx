@@ -1,4 +1,5 @@
 /** A line that is a task of the hub: `- [ ] Text ^id` in Markdown, and a chip after the text here. */
+import { placeOf } from "@hub/domain/tasks";
 import {
   type Editor,
   type ElementNode,
@@ -60,7 +61,8 @@ export const taskIdOf = (block: ElementNode): string | undefined => {
 
 const TaskChip = (props: EditorElementProps) => {
   const id = String((props.element as { taskId?: unknown }).taskId ?? "");
-  const found = useHubState().task.get(id);
+  const state = useHubState();
+  const found = state.task.get(id);
   const { onOpen } = useEditorActions();
   const task = found?.deletedAt === null ? found : undefined;
   return (
@@ -74,7 +76,7 @@ const TaskChip = (props: EditorElementProps) => {
         onClick={() => onOpen(id)}
         className="ml-2 rounded-sm bg-selected px-1.5 align-[0.08em] text-xs leading-5 text-fg-3 select-none enabled:hover:text-foreground"
       >
-        {task === undefined ? "Deleted" : placeNames[task.place]}
+        {task === undefined ? "Deleted" : placeNames[placeOf(state, task)]}
       </button>
       {props.children}
     </EditorElement>

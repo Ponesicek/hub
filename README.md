@@ -1,6 +1,6 @@
 # Hub
 
-The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there.
+The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there. When you do it yourself, press `W` to put it in progress.
 
 - **Desktop app** for Windows and Linux. It works without internet and without an account.
 - **Phone**, once you put the hub on Cloudflare. It's a web app you add to your home screen, and it works offline too.
@@ -26,6 +26,12 @@ Your data is in `~/.hub`. Set `HUB_HOME` to use another folder.
 ### If Ctrl Shift Space does nothing
 
 Some Linux desktops don't let programs register shortcuts. Add a shortcut in your system's settings that runs the app with `--capture`.
+
+### Big tasks
+
+When a task turns out too big for one go, open it and add a sub-task. It then has a plan, its sub-tasks and how many are done, beside the list or, with `Enter` once more, on a page of its own. In the project it's one line that you can fold with `z a`, and Today shows its sub-tasks with its name beside them. Press `m` on a task to make it part of a bigger one.
+
+T3 Code gets the plan along with a sub-task. Give it the big task, and it gets everything that's left.
 
 ### Documents and project pages
 

@@ -4,16 +4,18 @@ import { newId } from "@hub/domain/ids";
 import * as Rules from "@hub/domain/rules";
 import { asTemplate, noteBody, titleOf } from "@hub/domain/notes";
 import type { HubState, Rec } from "@hub/domain/state";
+import { isBig, isHandedOver, openSubTasks } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
 import { colors } from "~/components/project-mark.tsx";
 
+import { count } from "./ui/format.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
 import { makeCell } from "./ui/store.ts";
 
 /** What a task was waiting for while you choose its project. */
-export type AfterProject = "next" | "today" | "t3" | "note";
+export type AfterProject = "next" | "today" | "start" | "t3" | "note";
 
 export type DialogState =
   | { readonly type: "capture" }
@@ -24,6 +26,7 @@ export type DialogState =
   | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
+  | { readonly type: "into"; readonly taskId: string }
   | { readonly type: "pause"; readonly projectId: string }
   | { readonly type: "move-document"; readonly noteId: string }
   | { readonly type: "add-document"; readonly taskId: string }
@@ -39,8 +42,9 @@ const now = Date.now;
 const refresh = (task: TaskRec): TaskRec => state().task.get(task.id) ?? task;
 
 export const finish = (task: TaskRec): void => {
-  hub.act(Rules.complete(task.id, now()), task.title);
-  sayDone("Done");
+  const left = openSubTasks(state(), task.id).length;
+  hub.act(Rules.complete(state(), task.id, now()), task.title);
+  sayDone(left === 0 ? "Done" : `Done, with ${count(left, "open sub-task")}`);
   if (task.projectId !== null) stoppedQuestion.set(task.projectId);
 };
 
@@ -59,13 +63,20 @@ export const toToday = (task: TaskRec, projectId = task.projectId): void => {
     dialog.set({ type: "project", taskId: task.id, after: "today" });
     return;
   }
+  if (isBig(state(), task.id)) {
+    // Today holds what you can do in one go, so the next step goes there.
+    const step = openSubTasks(state(), task.id).find((sub) => sub.place === "next");
+    if (step === undefined) say("It has no sub-task waiting in Next");
+    else toToday(step);
+    return;
+  }
   if (task.place === "today") return;
   if (Rules.todayIsFull(state())) {
     dialog.set({ type: "swap", taskId: task.id, projectId });
     return;
   }
   hub.act(Rules.putInToday(state(), task.id, now(), { projectId }), `Moved ${task.title} to Today`);
-  sayDone("Added to Today");
+  sayDone(task.parentId === null ? "Added to Today" : `“${task.title}” is in Today`);
 };
 
 export const swapToday = (taskId: string, replacing: string, projectId?: string): void => {
@@ -87,6 +98,16 @@ export const toNote = (task: TaskRec, projectId: string | null): void => {
   hub.act(Rules.inboxToNote(state(), task.id, projectId, authorName(), now()), `Saved ${task.title} as a document`);
   const name = projectId === null ? undefined : state().project.get(projectId)?.name;
   sayDone(name === undefined ? "Saved as a document" : `Saved as a document in ${name}`);
+};
+
+export const addSubTask = (big: TaskRec, title: string): void => hub.act(Rules.createTask(state(), { title, parentId: big.id }, now()), `Added ${title}`);
+
+/** Makes a task part of a bigger one, or lets it stand on its own again. */
+export const putInto = (task: TaskRec, big: TaskRec | undefined): void => {
+  const changes = big === undefined ? Rules.takeOut(state(), task.id) : Rules.putInto(state(), task.id, big.id);
+  if (changes.length === 0) return;
+  hub.act(changes, `Moved ${task.title}`);
+  sayDone(big === undefined ? "It stands on its own now" : `Now part of ${big.title}`);
 };
 
 /** Starts an empty document and returns its id, for the caller to open. */
@@ -111,10 +132,21 @@ export const removeDocument = (note: Rec<"note">): void => {
 export const setDocuments = (task: TaskRec, documentIds: ReadonlyArray<string>): void =>
   hub.act(Rules.editTask(task.id, { documentIds }), "Changed a task’s documents");
 
+/** Marks a task as something you're working on yourself. */
+export const start = (task: TaskRec, projectId = task.projectId): void => {
+  if (projectId === null) {
+    dialog.set({ type: "project", taskId: task.id, after: "start" });
+    return;
+  }
+  const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
+  hub.act([...move, ...Rules.start(state(), task.id)], `Started ${task.title}`);
+  sayDone("In progress");
+};
+
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */
 export const handOver = (given: TaskRec, projectId = given.projectId): void => {
   const task = refresh(given);
-  if (task.place === "t3" && task.handoff?.status !== "failed") return;
+  if (isHandedOver(task)) return;
   if (projectId === null) {
     dialog.set({ type: "project", taskId: task.id, after: "t3" });
     return;
@@ -137,11 +169,12 @@ export const chooseProject = (task: TaskRec, projectId: string | null, after: Af
   else if (projectId === null) return;
   else if (after === "next") toProject(task, projectId);
   else if (after === "today") toToday(task, projectId);
+  else if (after === "start") start(task, projectId);
   else handOver(task, projectId);
 };
 
 export const remove = (task: TaskRec): void => {
-  hub.act(Rules.removeTask(task.id, now()), `Deleted ${task.title}`);
+  hub.act(Rules.removeTask(state(), task.id, now()), `Deleted ${task.title}`);
   sayDone("Moved to the bin");
 };
 
@@ -234,7 +267,7 @@ export const openProjectFolder = (project: ProjectRec): void => {
 
 export const carryOn = (project: ProjectRec): void => {
   const full = Rules.todayIsFull(state());
-  const top = Rules.nextTasks(state(), project.id)[0];
+  const top = Rules.nextUp(state(), project.id)[0];
   hub.act(Rules.carryOn(state(), project.id, now()), `Carried on with ${project.name}`);
   if (top === undefined) say(`${project.name} is active. It has no tasks in Next yet.`);
   else if (full) say(`${project.name} is active. Today is full, so its top task stays in Next.`);

@@ -23,7 +23,7 @@ interface Pick {
 }
 
 /** Type a few letters and choose. */
-const PickDialog = ({ title, placeholder, picks, onClose }: { readonly title: string; readonly placeholder: string; readonly picks: ReadonlyArray<Pick>; readonly onClose: () => void }) => {
+export const PickDialog = ({ title, placeholder, picks, onClose }: { readonly title: string; readonly placeholder: string; readonly picks: ReadonlyArray<Pick>; readonly onClose: () => void }) => {
   const [query, setQuery] = useState("");
   const terms = query.toLowerCase().split(/\s+/).filter((term) => term !== "");
   const found = picks.filter((pick) => terms.every((term) => `${pick.title} ${pick.hint ?? ""}`.toLowerCase().includes(term)));

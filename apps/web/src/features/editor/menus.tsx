@@ -1,5 +1,7 @@
-import { targetText, titleOf } from "@hub/domain/notes";
-import { search } from "@hub/domain/views";
+import { documentsOf, homeId, isHome, isPlan, planId, targetText, titleOf } from "@hub/domain/notes";
+import { liveTasks } from "@hub/domain/rules";
+import { bigOf, placeOf } from "@hub/domain/tasks";
+import { search, type SearchResult } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { ChevronRight, CircleDot, Code, FilePlus, FileText, Heading1, Heading2, Heading3, ImagePlus, Link2, List, ListOrdered, Minus, SquareCheck, Table, TextQuote, Type } from "lucide-react";
 import {
@@ -21,11 +23,11 @@ import { openComboboxTrigger } from "platejs/react";
 import { tableUpsert } from "platejs/table";
 
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { StatusIcon } from "~/components/status-icon.tsx";
 
 import { newDocument } from "../../actions.ts";
 import { hub, useHubState } from "../../hub.ts";
 import { say } from "../../ui/toast.ts";
+import { TaskIcon } from "../TaskIcon.tsx";
 import { useEditorActions } from "./context.ts";
 import { lineToTask } from "./hub-task.tsx";
 import { choosePictures } from "./pictures.ts";
@@ -33,13 +35,15 @@ import { Popup, type Choice } from "./Popup.tsx";
 
 const select = { select: true } as const;
 
-/** Where a page made from inside this document goes: inside it, or in the project whose own page it is. */
+/** Where a page made from inside this document goes: inside it, or in the project if it's the page of a project or a task. */
 const useNewPage = () => {
   const { noteId } = useEditorActions();
   return () => {
-    const note = hub.store.state.note.get(noteId);
-    const projectId = noteId.startsWith("home:") ? noteId.slice("home:".length) : (note?.projectId ?? null);
-    return newDocument(projectId, noteId.startsWith("home:") || note?.template === true ? null : noteId);
+    const { note: notes, task } = hub.store.state;
+    if (isHome(noteId)) return newDocument(noteId.slice(homeId("").length));
+    if (isPlan(noteId)) return newDocument(task.get(noteId.slice(planId("").length))?.projectId ?? null);
+    const note = notes.get(noteId);
+    return newDocument(note?.projectId ?? null, note?.template === true ? null : noteId);
   };
 };
 
@@ -81,7 +85,7 @@ export const SlashMenu = (props: EditableSiblingProps) => {
         // After the link is saved here, so both arrive together.
         after: () => setTimeout(() => void navigate({ to: "/documents/$noteId", params: { noteId: created.id } }), 0),
       },
-      { id: "link", title: "Link to…", words: "link document task project mention page", icon: <Link2 />, hint: "[[", group: "Hub", pick: () => undefined, after: (editor) => void openComboboxTrigger(editor as never, "[[") },
+      { id: "link", title: "Link a task or document", words: "link to document task project mention page", icon: <Link2 />, hint: "[[", group: "Hub", pick: () => undefined, after: (editor) => void openComboboxTrigger(editor as never, "[[") },
       block("Text", "text paragraph plain", <Type />, (tx) => void blocksReset(tx, { unset: ["listType", "listId", "checked", "indent", "listStart"] } as never)),
       block("Heading 1", "heading h1 title", <Heading1 />, (tx) => void headingUpsert(tx, { level: 1 }, select), "#"),
       block("Heading 2", "heading h2", <Heading2 />, (tx) => void headingUpsert(tx, { level: 2 }, select), "##"),
@@ -122,23 +126,35 @@ export const LinkMenu = (props: EditableSiblingProps) => {
   };
   const choices = (query: string): ReadonlyArray<Choice> => {
     const typed = query.trim();
-    const results =
+    const own = isHome(noteId) || isPlan(noteId) ? noteId.slice(noteId.indexOf(":") + 1) : noteId;
+    const here = isHome(noteId) ? own : isPlan(noteId) ? state.task.get(own)?.projectId : state.note.get(noteId)?.projectId;
+    // Before you type: what you wrote last, and what there is to do in this project.
+    const results: ReadonlyArray<SearchResult & { readonly group?: string }> =
       typed === ""
-        ? [...state.note.values()]
-            .filter((note) => note.deletedAt === null && !note.template && !note.id.startsWith("home:"))
-            .sort((a, b) => b.createdAt - a.createdAt)
-            .map((note) => ({ kind: "note" as const, id: note.id, title: titleOf(note), projectId: note.projectId, place: "note" }))
-        : search(state, typed, 12);
-    const found = results
-      .filter((item) => item.id !== noteId)
-      .slice(0, 8)
-      .map((item): Choice => ({
+        ? [
+            ...[...documentsOf(state).byId.values()]
+              .filter(({ note }) => note.id !== own)
+              .sort((a, b) => b.editedAt - a.editedAt)
+              .slice(0, 4)
+              .map(({ note }) => ({ kind: "note" as const, id: note.id, title: titleOf(note), projectId: note.projectId, place: "note", group: "Documents" })),
+            ...liveTasks(state)
+              .filter((task) => task.id !== own && task.projectId !== null && task.projectId === here && placeOf(state, task) !== "done")
+              .slice(0, 6)
+              .map((task) => ({ kind: "task" as const, id: task.id, title: task.title, projectId: task.projectId, place: task.place, group: "Tasks" })),
+          ]
+        : search(state, typed, 12).filter((item) => item.id !== own).slice(0, 8);
+    const found = results.map((item): Choice => {
+      const task = item.kind === "task" ? state.task.get(item.id) : undefined;
+      const project = state.project.get(item.projectId ?? "");
+      return {
         id: `${item.kind}:${item.id}`,
         title: item.title,
-        hint: item.kind === "project" ? "Project" : state.project.get(item.projectId ?? "")?.name,
-        icon: item.kind === "note" ? <FileText /> : item.kind === "project" ? <ProjectMark color={state.project.get(item.id)?.color} /> : <StatusIcon place={item.place as "next"} />,
+        ...(item.group === undefined ? {} : { group: item.group }),
+        hint: item.kind === "project" ? "Project" : ((task === undefined ? undefined : bigOf(state, task)?.title) ?? project?.name),
+        icon: item.kind === "note" ? <FileText /> : task === undefined ? <ProjectMark color={project?.color} /> : <TaskIcon task={task} />,
         pick: insert(targetText({ kind: item.kind, id: item.id }), item.title),
-      }));
+      };
+    });
     // `@` is also just a sign: after a space without a match, leave the text alone.
     if (typed === "" || (found.length === 0 && /\s$/.test(query))) return found;
     return [

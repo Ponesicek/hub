@@ -1,6 +1,7 @@
 import { addDays, parseDay } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
+import { bigOf } from "@hub/domain/tasks";
 import { visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, FileText } from "lucide-react";
@@ -22,6 +23,7 @@ import { useKeys, useNumbers } from "../ui/keys.ts";
 import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { AddDocumentDialog, LinkDialog, MoveDocumentDialog } from "./DocumentDialogs.tsx";
+import { IntoDialog } from "./IntoDialog.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
 const close = () => {
@@ -77,6 +79,7 @@ const SwapDialog = ({ taskId, projectId }: Extract<DialogState, { type: "swap" }
 const titles: Record<AfterProject, string> = {
   next: "Which project?",
   today: "Which project is it for?",
+  start: "Which project is it for?",
   t3: "Which project should T3 Code work in?",
   note: "Which project should the document go in?",
 };
@@ -186,6 +189,8 @@ const FolderDialog = ({ projectId, handOver: taskId }: Extract<DialogState, { ty
 const SplitDialog = ({ taskId }: Extract<DialogState, { type: "split" }>) => {
   const state = useHubState();
   const [text, setText] = useState("");
+  const task = state.task.get(taskId);
+  const big = task === undefined ? undefined : bigOf(state, task);
   return (
     <Modal onClose={close} title="Split it up">
       <form
@@ -199,7 +204,7 @@ const SplitDialog = ({ taskId }: Extract<DialogState, { type: "split" }>) => {
           sayDone("The parts are at the top of Next");
         }}
       >
-        <p className="text-fg-3">Write the smaller steps of “{state.task.get(taskId)?.title}”, one on each line. They replace it.</p>
+        <p className="text-fg-3">Write the smaller steps of “{task?.title}”, one on each line. {big === undefined ? "They become its sub-tasks." : `They replace it in “${big.title}”.`}</p>
         <textarea aria-label="Smaller steps" value={text} onChange={(event) => setText(event.target.value)} rows={5} className="w-full resize-y rounded-md border border-input bg-control px-2.5 py-2 outline-none focus-visible:border-ring focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:text-base" />
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={close}>Cancel</Button>
@@ -313,6 +318,8 @@ export const Dialogs = () => {
       return <PauseDialog {...current} />;
     case "move-document":
       return <MoveDocumentDialog {...current} onClose={close} />;
+    case "into":
+      return <IntoDialog {...current} onClose={close} />;
     case "add-document":
       return <AddDocumentDialog {...current} onClose={close} />;
     case "link":

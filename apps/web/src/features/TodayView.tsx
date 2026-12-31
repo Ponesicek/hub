@@ -1,5 +1,6 @@
 import { liveTasks, settingsOf } from "@hub/domain/rules";
-import { taskAttachments, todayView } from "@hub/domain/views";
+import { bigOf, progressOf } from "@hub/domain/tasks";
+import { taskAttachments, todayView, type TaskRec } from "@hub/domain/views";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Moon, Settings } from "lucide-react";
 import { useMemo } from "react";
@@ -24,6 +25,11 @@ export const TodayView = () => {
     [state, today],
   );
   const projectOf = (id: string | null) => state.project.get(id ?? "");
+  const bigNameOf = (task: TaskRec) => bigOf(state, task)?.title;
+  const progressIn = (task: TaskRec) => {
+    const progress = progressOf(state, task.id);
+    return progress === undefined ? {} : { progress };
+  };
   const picturesOf = (id: string) => taskAttachments(state, id).length;
 
   return (
@@ -66,6 +72,7 @@ export const TodayView = () => {
                 <TaskRow
                   task={task}
                   project={projectOf(task.projectId)}
+                  partOf={bigNameOf(task)}
                   pictures={picturesOf(task.id)}
                   note={day > 1 && !stuck && `Day ${day}`}
                 />
@@ -101,7 +108,7 @@ export const TodayView = () => {
           {view.inT3.length > 0 && (
             <Group icon={<StatusIcon place="t3" />} title="In progress" count={view.inT3.length}>
               {view.inT3.map((task) => (
-                <TaskRow key={task.id} task={task} project={projectOf(task.projectId)} pictures={picturesOf(task.id)} />
+                <TaskRow key={task.id} task={task} project={projectOf(task.projectId)} partOf={bigNameOf(task)} pictures={picturesOf(task.id)} {...progressIn(task)} />
               ))}
             </Group>
           )}
@@ -109,7 +116,7 @@ export const TodayView = () => {
           {view.next.length > 0 && (
             <Group icon={<StatusIcon place="next" />} title="Next" aside={<span className="text-xs text-fg-3">The top two of each project</span>}>
               {view.next.flatMap(({ project, tasks }) =>
-                tasks.map((task) => <TaskRow key={task.id} task={task} project={project} pictures={picturesOf(task.id)} />),
+                tasks.map((task) => <TaskRow key={task.id} task={task} project={project} partOf={bigNameOf(task)} pictures={picturesOf(task.id)} {...progressIn(task)} />),
               )}
             </Group>
           )}

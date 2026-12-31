@@ -11,6 +11,7 @@ import { InboxView } from "./features/InboxView.tsx";
 import { ProjectsView } from "./features/ProjectsView.tsx";
 import { ProjectHistory, ProjectOverview, ProjectTasks } from "./features/ProjectView.tsx";
 import { Shell } from "./features/Shell.tsx";
+import { TaskPage } from "./features/TaskPage.tsx";
 import { TodayView } from "./features/TodayView.tsx";
 
 
@@ -47,6 +48,14 @@ const projectHistory = createRoute({
   component: () => {
     const { projectId } = projectHistory.useParams();
     return <ProjectHistory key={projectId} projectId={projectId} />;
+  },
+});
+const task = createRoute({
+  getParentRoute: () => shell,
+  path: "/tasks/$taskId",
+  component: () => {
+    const { taskId } = task.useParams();
+    return <TaskPage key={taskId} taskId={taskId} />;
   },
 });
 const documents = createRoute({ getParentRoute: () => shell, path: "/documents", component: DocumentsView });
@@ -92,7 +101,7 @@ const capture = createRoute({
 });
 
 export const router = createRouter({
-  routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, projectTasks, projectHistory, documents, document, note, settings, bin]), capture]),
+  routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, projectTasks, projectHistory, task, documents, document, note, settings, bin]), capture]),
   defaultPreload: false,
   scrollRestoration: true,
   scrollToTopSelectors: ["#page"],

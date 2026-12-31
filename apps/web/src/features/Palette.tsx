@@ -1,4 +1,5 @@
 import type { Place } from "@hub/contracts/model";
+import { bigOf } from "@hub/domain/tasks";
 import { search, visibleProjects, type SearchResult } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Moon, Play, Plus, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
@@ -6,7 +7,7 @@ import { useMemo, useState, type ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
+import { placeNames } from "~/components/status-icon.tsx";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "~/components/ui/command.tsx";
 
 import { carryOn, dialog, drop, newDocument, openProjectFolder, resume } from "../actions.ts";
@@ -15,6 +16,7 @@ import { currentId } from "../ui/cursor.ts";
 import { useKeys, type KeyId } from "../ui/keys.ts";
 import { makeCell } from "../ui/store.ts";
 import { undoLast } from "../ui/toast.ts";
+import { TaskIcon } from "./TaskIcon.tsx";
 import { useTaskActions } from "./TaskMenu.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
 
@@ -103,20 +105,22 @@ const PaletteContent = () => {
       else if (result.kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: result.id } });
       else void navigate({ to: "/documents/$noteId", params: { noteId: result.id } });
     };
-    const found = search(state, query).map((result): Entry => {
+    const matches = search(state, query).map((result): Entry => {
       const project = state.project.get(result.projectId ?? "");
       const place = result.place as Place;
+      const found = result.kind === "task" ? state.task.get(result.id) : undefined;
+      const big = found === undefined ? undefined : bigOf(state, found);
       return {
         id: `${result.kind}:${result.id}`,
         title: result.title,
-        hint: result.kind === "project" ? "Project" : result.kind === "note" ? (project?.name ?? "Document") : (project?.name ?? placeNames[place]),
-        icon: result.kind === "task" ? <StatusIcon place={place} className="m-px" /> : result.kind === "note" ? <FileText /> : <ProjectMark color={project?.color} />,
+        hint: result.kind === "project" ? "Project" : result.kind === "note" ? (project?.name ?? "Document") : (big?.title ?? project?.name ?? placeNames[place]),
+        icon: found !== undefined ? <TaskIcon task={found} /> : result.kind === "note" ? <FileText /> : <ProjectMark color={project?.color} />,
         run: () => open(result),
       };
     });
     // Starting with a command's word, as in "pause cave", means the command.
     const isCommand = matching.some((item) => item.title.toLowerCase().startsWith(terms[0] ?? ""));
-    const results = { heading: "Results", entries: found };
+    const results = { heading: "Results", entries: matches };
     return (isCommand ? [{ heading: "Commands", entries: matching.slice(0, 6) }, results] : [results, { heading: "Commands", entries: matching.slice(0, 4) }]).filter(
       (group) => group.entries.length > 0,
     );
