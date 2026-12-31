@@ -22,9 +22,9 @@ const finishSetup = async (base: string, key: string) => {
   if (!answer.includes('"Success"')) throw new Error(`Couldn't finish the first start: ${answer}`);
 };
 
-export const serveHub = async (data: string, port = 0, { isNew = false } = {}): Promise<RunningHub> => {
+export const serveHub = async (data: string, port = 0, { isNew = false, env = {} as Record<string, string> } = {}): Promise<RunningHub> => {
   const args = ["apps/server/dist/bin.mjs", "--data", data, "--port", String(port), "--web", "apps/web/dist"];
-  const server = spawn(process.execPath, args, { stdio: "ignore" });
+  const server = spawn(process.execPath, args, { stdio: "ignore", env: { ...process.env, ...env } });
   const closed = new Promise<void>((resolve) => server.once("exit", () => resolve()));
   const read = <A>(name: string) => JSON.parse(readFileSync(join(data, name), "utf8")) as A;
   for (let tries = 0; tries < 200; tries += 1) {

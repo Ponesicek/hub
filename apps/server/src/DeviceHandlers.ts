@@ -10,6 +10,7 @@ import { DeviceConfig } from "./DeviceConfig.ts";
 import { DevicePreferences } from "./DevicePreferences.ts";
 import { Git } from "./Git.ts";
 import { GitWorker } from "./GitWorker.ts";
+import { Hosting } from "./Hosting.ts";
 import { Programs } from "./Programs.ts";
 import { Sharing } from "./Sharing.ts";
 import { Sync } from "./Sync.ts";
@@ -25,6 +26,7 @@ export const layer = DeviceRpcs.toLayer(
     const gitWorker = yield* GitWorker;
     const t3 = yield* T3Code;
     const sync = yield* Sync;
+    const hosting = yield* Hosting;
     const background = yield* Background;
     const sharing = yield* Sharing;
     const fs = yield* FileSystem.FileSystem;
@@ -83,6 +85,10 @@ export const layer = DeviceRpcs.toLayer(
       ConnectSync: ({ url, key }) =>
         sync.connect(url, key).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       DisconnectSync: () => storage(sync.disconnect),
+      ListCloudflareAccounts: ({ token }) => hosting.accounts(token),
+      SetUpCloudflare: ({ token, accountId }) =>
+        sync.setUp(token, accountId).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      UpdateCloudflare: () => sync.updateCloud.pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       GetPhoneLink: () => storage(sync.phoneLink),
       GetSetup: () => setup,
       FinishSetup: () => storage(records.setMeta("setup.done", "1")),

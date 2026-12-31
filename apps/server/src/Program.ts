@@ -8,13 +8,18 @@ export const script = (): string | undefined => {
   return file.endsWith(".mjs") ? NodePath.resolve(file) : undefined;
 };
 
-/** The web client that was built with this program: beside it in the desktop app, or in the checkout. */
-export const builtWebRoot = (): string | null => {
-  const file = script();
-  if (file === undefined) return null;
-  const folders = ["../web", "../../web/dist"].map((folder) => NodePath.resolve(NodePath.dirname(file), folder));
-  return folders.find((folder) => NodeFS.existsSync(NodePath.join(folder, "index.html"))) ?? null;
+const builtWith = (app: string, file: string): string | null => {
+  const program = script();
+  if (program === undefined) return null;
+  const folders = [`../${app}`, `../../${app}/dist`].map((folder) => NodePath.resolve(NodePath.dirname(program), folder));
+  return folders.find((folder) => NodeFS.existsSync(NodePath.join(folder, file))) ?? null;
 };
+
+/** The web client that was built with this program: beside it in the desktop app, or in the checkout. */
+export const builtWebRoot = (): string | null => builtWith("web", "index.html");
+
+/** The worker for Cloudflare that was built with this program. */
+export const builtWorkerRoot = (): string | null => builtWith("worker", "upload.json");
 
 /** Changes with the server and the web client. `apps/desktop/src/Backend.ts` calculates the same. */
 export const build = (): string => {

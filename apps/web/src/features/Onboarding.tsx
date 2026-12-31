@@ -1,4 +1,4 @@
-import type { Setup } from "@hub/contracts/rpc";
+import type { Address, Setup } from "@hub/contracts/rpc";
 import { ArrowLeft, ChevronRight, Cloud, Link2, Monitor, Share2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -8,9 +8,10 @@ import { Button } from "~/components/ui/button.tsx";
 
 import { desktop } from "../desktop.ts";
 import { finishFirstStart, hub } from "../hub.ts";
+import { Cloudflare } from "./Cloudflare.tsx";
 import { Phone } from "./Phone.tsx";
 
-type Step = "where" | "new" | "connect" | "host" | "background" | "ready";
+type Step = "where" | "new" | "online" | "connect" | "host" | "background" | "ready";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const Problem = ({ text }: { readonly text: string | null }) =>
@@ -64,7 +65,7 @@ const Choice = ({ icon: Icon, title, hint, onChoose }: ChoiceProps) => (
   </button>
 );
 
-const Connect = ({ initialKey = "", onDone }: { readonly initialKey?: string; readonly onDone: () => void }) => {
+const Connect = ({ onDone }: { readonly onDone: () => void }) => {
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   return (
@@ -83,45 +84,36 @@ const Connect = ({ initialKey = "", onDone }: { readonly initialKey?: string; re
       }}
     >
       <Field label="Address" name="url" required spellCheck={false} placeholder="https://hub.you.workers.dev" />
-      <Field label="Key" name="key" type="password" required autoComplete="off" defaultValue={initialKey} />
+      <Field label="Key" name="key" type="password" required autoComplete="off" />
       <Problem text={problem} />
       <Button type="submit" size="lg" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
     </form>
   );
 };
 
-const newKey = () =>
-  btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
-    .replaceAll("+", "-")
-    .replaceAll("/", "_")
-    .replaceAll("=", "");
-
-const Command = ({ label, text, children }: { readonly label: string; readonly text: string; readonly children?: ReactNode }) => (
-  <li>
-    <p className="mb-1.5 font-medium">{label}</p>
-    <div className="flex items-start gap-2 rounded-md border bg-group py-1.5 pr-1.5 pl-3">
-      <pre className="min-w-0 flex-1 self-center overflow-x-auto font-mono text-xs leading-5">{text}</pre>
-      <CopyButton text={text} />
-    </div>
-    {children}
-  </li>
-);
-
-const NewOnCloudflare = ({ hubKey, onDone }: { readonly hubKey: string; readonly onDone: () => void }) => (
-  <>
-    <ol className="mb-6 grid gap-4">
-      <Command label="1. Sign in to Cloudflare and make a place for pictures" text={"cd apps/worker\npnpm wrangler login\npnpm wrangler r2 bucket create hub-objects"} />
-      <Command label="2. Set the key. Run this, and paste the key when it asks" text="pnpm wrangler secret put HUB_KEY">
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <p className="text-xs text-pretty text-fg-3">We made a key for you. Keep it in your password manager: it opens everything in the hub.</p>
-          <CopyButton text={hubKey} label="Copy key" />
+const Online = ({ address, onDone }: { readonly address: Address; readonly onDone: () => void }) => {
+  const [phone, setPhone] = useState(false);
+  return (
+    <div className="grid gap-4">
+      <div className="divide-y rounded-lg border">
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <span className="min-w-0 truncate font-mono text-xs">{address.url}</span>
+          <CopyButton text={address.url} />
         </div>
-      </Command>
-      <Command label="3. Put the hub online. It prints your address" text={"cd ../..\npnpm cloud:deploy"} />
-    </ol>
-    <Connect initialKey={hubKey} onDone={onDone} />
-  </>
-);
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <span className="text-pretty">Your key. It opens everything in the hub, so keep it in your password manager.</span>
+          <CopyButton text={address.key} label="Copy key" />
+        </div>
+        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+          <span>On your phone, scan a code instead.</span>
+          <Button variant="outline" onClick={() => setPhone(true)}>Show code</Button>
+        </div>
+      </div>
+      <Button size="lg" onClick={onDone}>Continue</Button>
+      {phone && <Phone link={`${address.url}/#key=${encodeURIComponent(address.key)}`} onClose={() => setPhone(false)} />}
+    </div>
+  );
+};
 
 const Host = ({ onDone }: { readonly onDone: () => void }) => {
   const [sharing, setSharing] = useState<Setup["sharing"] | null>(null);
@@ -173,7 +165,7 @@ const Host = ({ onDone }: { readonly onDone: () => void }) => {
 const Onboarding = () => {
   const [step, setStep] = useState<Step>("where");
   const [canStayOn, setCanStayOn] = useState(false);
-  const [hubKey] = useState(newKey);
+  const [address, setAddress] = useState<Address | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -195,7 +187,7 @@ const Onboarding = () => {
       <Screen key={step} title="Where should your hub be?" text="Everything also stays on this computer and works offline. You can change this later in Settings.">
         <div className="divide-y rounded-lg border">
           <Choice icon={Monitor} title="Only on this computer" hint="Nothing to set up." onChoose={next} />
-          <Choice icon={Cloud} title="Set up a new one on Cloudflare" hint="For your phone and other computers, from anywhere. Needs a Cloudflare account." onChoose={() => setStep("new")} />
+          <Choice icon={Cloud} title="Set up a new one on Cloudflare" hint="For your phone and other computers, from anywhere. Free, with a Cloudflare account." onChoose={() => setStep("new")} />
           <Choice icon={Link2} title="Connect to a hub I already have" hint="On Cloudflare, or on another computer of yours." onChoose={() => setStep("connect")} />
           <Choice icon={Share2} title="Host it here for my other devices" hint="Over your home network or Tailscale, while this computer is on." onChoose={() => setStep("host")} />
         </div>
@@ -205,14 +197,21 @@ const Onboarding = () => {
   }
   if (step === "new") {
     return (
-      <Screen key={step} onBack={back} title="Set up your hub on Cloudflare" text="Run these in a terminal, in your copy of the hub’s code. Cloudflare asks for a payment method to turn on R2, also for its free allowance.">
-        <NewOnCloudflare hubKey={hubKey} onDone={next} />
+      <Screen key={step} onBack={back} title="Set up your hub on Cloudflare" text="The hub does it for you. It only needs a token, which is a password for your Cloudflare account that you can take back at any time.">
+        <Cloudflare action="Put my hub online" onDone={(made) => { setAddress(made); setStep("online"); }} />
+      </Screen>
+    );
+  }
+  if (step === "online" && address !== null) {
+    return (
+      <Screen key={step} title="Your hub is online" text="This computer is connected to it. Your other computers ask for its address and key.">
+        <Online address={address} onDone={next} />
       </Screen>
     );
   }
   if (step === "connect") {
     return (
-      <Screen key={step} onBack={back} title="Connect to your hub" text="A computer that already uses it shows the address in Settings. The key is the one you set on Cloudflare, or the one that the computer hosting it shows.">
+      <Screen key={step} onBack={back} title="Connect to your hub" text="A computer that already uses it shows the address in Settings. Settings on that computer copies the key as well.">
         <Connect onDone={next} />
       </Screen>
     );

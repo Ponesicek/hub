@@ -20,7 +20,7 @@ export interface StoredObject {
   readonly modifiedAt: number;
 }
 
-/** Pictures and backups: a folder on a device, R2 on Cloudflare. */
+/** Pictures and backups: a folder on a device, the database on Cloudflare. */
 export class ObjectStore extends Context.Service<
   ObjectStore,
   {

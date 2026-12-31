@@ -5,6 +5,7 @@ import * as Handlers from "@hub/server-core/Handlers";
 import { Maintenance } from "@hub/server-core/Maintenance";
 import { Records } from "@hub/server-core/Records";
 import { Announcer, Server } from "@hub/server-core/Server";
+import * as SqlObjectStore from "@hub/server-core/SqlObjectStore";
 import { DurableObject } from "cloudflare:workers";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -16,7 +17,6 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
 import type { Env } from "./Env.ts";
-import * as R2ObjectStore from "./R2ObjectStore.ts";
 
 const MIN_KEY_LENGTH = 24;
 const NIGHTLY_HOUR_UTC = 3;
@@ -38,8 +38,7 @@ export class Hub extends DurableObject<Env> {
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     const host = Layer.mergeAll(
-      SqliteClient.layer({ storage: ctx.storage }),
-      R2ObjectStore.layer(env.OBJECTS),
+      SqlObjectStore.layer.pipe(Layer.provideMerge(SqliteClient.layer({ storage: ctx.storage }))),
       FetchHttpClient.layer,
       Layer.succeed(Server, {
         kind: "cloud",

@@ -66,8 +66,7 @@ const make = Effect.gen(function* () {
   const change = (to: (now: Update) => Partial<Update>) =>
     void runFork(SubscriptionRef.update(ref, (now) => ({ ...now, ...to(now) })));
 
-  // Installing on every quit would stop the background hub on Windows, and could stop syncing with a
-  // hub on Cloudflare that wasn't updated yet.
+  // Installing on every quit would stop the background hub on Windows until the next login.
   autoUpdater.autoInstallOnAppQuit = false;
   // What is ready stays ready while it looks for something newer.
   autoUpdater.on("checking-for-update", () => change((now) => (now.state === "ready" ? {} : { state: "checking", problem: null })));

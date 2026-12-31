@@ -46,7 +46,7 @@ const ConnectionNote = () => {
   );
 };
 
-/** Leads to Settings and doesn't restart at once, because a hub on Cloudflare has to be updated first. */
+/** Leads to Settings and doesn't restart at once, because you may be in the middle of something. */
 const UpdateNote = () => {
   const update = useUpdate();
   if (update?.state !== "ready") return null;

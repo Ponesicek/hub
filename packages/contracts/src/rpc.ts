@@ -41,12 +41,15 @@ export class DeviceProblem extends Schema.TaggedError<DeviceProblem>()("DevicePr
     "wrong-key",
     "unreachable",
     "server-too-old",
+    "cloudflare",
   ]),
   message: Schema.String,
 }) {}
 
 export const ServerInfo = Schema.Struct({
   schemaVersion: Schema.Int,
+  /** The release it comes from, such as "0.2.0". */
+  version: Schema.String,
   kind: Schema.Literals(["device", "cloud"]),
   deviceId: Schema.NullOr(Id),
   name: Schema.String,
@@ -64,13 +67,35 @@ export const Backup = Schema.Struct({ name: Schema.String, size: Schema.Int, at:
 export type Backup = typeof Backup.Type;
 
 export const SyncStatus = Schema.Struct({
-  state: Schema.Literals(["off", "syncing", "synced", "offline", "problem"]),
+  state: Schema.Literals(["off", "updating", "syncing", "synced", "offline", "problem"]),
   url: Schema.NullOr(Schema.String),
   lastSyncedAt: Schema.NullOr(Instant),
   waiting: Schema.Int,
   problem: Schema.NullOr(Schema.String),
+  /** The other hub's version, once it has answered. */
+  version: Schema.NullOr(Schema.String),
+  /** This computer has a Cloudflare token for that hub, and puts new versions on it. */
+  updates: Schema.Boolean,
 });
 export type SyncStatus = typeof SyncStatus.Type;
+
+export const CloudflareAccount = Schema.Struct({ id: Schema.String, name: Schema.String });
+export type CloudflareAccount = typeof CloudflareAccount.Type;
+
+/**
+ * Cloudflare's page for a new token, with everything filled in. The hub changes Workers, and reads
+ * which accounts there are.
+ */
+export const CLOUDFLARE_TOKEN_PAGE = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(
+  JSON.stringify([
+    { key: "workers_scripts", type: "edit" },
+    { key: "account_settings", type: "read" },
+  ]),
+)}&accountId=*&zoneId=all&name=Hub`;
+
+/** Where a hub is, and the key that opens it. */
+export const Address = Schema.Struct({ url: Schema.String, key: Schema.String });
+export type Address = typeof Address.Type;
 
 export const DeviceSettings = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
@@ -143,6 +168,18 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("GetSyncStatus", { success: SyncStatus, error: deviceError }),
   Rpc.make("ConnectSync", { payload: { url: Schema.String, key: Schema.String }, error: deviceError }),
   Rpc.make("DisconnectSync", { error: deviceError }),
+  Rpc.make("ListCloudflareAccounts", {
+    payload: { token: Schema.String },
+    success: Schema.Array(CloudflareAccount),
+    error: deviceError,
+  }),
+  /** Puts a hub on Cloudflare and connects to it. If one is connected already, takes over updating it. */
+  Rpc.make("SetUpCloudflare", {
+    payload: { token: Schema.String, accountId: Schema.String },
+    success: Address,
+    error: deviceError,
+  }),
+  Rpc.make("UpdateCloudflare", { error: deviceError }),
   Rpc.make("GetPhoneLink", { success: Schema.NullOr(Schema.String), error: deviceError }),
   Rpc.make("GetSetup", { success: Setup, error: deviceError }),
   Rpc.make("FinishSetup", { error: deviceError }),

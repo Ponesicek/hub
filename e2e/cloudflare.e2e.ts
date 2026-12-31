@@ -1,0 +1,151 @@
+/** Puts the built hub on a stand-in for Cloudflare that runs the real worker, from a real Chrome. */
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+import { chromium, type Browser, type Page } from "playwright-core";
+import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
+
+import { playCloudflare, TOKEN } from "./cloudflare.ts";
+import { serveHub, type RunningHub } from "./server.ts";
+
+const root = mkdtempSync(join(tmpdir(), "hub-cloudflare-"));
+const data = join(root, "data");
+const problems: Array<string> = [];
+let cloudflare: Awaited<ReturnType<typeof playCloudflare>>;
+let hub: RunningHub;
+let browser: Browser;
+let page: Page;
+
+const heading = (name: string) => page.getByRole("heading", { level: 1, name });
+const choose = (name: string) => page.getByRole("button", { name, exact: true }).click();
+const saved = () => JSON.parse(readFileSync(join(data, "cloudflare.json"), "utf8")) as { token: string; url: string; key: string };
+const start = () => serveHub(data, hub?.port ?? 0, { isNew: true, env: { HUB_CLOUDFLARE_STAND_IN: cloudflare.origin } });
+const uploads = () => cloudflare.log.filter((line) => line === "PUT /accounts/acc/workers/scripts/hub").length;
+/** Asks the hub on Cloudflare itself. */
+const online = (path: string, init: RequestInit = {}) =>
+  fetch(cloudflare.origin + path, { ...init, headers: { authorization: `Bearer ${saved().key}`, "content-type": "application/json" } });
+const call = async (tag: string, payload: unknown = null) => {
+  const response = await online("/api/rpc", { method: "POST", body: JSON.stringify([{ _tag: "Request", id: "1", tag, payload, headers: [] }]) });
+  return JSON.stringify(await response.json());
+};
+
+beforeAll(async () => {
+  cloudflare = await playCloudflare(join(root, "cloudflare"));
+  hub = await start();
+  browser = await chromium.launch({ channel: "chrome" });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block" });
+  page = await context.newPage();
+  page.setDefaultTimeout(8000);
+  page.on("pageerror", (error) => problems.push(error.message));
+  await page.goto(`${hub.base}/#key=${encodeURIComponent(hub.key)}`);
+}, 60_000);
+afterAll(async () => {
+  await browser?.close();
+  await hub?.stop();
+  await cloudflare?.stop();
+  rmSync(root, { recursive: true, force: true });
+});
+
+// Each step continues where the one before it stopped.
+describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
+  it("says when the token isn't right, and saves nothing", async () => {
+    await page.getByRole("button", { name: "Set up a new one on Cloudflare" }).click();
+    expect(await page.getByRole("link", { name: "Open Cloudflare" }).getAttribute("href")).toContain("workers_scripts");
+    await page.getByLabel("Token").fill("nonsense");
+    await choose("Put my hub online");
+    await page.getByRole("alert").getByText("Cloudflare didn't accept this token.").waitFor();
+    expect(existsSync(join(data, "cloudflare.json"))).toBe(false);
+  });
+
+  it("puts the hub online with only a token, and connects to it", async () => {
+    cloudflare.accounts.push({ id: "other", name: "Somebody else's" });
+    await page.getByLabel("Token").fill(TOKEN);
+    await choose("Put my hub online");
+    await choose("My account");
+    cloudflare.accounts.pop();
+    await heading("Your hub is online").waitFor({ timeout: 20_000 });
+    await page.getByText(cloudflare.origin).waitFor();
+    expect(cloudflare.log).toContain("PUT /accounts/acc/workers/subdomain");
+    expect(statSync(join(data, "cloudflare.json")).mode & 0o777).toBe(0o600);
+    expect((await fetch(cloudflare.origin)).headers.get("content-type")).toContain("text/html");
+    expect((await fetch(`${cloudflare.origin}/api/whoami`)).status).toBe(401);
+    expect((await online("/api/whoami")).status).toBeLessThan(300);
+
+    await choose("Continue");
+    const background = heading("Keep the hub running in the background?");
+    await background.or(heading("Today")).waitFor();
+    if (await background.isVisible()) await choose("Not now");
+    await heading("Today").waitFor();
+  });
+
+  it("syncs with it, and keeps pictures there without a bucket", async () => {
+    await page.keyboard.press("c");
+    await page.getByLabel("What do you want to remember?").fill("from the computer");
+    await page.keyboard.press("Enter");
+    await expect.poll(() => call("Pull", { since: 0, withHistory: false })).toContain("rom the computer");
+    // Bigger than one row may be, so it's kept in parts.
+    const picture = new Uint8Array(3_000_000).fill(7);
+    picture.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
+    const hash = Buffer.from(await crypto.subtle.digest("SHA-256", picture)).toString("hex");
+    expect((await online(`/api/files/${hash}`, { method: "PUT", body: picture })).status).toBe(204);
+    expect(Buffer.from(await (await online(`/api/files/${hash}`)).arrayBuffer()).equals(picture)).toBe(true);
+    expect(await call("BackUpNow")).toContain("Success");
+    expect(await call("ListBackups")).toContain(".json.gz");
+  });
+
+  it("puts it there again without losing the key or the data", async () => {
+    await page.goto(`${hub.base}/settings`);
+    await page.getByText("This computer puts new versions there by itself.").waitFor();
+    const before = uploads();
+    await choose("Put it there again");
+    await page.getByText("It’s on Cloudflare").first().waitFor({ timeout: 20_000 });
+    expect(uploads()).toBe(before + 1);
+    expect(await call("Pull", { since: 0, withHistory: false })).toContain("rom the computer");
+  });
+
+  it("puts a new version there by itself after an update", async () => {
+    await cloudflare.pretendVersion("0.0.1");
+    expect(await call("ServerInfo")).toContain('"0.0.1"');
+    const before = uploads();
+    await hub.stop();
+    hub = await start();
+    await expect.poll(() => call("ServerInfo"), { timeout: 20_000 }).not.toContain('"0.0.1"');
+    expect(uploads()).toBe(before + 1);
+    expect(await call("Pull", { since: 0, withHistory: false })).toContain("rom the computer");
+  });
+
+  it("says so when it can't, and goes on once it has a new token", async () => {
+    await hub.stop();
+    writeFileSync(join(data, "cloudflare.json"), JSON.stringify({ ...saved(), token: "taken back" }));
+    await cloudflare.pretendVersion("0.0.1");
+    hub = await start();
+    await page.goto(`${hub.base}/settings`);
+    await page.getByText(/Couldn't put version .* on Cloudflare/).waitFor({ timeout: 15_000 });
+    await choose("New token");
+    await page.getByLabel("Token").fill(TOKEN);
+    await choose("Save the token");
+    await expect.poll(() => call("ServerInfo"), { timeout: 20_000 }).not.toContain('"0.0.1"');
+    await expect.poll(() => saved().token).toBe(TOKEN);
+  });
+
+  it("never replaces a newer version", async () => {
+    await cloudflare.pretendVersion("99.0.0");
+    const before = uploads();
+    await page.reload();
+    await choose("Put it there again");
+    await page.getByText("The hub on Cloudflare is newer.").first().waitFor();
+    expect(uploads()).toBe(before);
+  });
+
+  it("forgets the token when you disconnect, and doesn't make a second hub", async () => {
+    await choose("Disconnect");
+    await page.getByText("A new hub on Cloudflare").waitFor();
+    expect(existsSync(join(data, "cloudflare.json"))).toBe(false);
+    await choose("Set it up");
+    await page.getByLabel("Token").fill(TOKEN);
+    await choose("Put my hub online");
+    await page.getByRole("alert").getByText("This account already has a hub").waitFor();
+    expect(problems).toEqual([]);
+  });
+});

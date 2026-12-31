@@ -36,15 +36,8 @@ afterAll(async () => {
 
 // Each step continues where the one before it stopped.
 describe("the first start", { timeout: 40_000 }, () => {
-  it("shows how to set up Cloudflare, with a key that is ready to use", async () => {
-    await heading("Where should your hub be?").waitFor();
-    await choose("Set up a new one on Cloudflare");
-    await page.getByText("pnpm cloud:deploy").waitFor();
-    expect(await page.getByLabel("Key", { exact: true }).inputValue()).toMatch(/^[\w-]{43}$/);
-    await choose("Back");
-  });
-
   it("closes the hub to other devices again when you choose something else", async () => {
+    await heading("Where should your hub be?").waitFor();
     await choose("Host it here for my other devices");
     await choose("Let my devices in");
     await page.getByRole("button", { name: "Continue" }).waitFor();

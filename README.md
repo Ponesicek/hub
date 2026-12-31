@@ -16,7 +16,7 @@ Download it from the [latest release](https://github.com/Ponesicek/hub/releases/
 
 The app looks for a new version when it starts and every six hours, and downloads it. The sidebar then says that it's ready, and **Restart to update** in Settings installs it. Nothing is installed before you press that.
 
-If your hub is on Cloudflare, deploy the new version there first.
+If your hub is on Cloudflare, the new version goes there by itself after the restart.
 
 ## Run it from the source
 
@@ -85,23 +85,16 @@ The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open
 
 ## Put it on Cloudflare
 
-This gives you the hub on your phone and keeps several computers the same. It needs a Cloudflare account with R2 turned on (R2 asks for a payment method, also for its free allowance).
+This gives you the hub on your phone and keeps several computers the same. It's free, and needs a Cloudflare account without a payment method.
 
-```sh
-cd apps/worker
-pnpm wrangler login
-pnpm wrangler r2 bucket create hub-objects
-node -p "crypto.randomBytes(32).toString('base64url')"   # makes a key; keep it
-pnpm wrangler secret put HUB_KEY   # paste the key
-cd ../..
-pnpm cloud:deploy
-```
+Choose **Set up a new one on Cloudflare** at the first start, or **Set it up** in **Settings → Cloud**. The app opens Cloudflare's page for a token with everything filled in. Paste the token, and the app does the rest. It then shows your address and your key; **Open on your phone** shows a code to scan.
 
-Then open the hub on your computer, go to **Settings → Cloud** (or use the questions of the first start, which also show these steps), and enter the address that the last command printed and your key. **Open on your phone** shows a code to scan.
+- **On another computer**, choose **Connect to a hub I already have**. The first computer copies the key for you in Settings.
+- **New versions** go to Cloudflare by themselves, from the computer with the token, right after that computer updates. **Do it from here** in Settings gives the job to another one.
+- **The token** is in `~/.hub/cloudflare.json`, which only you can read. It can change every Worker in your Cloudflare account. Disconnecting deletes the file; take the token itself back on [Cloudflare's page](https://dash.cloudflare.com/profile/api-tokens).
+- **Whoever has the key has everything in the hub.** To lock everyone out, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters.
 
-Whoever has the key has everything in the hub. To lock everyone out, run `secret put HUB_KEY` again with a new key.
-
-When you update the hub, deploy to Cloudflare first and update your computers after that. The desktop app downloads new versions by itself, but waits for you to install them.
+Cloudflare's free plan holds 5 GB, with your pictures and backups.
 
 ### Or on a computer of your own
 
@@ -117,6 +110,7 @@ node scripts/demo.ts .data   # example projects
 pnpm check        # types, lint and tests
 pnpm build && pnpm e2e           # a day of use in a real Chrome
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
+pnpm cloud:dev    # the hub in Cloudflare's runtime, on this computer
 ```
 
 [Vite+](https://viteplus.dev) (`vp`) supplies Vite, Vitest, the linter and the type checker; pnpm installs it with the rest. `pnpm build` skips what hasn't changed.

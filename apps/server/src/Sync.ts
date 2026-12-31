@@ -1,8 +1,9 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { SCHEMA_VERSION, type Delta } from "@hub/contracts/model";
-import { CoreRpcs, DeviceProblem, type SyncStatus } from "@hub/contracts/rpc";
+import { CoreRpcs, DeviceProblem, type Address, type SyncStatus } from "@hub/contracts/rpc";
 import { ObjectStore } from "@hub/server-core/ObjectStore";
 import { Records } from "@hub/server-core/Records";
+import { isOlder, VERSION } from "@hub/server-core/Version";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -21,16 +22,14 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { Hosting } from "./Hosting.ts";
 import { Live } from "./Live.ts";
 
 /** How far this version has read the cloud. An older one left out fields it didn't know, so a new one reads everything once. */
 const CURSOR = `sync.cursor:${SCHEMA_VERSION}`;
 const REQUEST_TIMEOUT = "60 seconds";
-
-interface Remote {
-  readonly url: string;
-  readonly key: string;
-}
+/** How long to leave Cloudflare alone after an update failed. */
+const UPDATE_PAUSE_MS = 30 * 60_000;
 
 /** Plain http is fine where nobody else can listen: this computer, a home network, or Tailscale. */
 export const isPrivateHost = (host: string): boolean =>
@@ -55,6 +54,10 @@ export class Sync extends Context.Service<
     readonly status: Effect.Effect<SyncStatus, SqlError>;
     readonly connect: (url: string, key: string) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly disconnect: Effect.Effect<void, SqlError>;
+    /** Puts the hub on Cloudflare and connects to it, or takes over updating the one that's connected. */
+    readonly setUp: (token: string, accountId: string) => Effect.Effect<Address, DeviceProblem | SqlError>;
+    /** Puts this version on Cloudflare again. New ones go there by themselves. */
+    readonly updateCloud: Effect.Effect<void, DeviceProblem | SqlError>;
     /** The cloud's address with the key in it, for opening the hub on a phone. */
     readonly phoneLink: Effect.Effect<string | null, SqlError>;
     readonly syncNow: Effect.Effect<void>;
@@ -62,7 +65,8 @@ export class Sync extends Context.Service<
   }
 >()("@hub/server/Sync") {}
 
-type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem">;
+type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem" | "version">;
+const off: Progress = { state: "off", lastSyncedAt: null, problem: null, version: null };
 
 const unreachable = () =>
   new DeviceProblem({ reason: "unreachable", message: "Couldn't reach the cloud. Changes are sent when it's back." });
@@ -72,8 +76,9 @@ const make = Effect.gen(function* () {
   const records = yield* Records;
   const objects = yield* ObjectStore;
   const live = yield* Live;
+  const hosting = yield* Hosting;
   const http = yield* HttpClient.HttpClient;
-  const progress = yield* SubscriptionRef.make<Progress>({ state: "off", lastSyncedAt: null, problem: null });
+  const progress = yield* SubscriptionRef.make(off);
   const wake = yield* Queue.sliding<void>(1);
   const oneAtATime = yield* Semaphore.make(1);
 
@@ -81,17 +86,17 @@ const make = Effect.gen(function* () {
     const url = yield* records.getMeta("sync.url");
     const key = yield* records.getMeta("sync.key");
     return Option.isSome(url) && Option.isSome(key) && url.value !== ""
-      ? Option.some<Remote>({ url: url.value, key: key.value })
-      : Option.none<Remote>();
+      ? Option.some<Address>({ url: url.value, key: key.value })
+      : Option.none<Address>();
   });
 
-  const signedIn = ({ key }: Remote) => HttpClient.mapRequest(http, HttpClientRequest.bearerToken(key));
+  const signedIn = ({ key }: Address) => HttpClient.mapRequest(http, HttpClientRequest.bearerToken(key));
   const connection = yield* SubscriptionRef.make(yield* remote);
 
-  const clientFor = (target: Remote) => HttpClient.mapRequest(signedIn(target), HttpClientRequest.prependUrl(target.url));
+  const clientFor = (target: Address) => HttpClient.mapRequest(signedIn(target), HttpClientRequest.prependUrl(target.url));
 
   /** Tells a wrong key, a wrong address and no connection apart, before any data moves. */
-  const check = Effect.fn("Sync.check")(function* (target: Remote) {
+  const check = Effect.fn("Sync.check")(function* (target: Address) {
     const response = yield* clientFor(target)
       .get("/api/health")
       .pipe(Effect.timeout(REQUEST_TIMEOUT), Effect.mapError(unreachable));
@@ -108,7 +113,7 @@ const make = Effect.gen(function* () {
     if (allowed.status >= 400) return yield* unreachable();
   }, Effect.scoped);
 
-  const rpcFor = (target: Remote) =>
+  const rpcFor = (target: Address) =>
     RpcClient.make(CoreRpcs).pipe(
       Effect.provide(
         RpcClient.layerProtocolHttp({ url: `${target.url}/api/rpc` }).pipe(
@@ -124,7 +129,7 @@ const make = Effect.gen(function* () {
   );
 
   /** Pictures never change, so each one moves at most once in either direction. */
-  const syncFiles = Effect.fn("Sync.files")(function* (target: Remote) {
+  const syncFiles = Effect.fn("Sync.files")(function* (target: Address) {
     const transferred = yield* readTransferred;
     const { attachment } = yield* records.load(["attachment"]);
     const wanted = new Set([...attachment.values()].filter((item) => item.deletedAt === null).map((item) => item.hash));
@@ -150,14 +155,77 @@ const make = Effect.gen(function* () {
     yield* records.setMeta("sync.files", JSON.stringify([...transferred].filter((hash) => wanted.has(hash))));
   }, Effect.scoped);
 
-  const exchange = Effect.fn("Sync.exchange")(function* (target: Remote) {
+  /** A new address takes a moment to work everywhere, and so does a new version. */
+  const waitForThisVersion = (target: Address) =>
+    Effect.gen(function* () {
+      yield* check(target);
+      const rpc = yield* rpcFor(target);
+      const { version } = yield* rpc.ServerInfo();
+      if (version !== VERSION) return yield* unreachable();
+    }).pipe(
+      Effect.scoped,
+      Effect.mapError(unreachable),
+      Effect.retry(Schedule.spaced("2 seconds")),
+      Effect.timeoutOrElse({
+        duration: "2 minutes",
+        orElse: () =>
+          Effect.fail(
+            new DeviceProblem({
+              reason: "unreachable",
+              message: "The hub is on Cloudflare, but its address doesn't work yet. Try again in a few minutes.",
+            }),
+          ),
+      }),
+    );
+
+  /** Another computer may have put a newer version there. A hub that doesn't answer can't be newer. */
+  const refuseIfNewer = Effect.fnUntraced(function* (target: Address) {
+    const version = yield* rpcFor(target).pipe(
+      Effect.flatMap((rpc) => rpc.ServerInfo()),
+      Effect.timeout("10 seconds"),
+      Effect.scoped,
+      Effect.map((info) => info.version),
+      Effect.orElseSucceed(() => VERSION),
+    );
+    if (!isOlder(VERSION, version)) return;
+    return yield* new DeviceProblem({ reason: "cloudflare", message: "The hub on Cloudflare is newer. Update this computer first." });
+  });
+
+  let updateProblem: string | null = null;
+  let updateAgainAt = 0;
+  const putOnline = Effect.fn("Sync.putOnline")(function* (target: Address) {
+    yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "updating" as const }));
+    yield* hosting.update(target.url).pipe(Effect.andThen(waitForThisVersion(target)));
+    updateProblem = null;
+    yield* SubscriptionRef.update(progress, (value) => ({ ...value, version: VERSION }));
+  });
+
+  const exchange = Effect.fn("Sync.exchange")(function* (target: Address) {
     yield* check(target);
     const rpc = yield* rpcFor(target);
-    const info = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+    let info = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+    yield* SubscriptionRef.update(progress, (value) => ({ ...value, version: info.version }));
+    if (!isOlder(info.version, VERSION)) updateProblem = null;
+    else if (Date.now() >= updateAgainAt && (yield* hosting.updates(target.url))) {
+      yield* putOnline(target).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning("Couldn't update the hub on Cloudflare", error).pipe(
+            Effect.andThen(
+              Effect.sync(() => {
+                updateProblem = `Couldn't put version ${VERSION} on Cloudflare. ${error.message}`;
+                updateAgainAt = Date.now() + UPDATE_PAUSE_MS;
+              }),
+            ),
+          ),
+        ),
+      );
+      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "syncing" as const }));
+      info = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+    }
     if (info.schemaVersion < SCHEMA_VERSION) {
       return yield* new DeviceProblem({
         reason: "server-too-old",
-        message: "The cloud runs an older hub. Deploy the new version there first.",
+        message: updateProblem ?? "The hub you're connected to is older than this one. Update it first, on the computer that set it up.",
       });
     }
     let cursor = Number(Option.getOrElse(yield* records.getMeta(CURSOR), () => "0"));
@@ -194,13 +262,13 @@ const make = Effect.gen(function* () {
     Effect.gen(function* () {
       const target = yield* remote;
       if (Option.isNone(target)) {
-        yield* SubscriptionRef.set(progress, { state: "off", lastSyncedAt: null, problem: null });
+        yield* SubscriptionRef.set(progress, off);
         return;
       }
       yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "syncing" as const }));
       yield* exchange(target.value);
       const now = yield* Clock.currentTimeMillis;
-      yield* SubscriptionRef.set(progress, { state: "synced", lastSyncedAt: now, problem: null });
+      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "synced" as const, lastSyncedAt: now, problem: updateProblem }));
     }).pipe(
       Effect.catch((error) =>
         Effect.logDebug("Sync failed", error).pipe(
@@ -225,6 +293,7 @@ const make = Effect.gen(function* () {
     }
     const target = { url, key: key.trim() };
     yield* check(target);
+    yield* hosting.forget(url);
     yield* oneAtATime.withPermit(
       Effect.gen(function* () {
         // This cloud may have none of what an earlier one had.
@@ -243,9 +312,30 @@ const make = Effect.gen(function* () {
     yield* records.setMeta("sync.url", "");
     yield* records.setMeta("sync.key", "");
     yield* SubscriptionRef.set(connection, Option.none());
-    yield* SubscriptionRef.set(progress, { state: "off", lastSyncedAt: null, problem: null });
+    yield* SubscriptionRef.set(progress, off);
+    yield* hosting.forget();
     yield* Queue.offer(wake, undefined);
   });
+
+  const setUp = Effect.fn("Sync.setUp")(function* (token: string, accountId: string) {
+    const current = yield* remote;
+    if (Option.isSome(current)) yield* refuseIfNewer(current.value);
+    const address = yield* hosting.setUp({ token, accountId, current });
+    yield* waitForThisVersion(address);
+    updateAgainAt = 0;
+    if (Option.isNone(current)) yield* connect(address.url, address.key);
+    else yield* Queue.offer(wake, undefined);
+    return address;
+  });
+
+  const updateCloud = oneAtATime.withPermit(
+    Effect.gen(function* () {
+      const target = yield* remote;
+      if (Option.isNone(target)) return;
+      yield* refuseIfNewer(target.value);
+      yield* putOnline(target.value);
+    }),
+  ).pipe(Effect.ensuring(Queue.offer(wake, undefined)));
 
   const status = Effect.gen(function* () {
     const target = yield* remote;
@@ -253,6 +343,7 @@ const make = Effect.gen(function* () {
       ...(yield* SubscriptionRef.get(progress)),
       url: Option.isSome(target) ? target.value.url : null,
       waiting: Option.isSome(target) ? yield* records.countUnsynced : 0,
+      updates: Option.isSome(target) && (yield* hosting.updates(target.value.url)),
     };
   });
 
@@ -261,7 +352,7 @@ const make = Effect.gen(function* () {
   );
 
   /** Wakes the loop as soon as another device changes something. The timer covers a lost socket. */
-  const listenTo = (target: Remote) =>
+  const listenTo = (target: Address) =>
     Effect.gen(function* () {
       const socket = yield* Socket.makeWebSocket(`${target.url.replace(/^http/, "ws")}/api/live`, {
         headers: { authorization: `Bearer ${target.key}` },
@@ -297,7 +388,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ status, connect, disconnect, phoneLink, syncNow, run });
+  return Sync.of({ status, connect, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));
