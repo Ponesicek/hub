@@ -195,7 +195,9 @@ describe("big tasks", { timeout: 40_000 }, () => {
   });
 
   it("asks the server again for what an older version left out", async () => {
-    // An old tab that was still open saved the sub-tasks without the field it didn't know.
+    // An old tab that was still open saved the sub-tasks without the field it didn't know. The hub
+    // isn't running meanwhile, because it could save where it is right after this.
+    await page.goto(`${server.base}/icon.svg`);
     await page.evaluate(async () => {
       const wait = <A>(request: IDBRequest<A>) => new Promise<A>((resolve, reject) => { request.addEventListener("success", () => resolve(request.result)); request.addEventListener("error", () => reject(request.error)); });
       const transaction = (await wait(indexedDB.open("hub", 1))).transaction(["records", "meta"], "readwrite");
@@ -212,7 +214,7 @@ describe("big tasks", { timeout: 40_000 }, () => {
       meta.put(cursor, "cursor");
       await new Promise((resolve) => (transaction.oncomplete = resolve));
     });
-    await page.reload();
+    await page.goto(server.base);
     await goToTasks();
     await expect.poll(() => row("Second cave").getByText("3 of 4").count()).toBe(1);
   });
