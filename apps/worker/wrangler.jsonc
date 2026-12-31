@@ -1,4 +1,5 @@
 {
+  // For `pnpm cloud:dev`, and for `build.ts`: the app puts the hub on Cloudflare by itself.
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "hub",
   "main": "src/index.ts",
@@ -13,6 +14,5 @@
   },
   "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "Hub" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Hub"] }],
-  "r2_buckets": [{ "binding": "OBJECTS", "bucket_name": "hub-objects" }],
   "secrets": { "required": ["HUB_KEY"] }
 }

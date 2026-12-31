@@ -1,4 +1,4 @@
-import { DeviceProblem, HubRpcs } from "@hub/contracts/rpc";
+import { CLOUDFLARE_TOKEN_PAGE, DeviceProblem, HubRpcs, type Address } from "@hub/contracts/rpc";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -26,7 +26,7 @@ const readRunning = Effect.gen(function* () {
 
 /** The hub that already runs on this folder, or else one that runs only while you answer. */
 const findOrStart = Effect.fnUntraced(function* (directory: string, port: number) {
-  yield* Layer.build(HubServer.layer({ directory, host: "127.0.0.1", port, webRoot: Program.builtWebRoot() })).pipe(
+  yield* Layer.build(HubServer.layer({ directory, host: "127.0.0.1", port, webRoot: Program.builtWebRoot(), workerRoot: Program.builtWorkerRoot() })).pipe(
     Effect.catchTags({ HubAlreadyRunning: () => Effect.void }),
   );
   const running = yield* readRunning;
@@ -51,12 +51,33 @@ const ask = Effect.fnUntraced(function* (directory: string, wantedPort: number) 
     Prompt.Select({
       message: "Where is your hub?",
       choices: [
+        { title: "Set up a new one on Cloudflare", value: "cloudflare", description: "Free, with a Cloudflare account" },
         { title: "Connect to a hub I already have", value: "connect", description: "On Cloudflare or on another computer" },
         { title: "Host it here for my other devices", value: "host", description: "Over your private network, such as Tailscale" },
         { title: "Only on this computer", value: "here", description: "You can connect it later" },
       ],
     }),
   );
+  if (place === "cloudflare") {
+    yield* Console.log(
+      `Make a token here, and don't change what's filled in:\n${CLOUDFLARE_TOKEN_PAGE}\nIt's saved on this computer only, and can change every Worker in your account.`,
+    );
+    const setUp: Effect.Effect<Address, unknown, Prompt.Environment> = Effect.gen(function* () {
+      const token = Redacted.value(yield* Prompt.run(Prompt.Password({ message: "The token" })));
+      const accounts = yield* hub.ListCloudflareAccounts({ token });
+      const [only] = accounts;
+      const accountId =
+        accounts.length === 1 && only !== undefined
+          ? only.id
+          : yield* Prompt.run(
+              Prompt.Select({ message: "Which account?", choices: accounts.map(({ id, name }) => ({ title: name, value: id })) }),
+            );
+      yield* Console.log("Putting your hub online. This takes about a minute.");
+      return yield* hub.SetUpCloudflare({ token, accountId });
+    }).pipe(Effect.catchTags({ DeviceProblem: (problem) => Effect.andThen(Console.log(problem.message), setUp) }));
+    const { url, key } = yield* setUp;
+    yield* Console.log(`Your hub is at ${url}\nThe key is ${key}\nKeep it in your password manager: it opens everything in the hub.`);
+  }
   if (place === "connect") {
     const connect: Effect.Effect<void, unknown, Prompt.Environment> = Effect.gen(function* () {
       const url = yield* Prompt.run(Prompt.String({ message: "Its address" }));

@@ -16,6 +16,7 @@ import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as NodeHttp from "node:http";
 
 import * as Background from "./Background.ts";
+import * as Cloudflare from "./Cloudflare.ts";
 import * as DeviceConfig from "./DeviceConfig.ts";
 import * as DeviceHandlers from "./DeviceHandlers.ts";
 import * as DevicePreferences from "./DevicePreferences.ts";
@@ -23,6 +24,7 @@ import * as FileObjectStore from "./FileObjectStore.ts";
 import * as Git from "./Git.ts";
 import * as GitWorker from "./GitWorker.ts";
 import * as HandoffWorker from "./HandoffWorker.ts";
+import * as Hosting from "./Hosting.ts";
 import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
@@ -36,6 +38,9 @@ export interface Options {
   readonly port: number;
   /** The built web client. Without it the server only answers `/api`. */
   readonly webRoot: string | null;
+  /** The built worker. It and the web client are what goes to Cloudflare. */
+  readonly workerRoot?: string | null;
+  readonly cloudflare?: Cloudflare.Endpoints;
   /** Started at login. It waits while another hub uses the folder. */
   readonly background?: boolean;
 }
@@ -58,7 +63,8 @@ const layerDatabase = Layer.unwrap(
 );
 
 /** Everything below HTTP: storage, the shared backend, and what only a computer can do. */
-const layerServices = Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, Sync.layer).pipe(
+const layerServices = (hosting: Hosting.Options) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, Sync.layer).pipe(
+  Layer.provideMerge(Hosting.layer(hosting)),
   Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer)),
   Layer.provideMerge(DevicePreferences.layer),
   Layer.provideMerge(Programs.layer),
@@ -139,6 +145,11 @@ const createServer = (): NodeHttp.Server => {
 
 export const layer = (options: Options) => {
   const background = options.background ?? false;
+  const { webRoot, workerRoot = null } = options;
+  const hosting: Hosting.Options = {
+    endpoints: options.cloudflare ?? Cloudflare.endpoints,
+    built: webRoot === null || workerRoot === null ? null : { worker: workerRoot, web: webRoot },
+  };
   let server: NodeHttp.Server | undefined;
   const layerComputer = Layer.mergeAll(
     Background.layer({ isBackground: background }),
@@ -161,7 +172,7 @@ export const layer = (options: Options) => {
     Layer.provide(
       NodeHttpServer.layer(() => (server = createServer()), { port: options.port, host: options.host }),
     ),
-    Layer.provide(layerServices),
+    Layer.provide(layerServices(hosting)),
     Layer.provide(DeviceConfig.layerLock(background)),
     Layer.provide(DeviceConfig.layer(options.directory)),
   );

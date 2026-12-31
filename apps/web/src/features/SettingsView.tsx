@@ -15,6 +15,7 @@ import { desktop, useUpdate, type Update } from "../desktop.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { clockTime, count, dayLabel, fileSize, relativeDay } from "../ui/format.ts";
 import { say, sayProblem } from "../ui/toast.ts";
+import { Cloudflare } from "./Cloudflare.tsx";
 import { Page, PageTitle } from "./Page.tsx";
 import { Phone } from "./Phone.tsx";
 
@@ -138,7 +139,7 @@ const updateText = ({ state, next, problem }: Update): string => {
     case "downloading":
       return `Downloading version ${next}.`;
     case "ready":
-      return `Version ${next} is ready. If your hub is on Cloudflare, deploy it there first.`;
+      return `Version ${next} is ready.`;
     case "failed":
       return "Something went wrong.";
   }
@@ -196,42 +197,66 @@ const ThisComputer = () => {
   );
 };
 
-const stateText: Record<SyncStatus["state"], string> = { off: "Off", syncing: "Syncing", synced: "Up to date", offline: "Waiting for the cloud", problem: "Needs attention" };
+const stateText: Record<SyncStatus["state"], string> = { off: "Off", updating: "Putting this version on Cloudflare", syncing: "Syncing", synced: "Up to date", offline: "Waiting for the cloud", problem: "Needs attention" };
 
 const Cloud = () => {
   const today = useToday();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
+  const [link, setLink] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [asksToken, setAsksToken] = useState(false);
   const refresh = useCallback(() => hub.call((rpc) => rpc.GetSyncStatus()).then(setStatus), []);
   useEffect(() => {
     refresh().catch(sayProblem);
     const timer = setInterval(() => void refresh().catch(() => undefined), 2000);
     return () => clearInterval(timer);
   }, [refresh]);
+  const url = status?.url ?? null;
+  useEffect(() => {
+    if (url !== null) hub.call((rpc) => rpc.GetPhoneLink()).then(setLink).catch(sayProblem);
+  }, [url]);
   if (status === null) return null;
+  const cloudflare = asksToken && (
+    <Modal onClose={() => setAsksToken(false)} title={url === null ? "Set up your hub on Cloudflare" : "Let this computer update your hub"} className="max-w-md">
+      <Cloudflare
+        action={url === null ? "Put my hub online" : "Save the token"}
+        onDone={() => {
+          setAsksToken(false);
+          say(url === null ? "Your hub is online" : "Saved");
+          refresh().catch(sayProblem);
+        }}
+      />
+    </Modal>
+  );
   if (status.url === null) {
     return (
-      <form
-        className="divide-y"
-        onSubmit={(event) => {
-          event.preventDefault();
-          const form = new FormData(event.currentTarget);
-          setBusy(true);
-          hub
-            .call((rpc) => rpc.ConnectSync({ url: String(form.get("url")), key: String(form.get("key")) }))
-            .then(refresh)
-            .then(() => say("Connected"))
-            .catch(sayProblem)
-            .finally(() => setBusy(false));
-        }}
-      >
-        <Row wide label="Address" htmlFor="cloud-url"><RowInput id="cloud-url" name="url" required placeholder="https://hub.you.workers.dev" /></Row>
-        <Row wide label="Key" htmlFor="cloud-key"><RowInput id="cloud-key" name="key" type="password" required autoComplete="off" /></Row>
-        <div className="flex min-h-13 items-center justify-end px-4 py-2.5">
-          <Button type="submit" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
-        </div>
-      </form>
+      <>
+        <Row label="A new hub on Cloudflare" hint="Free, with a Cloudflare account.">
+          <Button variant="outline" onClick={() => setAsksToken(true)}>Set it up</Button>
+          {cloudflare}
+        </Row>
+        <form
+          className="divide-y"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const form = new FormData(event.currentTarget);
+            setBusy(true);
+            hub
+              .call((rpc) => rpc.ConnectSync({ url: String(form.get("url")), key: String(form.get("key")) }))
+              .then(refresh)
+              .then(() => say("Connected"))
+              .catch(sayProblem)
+              .finally(() => setBusy(false));
+          }}
+        >
+          <Row wide label="Address" htmlFor="cloud-url"><RowInput id="cloud-url" name="url" required placeholder="https://hub.you.workers.dev" /></Row>
+          <Row wide label="Key" htmlFor="cloud-key"><RowInput id="cloud-key" name="key" type="password" required autoComplete="off" /></Row>
+          <div className="flex min-h-13 items-center justify-end px-4 py-2.5">
+            <Button type="submit" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
+          </div>
+        </form>
+      </>
     );
   }
   return (
@@ -249,8 +274,29 @@ const Cloud = () => {
         <Button variant="outline" onClick={() => hub.call((rpc) => rpc.DisconnectSync()).then(refresh).catch(sayProblem)}>Disconnect</Button>
       </Row>
       <Row label="Your phone" hint="Shows a code to scan.">
-        <Button variant="outline" onClick={() => hub.call((rpc) => rpc.GetPhoneLink()).then(setPhone).catch(sayProblem)}>Open on your phone</Button>
+        <Button variant="outline" disabled={link === null} onClick={() => setPhone(link)}>Open on your phone</Button>
       </Row>
+      <Row label="Your other computers" hint={`They ask for the address, ${status.url}, and the key.`}>
+        {link !== null && <CopyButton text={decodeURIComponent(link.split("#key=")[1] ?? "")} label="Copy key" />}
+      </Row>
+      {(status.updates || status.url.endsWith(".workers.dev")) && (
+        <Row
+          label={status.version === null ? "Version on Cloudflare" : `Version ${status.version} on Cloudflare`}
+          hint={status.updates ? "This computer puts new versions there by itself." : "Another computer puts new versions there."}
+        >
+          {status.updates && (
+            <Button
+              variant="outline"
+              disabled={status.state === "updating"}
+              onClick={() => hub.call((rpc) => rpc.UpdateCloudflare()).then(() => say("It’s on Cloudflare")).catch(sayProblem)}
+            >
+              Put it there again
+            </Button>
+          )}
+          <Button variant="outline" onClick={() => setAsksToken(true)}>{status.updates ? "New token" : "Do it from here"}</Button>
+          {cloudflare}
+        </Row>
+      )}
       {phone !== null && <Phone link={phone} onClose={() => setPhone(null)} />}
     </>
   );
@@ -370,7 +416,7 @@ export const SettingsView = () => {
         {server?.kind === "device" && connection === "online" && (
           <>
             <Group title="This computer"><ThisComputer /><Reach /></Group>
-            <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same. The README has the steps."><Cloud /></Group>
+            <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same."><Cloud /></Group>
           </>
         )}
         {connection === "online" && <Group title="Backup and export"><Backups /></Group>}

@@ -1,10 +1,9 @@
-import type { DurableObjectNamespace, R2Bucket } from "@cloudflare/workers-types";
+import type { DurableObjectNamespace } from "@cloudflare/workers-types";
 
 import type { Hub } from "./Hub.ts";
 
 export interface Env {
   readonly HUB: DurableObjectNamespace<Hub>;
-  readonly OBJECTS: R2Bucket;
-  /** The key that lets you in. Set it with `wrangler secret put HUB_KEY`. */
+  /** The key that lets you in. The app makes it when it puts the hub on Cloudflare. */
   readonly HUB_KEY: string;
 }

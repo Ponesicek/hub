@@ -1,5 +1,6 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { VERSION } from "@hub/server-core/Version";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -9,6 +10,7 @@ import * as Redacted from "effect/Redacted";
 import * as Console from "effect/Console";
 
 import * as Background from "./Background.ts";
+import * as Cloudflare from "./Cloudflare.ts";
 import * as DeviceConfig from "./DeviceConfig.ts";
 import * as HubServer from "./HubServer.ts";
 import * as Program from "./Program.ts";
@@ -21,6 +23,9 @@ const directory = Flag.String("data").pipe(
 );
 
 const port = Flag.Int("port").pipe(Flag.withDescription("Port to listen on. 0 picks a free one."), Flag.withDefault(4790));
+
+/** The address of `e2e/cloudflare.ts`, which plays Cloudflare in tests. */
+const standIn = process.env["HUB_CLOUDFLARE_STAND_IN"];
 
 const serve = Command.make(
   "hub-server",
@@ -41,7 +46,14 @@ const serve = Command.make(
     ),
   },
   ({ web, ...options }) => {
-    const server = Layer.launch(HubServer.layer({ ...options, webRoot: Option.getOrElse(web, Program.builtWebRoot) }));
+    const server = Layer.launch(
+      HubServer.layer({
+        ...options,
+        webRoot: Option.getOrElse(web, Program.builtWebRoot),
+        workerRoot: Program.builtWorkerRoot(),
+        cloudflare: standIn === undefined ? Cloudflare.endpoints : { api: `${standIn}/client/v4`, hubAt: () => standIn },
+      }),
+    );
     return options.background ? Effect.raceFirst(server, Background.untilReplaced(options.directory)) : server;
   },
 ).pipe(Command.withDescription("Runs the hub on this computer."));
@@ -64,7 +76,7 @@ const setup = Command.make("setup", { directory, port }, SetupCommand.run).pipe(
 
 serve.pipe(
   Command.withSubcommands([key, setup]),
-  Command.run({ version: "0.1.0" }),
+  Command.run({ version: VERSION }),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,
 );

@@ -4,8 +4,8 @@
  desktop window ─┐                         ┌─ phone (web app)
                  │ HTTP + live socket      │
           device server  ◄── sync ──►  Cloudflare worker
-        SQLite, files, git,           Durable Object SQLite,
-             T3 Code                           R2
+        SQLite, files, git,           Durable Object SQLite
+             T3 Code
 ```
 
 | Package | What it holds |
@@ -26,12 +26,14 @@
 | Service | On a computer | On Cloudflare |
 | --- | --- | --- |
 | `SqlClient` | `node:sqlite` | the Durable Object's SQLite |
-| `ObjectStore` | files in the data folder | R2 |
+| `ObjectStore` | files in the data folder | tables in the same SQLite |
 | `Announcer` | sockets in this process | the object's hibernating sockets |
 | `Server` | name and key from `identity.json` | the `HUB_KEY` secret |
 | `HttpClient` | undici | `fetch` |
 
 `DeviceRpcs` (folders, git, T3 Code) have real handlers on a computer. On Cloudflare they answer `NotOnThisServer`.
+
+Pictures and backups are in the object's own database, cut into parts because a row can't hold a whole one. R2 would be the usual place, but Cloudflare asks for a payment method before it can be used.
 
 It's a Durable Object and not D1 because merging needs a transaction that reads and then writes, and because the object can hold the live sockets.
 
@@ -51,11 +53,21 @@ The first start (`Onboarding.tsx`, or `setup` in a terminal) sets these things t
 
 `Updates.ts` in the desktop app uses `electron-updater`, which reads `latest.yml` or `latest-linux.yml` from the newest GitHub release and checks the download against the hash in it.
 
-- An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login, and a computer that is newer than its hub on Cloudflare stops syncing.
+- An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login.
 - The updater starts the new version before the old one has closed. So `main.ts` closes the server first, and `Updates.quit` gives up the lock that allows only one app.
 - The background hub isn't updated by itself. The new app replaces it when it starts, as above.
 - The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
 - Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
+
+## Putting it on Cloudflare
+
+`Hosting.ts` does it from your computer, with a token you make, through the same calls as `wrangler deploy` (`Cloudflare.ts`). There's one Worker, and one upload describes all of it, so there's no Terraform or the like and nothing to keep track of. `apps/worker/build.ts` turns `wrangler.jsonc` into what is uploaded; change things there.
+
+- `cloudflare.json` in the data folder has the token and which Worker it is. A new hub's key is saved there before anything is uploaded, so trying again after a failure goes on with the same hub.
+- Later uploads never send the key. If you changed it on Cloudflare, it stays changed.
+- It never overwrites a Worker it doesn't know. If the account already has a hub, it says so.
+- `ServerInfo` has the version. When `Sync.ts` finds an older one there and this computer has the token, it uploads its own before it syncs. A newer one is never replaced. After a failure it waits half an hour.
+- `e2e/cloudflare.ts` plays Cloudflare in tests. It runs what was uploaded in Cloudflare's own runtime. It can't tell you when their API changes.
 
 ## Data
 

@@ -6,6 +6,7 @@ import { Links } from "./Links.ts";
 import { Maintenance } from "./Maintenance.ts";
 import { Records } from "./Records.ts";
 import { Server } from "./Server.ts";
+import { VERSION } from "./Version.ts";
 
 /** Clients learn which operation failed. The cause goes to the log. */
 export const serverProblem =
@@ -26,6 +27,7 @@ export const layerCore = CoreRpcs.toLayer(
       ServerInfo: () =>
         Effect.map(server.name, (name) => ({
           schemaVersion: SCHEMA_VERSION,
+          version: VERSION,
           kind: server.kind,
           deviceId: server.deviceId,
           name,
@@ -62,6 +64,9 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       GetSyncStatus: refuse("GetSyncStatus"),
       ConnectSync: refuse("ConnectSync"),
       DisconnectSync: refuse("DisconnectSync"),
+      ListCloudflareAccounts: refuse("ListCloudflareAccounts"),
+      SetUpCloudflare: refuse("SetUpCloudflare"),
+      UpdateCloudflare: refuse("UpdateCloudflare"),
       GetPhoneLink: refuse("GetPhoneLink"),
       GetSetup: refuse("GetSetup"),
       FinishSetup: refuse("FinishSetup"),
