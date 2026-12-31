@@ -11,12 +11,14 @@ import { join } from "node:path";
 import * as Backend from "./Backend.ts";
 import * as Desktop from "./Desktop.ts";
 import * as Preferences from "./Preferences.ts";
+import * as Updates from "./Updates.ts";
 import * as Windows from "./Windows.ts";
 
 const layer = Desktop.layer.pipe(
   Layer.provide(Windows.layer),
   Layer.provide(Backend.layer),
   Layer.provide(Preferences.layer),
+  Layer.provide(Updates.layer),
   Layer.provide(NodeServices.layer),
 );
 
@@ -37,7 +39,7 @@ const start = async () => {
     void runtime.dispose().finally(() => {
       closed = true;
       // Electron ignores this while it still handles the first one, which it does if closing was instant.
-      setTimeout(() => app.quit());
+      setTimeout(Updates.quit);
     });
   });
 

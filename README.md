@@ -5,7 +5,20 @@ The tasks and documents for all your projects, in one place. When you want an ag
 - **Desktop app** for Windows and Linux. It works without internet and without an account.
 - **Phone**, once you put the hub on Cloudflare. It's a web app you add to your home screen, and it works offline too.
 
-## Run it
+## Install it
+
+Download it from the [latest release](https://github.com/Ponesicek/hub/releases/latest):
+
+- **Windows**: `Hub-Setup.exe`. Windows warns about it, because it isn't signed: choose **More info**, then **Run anyway**.
+- **Linux**: `Hub.AppImage`. Put it in a folder of yours, where it can stay, and make it executable.
+
+### Updates
+
+The app looks for a new version when it starts and every six hours, and downloads it. The sidebar then says that it's ready, and **Restart to update** in Settings installs it. Nothing is installed before you press that.
+
+If your hub is on Cloudflare, deploy the new version there first.
+
+## Run it from the source
 
 You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io).
 
@@ -88,7 +101,7 @@ Then open the hub on your computer, go to **Settings → Cloud** (or use the que
 
 Whoever has the key has everything in the hub. To lock everyone out, run `secret put HUB_KEY` again with a new key.
 
-When you update the hub, deploy to Cloudflare first and update your computers after that.
+When you update the hub, deploy to Cloudflare first and update your computers after that. The desktop app downloads new versions by itself, but waits for you to install them.
 
 ### Or on a computer of your own
 
@@ -107,6 +120,17 @@ pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-
 ```
 
 [Vite+](https://viteplus.dev) (`vp`) supplies Vite, Vitest, the linter and the type checker; pnpm installs it with the rest. `pnpm build` skips what hasn't changed.
+
+### Release a version
+
+Change `version` in `apps/desktop/package.json`, get that onto `main`, and push a tag with the same number:
+
+```sh
+git tag v0.2.0
+git push origin v0.2.0
+```
+
+GitHub then builds the installers, makes the release, and every installed app finds it. The same workflow (`.github/workflows/desktop.yml`) builds both installers for pull requests; you find them at the bottom of its run.
 
 ### Several worktrees at once
 

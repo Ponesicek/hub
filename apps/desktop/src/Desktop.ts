@@ -3,12 +3,15 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
 
+import { ownAppImage } from "./appImage.ts";
 import { Backend } from "./Backend.ts";
 import { channels } from "./channels.ts";
 import { Preferences } from "./Preferences.ts";
+import { Updates } from "./Updates.ts";
 import { Windows } from "./Windows.ts";
 
 const isText = Schema.is(Schema.String.check(Schema.isMaxLength(2000)));
@@ -19,7 +22,7 @@ const linuxAutostart = Effect.gen(function* () {
   const path = yield* Path.Path;
   const folder = path.join(app.getPath("appData"), "autostart");
   const file = path.join(folder, "hub.desktop");
-  const program = process.env["APPIMAGE"] ?? process.execPath;
+  const program = ownAppImage() ?? process.execPath;
   const quoted = `"${program.replace(/(["\\`$])/g, "\\$1").replaceAll("%", "%%")}"`;
   return {
     get: Effect.orElseSucceed(fs.exists(file), () => false),
@@ -40,7 +43,10 @@ export const layer = Layer.effectDiscard(
     const windows = yield* Windows;
     const preferences = yield* Preferences;
     const { url, browserLink } = yield* Backend;
+    const updates = yield* Updates;
     const autostart = yield* linuxAutostart;
+    // An update can rename the AppImage, if its name has the version in it.
+    if (ownAppImage() !== undefined && (yield* autostart.get)) yield* autostart.set(true);
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
 
@@ -98,6 +104,13 @@ export const layer = Layer.effectDiscard(
         : Effect.sync(() => app.setLoginItemSettings({ openAtLogin: value === true, args: ["--hidden"] })),
     );
     listen(channels.openInBrowser, () => Effect.promise(() => shell.openExternal(browserLink)).pipe(Effect.ignoreCause));
+    answer(channels.getUpdate, () => updates.get);
+    listen(channels.checkForUpdate, () => updates.check);
+    listen(channels.installUpdate, () => updates.install);
+    yield* updates.changes.pipe(
+      Stream.runForEach((update) => Effect.sync(() => windows.main.webContents.send(channels.updateChanged, update))),
+      Effect.forkScoped,
+    );
     listen(channels.closeCapture, () => windows.closeCapture);
     listen(channels.resizeCapture, (height) =>
       typeof height === "number" && Number.isFinite(height) ? windows.resizeCapture(height) : Effect.void,

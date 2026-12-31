@@ -11,7 +11,7 @@ import { Button, buttonVariants } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
 import { Switch } from "~/components/ui/switch.tsx";
 
-import { desktop } from "../desktop.ts";
+import { desktop, useUpdate, type Update } from "../desktop.ts";
 import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { clockTime, count, dayLabel, fileSize, relativeDay } from "../ui/format.ts";
 import { say, sayProblem } from "../ui/toast.ts";
@@ -123,6 +123,39 @@ const DesktopOptions = () => {
         <Switch id="at-login" checked={atLogin} onCheckedChange={(value: boolean) => { setAtLogin(value); setOpensAtLogin(value); }} />
       </Row>
     </>
+  );
+};
+
+const updateText = ({ state, next, problem }: Update): string => {
+  if (problem !== null) return problem;
+  switch (state) {
+    case "off":
+      return "This copy doesn’t update by itself.";
+    case "checking":
+      return "Looking for a new version.";
+    case "current":
+      return "Up to date.";
+    case "downloading":
+      return `Downloading version ${next}.`;
+    case "ready":
+      return `Version ${next} is ready. If your hub is on Cloudflare, deploy it there first.`;
+    case "failed":
+      return "Something went wrong.";
+  }
+};
+
+const Updates = () => {
+  const update = useUpdate();
+  if (desktop === undefined || update === null) return null;
+  const { state, version, problem } = update;
+  return (
+    <Row
+      label={`Version ${version}`}
+      hint={<span role="status" className={problem === null ? "" : "text-destructive"}>{updateText(update)}</span>}
+    >
+      {state === "ready" && <Button onClick={() => desktop?.installUpdate()}>Restart to update</Button>}
+      {(state === "current" || state === "failed") && <Button variant="outline" onClick={() => desktop?.checkForUpdate()}>Check for updates</Button>}
+    </Row>
   );
 };
 
@@ -246,7 +279,7 @@ const Reach = () => {
       )}
       {desktop !== undefined && (
         <Row label="Use it in your browser" hint="Opens the hub there and signs you in.">
-          <Button variant="outline" onClick={desktop.openInBrowser}>Open in your browser</Button>
+          <Button variant="outline" onClick={() => desktop?.openInBrowser()}>Open in your browser</Button>
         </Row>
       )}
       <Row
@@ -332,6 +365,7 @@ export const SettingsView = () => {
           </Row>
           <Appearance />
           <DesktopOptions />
+          <Updates />
         </Group>
         {server?.kind === "device" && connection === "online" && (
           <>

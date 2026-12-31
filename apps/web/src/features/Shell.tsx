@@ -2,7 +2,7 @@ import { bigOf, isBig, isHandedOver } from "@hub/domain/tasks";
 import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain/views";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleDot, CloudOff, FileText, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
+import { CircleArrowUp, CircleDot, CloudOff, FileText, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
 import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -12,6 +12,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
 import { dialog, finish, handOver, putBack, remove, reopen, start, stoppedQuestion, toToday } from "../actions.ts";
+import { useUpdate } from "../desktop.ts";
 import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { currentId, editName, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { useKeys } from "../ui/keys.ts";
@@ -42,6 +43,17 @@ const ConnectionNote = () => {
         {unsent > 0 ? "Your changes are saved here and sent later." : ""}
       </span>
     </p>
+  );
+};
+
+/** Leads to Settings and doesn't restart at once, because a hub on Cloudflare has to be updated first. */
+const UpdateNote = () => {
+  const update = useUpdate();
+  if (update?.state !== "ready") return null;
+  return (
+    <Link to="/settings" activeOptions={{ includeSearch: false }} className={navItem} activeProps={{ className: "hidden" }}>
+      <CircleArrowUp strokeWidth={1.75} /> Version {update.next} is ready
+    </Link>
   );
 };
 
@@ -91,6 +103,7 @@ const Sidebar = () => {
         })}
       </div>
       <ConnectionNote />
+      <UpdateNote />
       <Link to="/settings" activeOptions={{ includeSearch: false }} className={navItem}><Settings strokeWidth={1.75} /> Settings</Link>
     </nav>
   );
