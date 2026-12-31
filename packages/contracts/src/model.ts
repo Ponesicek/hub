@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 3;
+export const SCHEMA_VERSION = 4;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -23,6 +23,7 @@ const WebUrl = Schema.String.check(Schema.isPattern(/^(https?:\/\/\S+)?$/i), Sch
 const Name = Schema.String.check(Schema.isMaxLength(2000));
 const Text = Schema.String.check(Schema.isMaxLength(1_000_000));
 
+/** Of a project or a label. */
 export const ProjectColor = Schema.Literals(["coral", "gold", "mint", "sky", "pink", "violet"]);
 export type ProjectColor = typeof ProjectColor.Type;
 
@@ -96,6 +97,8 @@ export const Task = Schema.Struct({
   noteId: Schema.NullOr(Id),
   /** Documents that belong to the task. T3 Code gets their text along with it. */
   documentIds: Schema.Array(Id),
+  /** Ask `labelsOf` which ones it has: a sub-task has those of its big task, and other projects' don't count. */
+  labelIds: Schema.Array(Id),
   handoff: Schema.NullOr(Handoff),
   pullRequest: Schema.NullOr(PullRequest),
   createdAt: Instant,
@@ -160,6 +163,17 @@ export const ProjectLink = Schema.Struct({
 });
 export type ProjectLink = typeof ProjectLink.Type;
 
+/** What some tasks of a project have in common. With a date, it's also what they're for: a demo, a version. */
+export const Label = Schema.Struct({
+  projectId: Id,
+  name: Name,
+  color: ProjectColor,
+  date: Schema.NullOr(Day),
+  createdAt: Instant,
+  deletedAt: Schema.NullOr(Instant),
+});
+export type Label = typeof Label.Type;
+
 export const Device = Schema.Struct({ name: Name, lastSeenAt: Instant });
 export type Device = typeof Device.Type;
 
@@ -195,6 +209,7 @@ const structs = {
   noteVersion: NoteVersion,
   attachment: Attachment,
   link: ProjectLink,
+  label: Label,
   device: Device,
   checkout: Checkout,
   commit: Commit,
@@ -209,6 +224,7 @@ export interface Models {
   noteVersion: NoteVersion;
   attachment: Attachment;
   link: ProjectLink;
+  label: Label;
   device: Device;
   checkout: Checkout;
   commit: Commit;
@@ -222,7 +238,7 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  * complete without them; every other field has to be there.
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
-  task: { documentIds: [], parentId: null },
+  task: { documentIds: [], labelIds: [], parentId: null },
   note: { parentId: null, taskId: null, template: false },
   attachment: { noteId: null },
 };
@@ -246,6 +262,7 @@ export const Delta = Schema.Union([
   delta("noteVersion", NoteVersion),
   delta("attachment", Attachment),
   delta("link", ProjectLink),
+  delta("label", Label),
   delta("device", Device),
   delta("checkout", Checkout),
   delta("commit", Commit),

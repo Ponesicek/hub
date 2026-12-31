@@ -7,6 +7,7 @@ import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
 import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
+import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "./state.ts";
 import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, planOf, progressOf, subTasks } from "./tasks.ts";
@@ -277,7 +278,7 @@ describe("big tasks", () => {
     expect(backlinksTo(hub.state, { kind: "task", id: "a" }).tasks.map((item) => item.id)).toEqual(["z"]);
     expect(search(hub.state, "old details").map((item) => item.id)).toEqual(["z"]);
     expect(documentsOf(hub.state).byId.size).toBe(0);
-    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toContain("three,,Next,,,2026-12-30,,,,big");
+    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toContain("three,,Next,,,2026-12-30,,,,big,");
   });
 
   it("tells T3 Code about the whole for a part, and about the parts for the whole", () => {
@@ -297,6 +298,49 @@ describe("big tasks", () => {
     const at = makeClock("old").next(NOW);
     const clocks = Object.fromEntries(Object.keys(fields).map((name) => [name, at]));
     expect(applyDeltas(emptyReplica, [{ kind: "task", id: "a", fields, clocks }]).state.task.get("a")?.parentId).toBeNull();
+  });
+});
+
+describe("labels", () => {
+  const withLabels = () => {
+    const hub = withTasks("a", "b", "big");
+    hub.act(Rules.createTask(hub.state, { title: "part", parentId: "big" }, NOW, "part"));
+    hub.act(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art"));
+    hub.act(Rules.createLabel("cave", { name: "Demo", color: "violet", date: "2027-02-14" }, NOW + 1, "demo"));
+    hub.act(Rules.editTask("a", { labelIds: ["art", "demo"] }));
+    hub.act(Rules.editTask("big", { labelIds: ["demo"] }));
+    return { hub, names: (id: string) => labelsOf(hub.state, hub.task(id)).map((label) => label.name) };
+  };
+
+  it("puts the one with a date first, and gives a sub-task those of its big task", () => {
+    const { hub, names } = withLabels();
+    expect(labelsIn(hub.state, "cave").map((label) => label.id)).toEqual(["demo", "art"]);
+    expect(names("a")).toEqual(["Demo", "Art"]);
+    expect(names("part")).toEqual(["Demo"]);
+    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toContain('"Demo, Art"');
+  });
+
+  it("counts the parts of a big task, and is finished with the last open task", () => {
+    const { hub } = withLabels();
+    expect(labelProgress(hub.state, "demo")).toEqual({ done: 0, all: 2, finished: false });
+    hub.act(Rules.complete(hub.state, "a", NOW));
+    hub.act(Rules.complete(hub.state, "part", NOW));
+    // The big task itself is still open.
+    expect(labelProgress(hub.state, "demo")).toEqual({ done: 2, all: 2, finished: false });
+    hub.act(Rules.complete(hub.state, "big", NOW));
+    expect(labelProgress(hub.state, "demo").finished).toBe(true);
+  });
+
+  it("leaves a task that goes to another project, and every task when it's deleted", () => {
+    const { hub, names } = withLabels();
+    hub.act(Rules.changeProject(hub.state, "a", "email"));
+    expect(names("a")).toEqual([]);
+    const before = hub.state;
+    const deleted = Rules.editLabel("demo", { deletedAt: NOW });
+    hub.act(deleted);
+    expect(names("big")).toEqual([]);
+    hub.act(Rules.inverse(before, deleted, NOW));
+    expect(names("big")).toEqual(["Demo"]);
   });
 });
 

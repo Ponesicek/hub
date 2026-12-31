@@ -27,6 +27,8 @@ export type DialogState =
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
   | { readonly type: "into"; readonly taskId: string }
+  | { readonly type: "labels"; readonly taskId: string }
+  | { readonly type: "label"; readonly projectId: string; readonly labelId?: string; readonly taskId?: string; readonly name?: string }
   | { readonly type: "pause"; readonly projectId: string }
   | { readonly type: "move-document"; readonly noteId: string }
   | { readonly type: "add-document"; readonly taskId: string }
@@ -131,6 +133,10 @@ export const removeDocument = (note: Rec<"note">): void => {
 /** Changes which documents belong to a task. */
 export const setDocuments = (task: TaskRec, documentIds: ReadonlyArray<string>): void =>
   hub.act(Rules.editTask(task.id, { documentIds }), "Changed a task’s documents");
+
+/** Changes which labels a task has. */
+export const setLabels = (task: TaskRec, labelIds: ReadonlyArray<string>): void =>
+  hub.act(Rules.editTask(task.id, { labelIds }), `Labelled ${task.title}`);
 
 /** Marks a task as something you're working on yourself. */
 export const start = (task: TaskRec, projectId = task.projectId): void => {
@@ -246,10 +252,10 @@ export const addDocumentPicture = async (noteId: string, file: File): Promise<st
 export const picturesFrom = (data: DataTransfer | null): ReadonlyArray<File> =>
   [...(data?.files ?? [])].filter((file) => file.type.startsWith("image/"));
 
-/** The colour used least, so neighbouring projects look different. */
-export const freeColor = (projects: ReadonlyArray<ProjectRec>): ProjectColor =>
+/** The colour used least, so neighbours look different. */
+export const freeColor = (used: ReadonlyArray<{ readonly color: ProjectColor }>): ProjectColor =>
   [...colors].sort(
-    (a, b) => projects.filter((item) => item.color === a).length - projects.filter((item) => item.color === b).length,
+    (a, b) => used.filter((item) => item.color === a).length - used.filter((item) => item.color === b).length,
   )[0] ?? "coral";
 
 export const suggestionFor = (task: TaskRec): ProjectRec | undefined =>

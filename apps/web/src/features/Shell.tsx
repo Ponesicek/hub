@@ -157,6 +157,7 @@ const useHubKeys = () => {
     ["putBack", act(putBack), is((task) => task.place === "today" || task.place === "t3")],
     ["project", act((task) => dialog.set({ type: "project", taskId: task.id, after: "next" })), is(() => true)],
     ["into", act((task) => dialog.set({ type: "into", taskId: task.id })), is((task) => task.place !== "done" && !isBig(hub.store.state, task.id))],
+    ["labels", act((task) => dialog.set({ type: "labels", taskId: task.id })), is((task) => task.projectId !== null)],
     ["fold", () => {
       const task = current();
       const big = task === undefined ? undefined : (bigOf(hub.store.state, task) ?? task);

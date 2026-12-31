@@ -121,9 +121,11 @@ interface TaskRowProps {
   /** For a big task: how far along it is, and the button that folds its sub-tasks away. */
   readonly progress?: { readonly done: number; readonly all: number };
   readonly fold?: ReactNode;
+  /** The labels, where a list has only one project. */
+  readonly labels?: ReactNode;
 }
 
-export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note, partOf, inside = false, progress, fold }: TaskRowProps) => {
+export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note, partOf, inside = false, progress, fold, labels }: TaskRowProps) => {
   const open = useOpenTask();
   const today = useToday();
   const openId = useSearch({ strict: false, select: (search) => search.task });
@@ -168,6 +170,7 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       )}
       {note !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{note}</span>}
       {task.place === "t3" && <HandoffNote task={task} />}
+      {labels}
       {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}
       {task.date !== null && !isOver && (
         <span className={`shrink-0 text-xs tabular-nums ${task.date <= today ? "text-amber" : "text-fg-3"}`}>{dayLabel(task.date, today)}</span>

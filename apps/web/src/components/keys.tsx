@@ -27,9 +27,9 @@ const allHotkeys = (id: KeyId): ReadonlyArray<DisplayHotkey> => {
 
 const groups: ReadonlyArray<readonly [title: string, ids: ReadonlyArray<KeyId>]> = [
   ["Move", ["down", "up", "first", "last", "halfDown", "halfUp", "open", "close"]],
-  ["Tasks", ["done", "today", "start", "t3", "putBack", "project", "into", "fold", "date", "edit", "remove", "newTask"]],
+  ["Tasks", ["done", "today", "start", "t3", "putBack", "project", "into", "fold", "labels", "date", "edit", "remove", "newTask"]],
   ["Inbox", ["accept", "note"]],
-  ["Documents and projects", ["newDocument", "switchTab", "lineToTask"]],
+  ["Documents and projects", ["newDocument", "switchTab", "nextLabel", "lineToTask"]],
   ["Go to", ["goToday", "goInbox", "goProjects", "goDocuments", "goSettings", "goQuestion", "back", "forward"]],
   ["Everywhere", ["search", "resultDown", "resultUp", "capture", "undo", "help"]],
 ];

@@ -12,14 +12,14 @@ import { desktop } from "../desktop.ts";
 import { hub, useHubState, useServer } from "../hub.ts";
 import { sayProblem } from "../ui/toast.ts";
 
-export const ColorPicker = ({ value, onChange }: { readonly value: ProjectColor; readonly onChange: (color: ProjectColor) => void }) => (
+export const ColorPicker = ({ value, onChange, round = false }: { readonly value: ProjectColor; readonly onChange: (color: ProjectColor) => void; /** Labels are dots, projects are squares. */ readonly round?: boolean }) => (
   <fieldset>
     <legend className="mb-1.5 font-medium">Colour</legend>
     <div className="-ml-1.5 flex">
       {colors.map((color) => (
         <label key={color} className="grid size-8 place-items-center rounded-md hover:bg-hover has-checked:bg-selected has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-11">
           <input type="radio" name="color" className="sr-only" aria-label={color} checked={color === value} onChange={() => onChange(color)} />
-          <span className="size-3.5 rounded-[4px]" style={{ background: colorOf(color) }} />
+          <span className={`size-3.5 ${round ? "rounded-full" : "rounded-[4px]"}`} style={{ background: colorOf(color) }} />
         </label>
       ))}
     </div>

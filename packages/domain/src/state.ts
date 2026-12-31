@@ -15,6 +15,7 @@ export const emptyState: HubState = {
   noteVersion: new Map(),
   attachment: new Map(),
   link: new Map(),
+  label: new Map(),
   device: new Map(),
   checkout: new Map(),
   commit: new Map(),

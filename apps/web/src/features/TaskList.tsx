@@ -13,6 +13,7 @@ import { Button } from "~/components/ui/button.tsx";
 import { finish } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { makeCell } from "../ui/store.ts";
+import { LabelChips } from "./Labels.tsx";
 import { RowQuestion, TaskRow } from "./TaskRow.tsx";
 
 const FOLDED = "hub.folded";
@@ -62,7 +63,7 @@ export const TaskLine = ({ task, handle, actions = true }: TaskLineProps) => {
   const progress = progressOf(state, task.id);
   const question = useFinishQuestion(task);
   const picturesOf = (id: string) => taskAttachments(state, id).length;
-  if (progress === undefined) return <TaskRow task={task} pictures={picturesOf(task.id)} handle={handle} actions={actions} />;
+  if (progress === undefined) return <TaskRow task={task} pictures={picturesOf(task.id)} handle={handle} actions={actions} labels={<LabelChips task={task} />} />;
   const open = openSubTasks(state, task.id);
   return (
     <div role="group" aria-label={task.title}>
@@ -72,6 +73,7 @@ export const TaskLine = ({ task, handle, actions = true }: TaskLineProps) => {
         handle={handle}
         actions={actions}
         progress={progress}
+        labels={<LabelChips task={task} />}
         fold={
           open.length > 0 && (
             <IconButton

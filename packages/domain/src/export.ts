@@ -1,4 +1,5 @@
 import { dayOf } from "./days.ts";
+import { labelsOf } from "./labels.ts";
 import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, planId, titleOf, type DocumentNode } from "./notes.ts";
 import { liveTasks, projectLinks } from "./rules.ts";
 import type { HubState } from "./state.ts";
@@ -52,7 +53,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
   };
   const taskTable = (projectId: string | null) =>
     [
-      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of"],
+      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels"],
       ...liveTasks(state)
         .filter((task) => task.projectId === projectId)
         .map((task) => [
@@ -66,6 +67,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
           task.handoff?.threadUrl ?? "",
           task.pullRequest?.url ?? "",
           bigOf(state, task)?.title ?? "",
+          labelsOf(state, task).map((label) => label.name).join(", "),
         ]),
     ]
       .map((row) => row.map(cell).join(","))

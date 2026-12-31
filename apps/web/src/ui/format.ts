@@ -28,6 +28,9 @@ export const dayLabel = (day: string, today: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+/** For a day you work towards. The year only shows when the day and month could mean another one. */
+export const goalDay = (day: string, today: string): string => (Math.abs(daysBetween(today, day)) < 300 ? (day === today ? "Today" : short.format(parse(day))) : withYear.format(parse(day)));
+
 export const clockTime = (at: number): string => time.format(at);
 
 export const count = (value: number, one: string, many = `${one}s`): string => `${value} ${value === 1 ? one : many}`;
