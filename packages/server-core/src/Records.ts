@@ -244,7 +244,7 @@ const make = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
     const cutoff = now - BIN_DAYS * DAY_MS;
     const old = yield* sql<Row & { synced: number }>`
-      SELECT * FROM records WHERE kind IN ('project', 'task', 'note', 'noteVersion', 'attachment', 'link', 'checkout', 'commit')`;
+      SELECT * FROM records WHERE kind NOT IN ('device', 'settings')`;
     const parsed = old.map((row) => ({ row, fields: JSON.parse(row.fields) as Record<string, unknown> }));
     const gone = new Set<string>();
     for (const { row, fields } of parsed) {

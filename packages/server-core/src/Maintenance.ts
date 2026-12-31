@@ -1,4 +1,4 @@
-import { Delta, type Change, type Kind, type Models } from "@hub/contracts/model";
+import { Delta, kinds, type Change, type Kind } from "@hub/contracts/model";
 import type { Backup } from "@hub/contracts/rpc";
 import { DAY_MS } from "@hub/domain/days";
 import { currentVersions, noteVersions } from "@hub/domain/notes";
@@ -33,18 +33,22 @@ const BackupFile = Schema.fromJsonString(
   Schema.Struct({ version: Schema.Literal(1), records: Schema.Array(Delta) }),
 );
 
-const allKinds: ReadonlyArray<Kind> = [
-  "project",
-  "task",
-  "note",
-  "noteVersion",
-  "attachment",
-  "link",
-  "device",
-  "checkout",
-  "commit",
-  "settings",
-];
+/** What a backup brings back as it was. Every kind is here, so that a new one can't be forgotten. */
+const restores: Record<Kind, boolean> = {
+  project: true,
+  task: true,
+  note: true,
+  // Restored as a new version on top, so that the text it replaces is kept.
+  noteVersion: false,
+  attachment: true,
+  link: true,
+  label: true,
+  checkout: true,
+  settings: true,
+  // These say what happened outside the hub, and that's still true.
+  device: false,
+  commit: false,
+};
 
 type Failure = SqlError | ObjectStoreError;
 
@@ -68,24 +72,17 @@ export const restoreChanges = (
   now: number,
 ): ReadonlyArray<Change> => {
   const changes: Array<Change> = [];
-  const restoreKind = <K extends "project" | "task" | "note" | "attachment" | "link" | "checkout" | "settings">(kind: K) => {
+  for (const kind of kinds.filter((item) => restores[item])) {
     for (const [id, record] of saved[kind]) {
       const current = state[kind].get(id) as Record<string, unknown> | undefined;
       const fields: Record<string, unknown> = {};
-      for (const [name, value] of Object.entries(record as Models[K] & { id: string })) {
+      for (const [name, value] of Object.entries(record)) {
         if (name === "id") continue;
         if (current === undefined || JSON.stringify(current[name]) !== JSON.stringify(value)) fields[name] = value;
       }
       if (Object.keys(fields).length > 0) changes.push({ kind, id, fields } as Change);
     }
-  };
-  restoreKind("project");
-  restoreKind("note");
-  restoreKind("attachment");
-  restoreKind("link");
-  restoreKind("checkout");
-  restoreKind("settings");
-  restoreKind("task");
+  }
   // An old hand-over that was still waiting must not start a thread now.
   const safe = changes.map((change): Change => {
     if (change.kind !== "task") return change;
@@ -148,7 +145,7 @@ const make = Effect.gen(function* () {
     const saved = applyDeltas(emptyReplica, file.records as ReadonlyArray<Delta>).state;
     const author = yield* server.name;
     let restored = 0;
-    yield* records.act(allKinds, (state, now) => {
+    yield* records.act(kinds, (state, now) => {
       const changes = restoreChanges(state, saved, author, now);
       restored = changes.length;
       return changes;
