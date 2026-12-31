@@ -166,6 +166,7 @@ describe("records", () => {
           ...write(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, NOW, "cave")),
           ...write(Rules.createTask(emptyState, { title: "a", projectId: "cave" }, NOW, "a")),
           ...write(Rules.createNote("cave", "n", "text", "PC", NOW, "note")),
+          ...write(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art")),
           ...write(Rules.createTask(emptyState, { title: "stays", noteId: "note" }, NOW, "b")),
           ...write(Rules.editProject("cave", { deletedAt: NOW })),
         ]);
@@ -173,7 +174,7 @@ describe("records", () => {
         assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 0);
         yield* TestClock.setTime(NOW + 31 * DAY_MS);
         assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: true }), 0);
-        assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 4);
+        assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 5);
         const { records: left } = yield* records.pull({ since: 0, withHistory: true });
         assert.deepStrictEqual(left.map((item) => item.id), ["b"]);
       }),
@@ -193,6 +194,7 @@ describe("backups", () => {
           ...write(Rules.createTask(emptyState, { title: "waiting", projectId: "cave" }, NOW, "w")),
           ...write(Rules.handOver("w", "pc", NOW)),
           ...write(Rules.createNote("cave", "Ideas", "first text", "PC", NOW, "note")),
+          ...write(Rules.createLabel("cave", { name: "Demo", color: "violet", date: "2027-02-14" }, NOW, "demo")),
         ]);
         const backup = yield* maintenance.backUp;
         const state = yield* records.load(["noteVersion"]);
@@ -201,13 +203,16 @@ describe("backups", () => {
           ...write(Rules.editTask("a", { title: "changed" })),
           ...write(Rules.saveNote("note", version, "ruined", "PC", NOW)),
           ...write(Rules.complete(emptyState, "w", NOW)),
+          ...write(Rules.editLabel("demo", { name: "Party", date: null, deletedAt: NOW })),
           ...write(Rules.createTask(emptyState, { title: "newer" }, NOW, "b")),
         ]);
         yield* maintenance.restore(backup.name);
-        const after = yield* records.load(["task", "note", "noteVersion"]);
+        const after = yield* records.load(["task", "note", "noteVersion", "label"]);
         assert.strictEqual(after.task.get("a")?.title, "original");
         assert.strictEqual(after.task.get("b")?.title, "newer");
         assert.strictEqual(after.task.get("w")?.place, "next");
+        const { name, date, deletedAt } = after.label.get("demo")!;
+        assert.deepStrictEqual({ name, date, deletedAt }, { name: "Demo", date: "2027-02-14", deletedAt: null });
         const texts = [...after.noteVersion.values()].filter((item) => !item.superseded).map((item) => item.body);
         assert.deepStrictEqual(texts, ["first text"]);
         const error = yield* Effect.flip(maintenance.restore("../../etc/passwd"));
@@ -357,8 +362,19 @@ describe("over HTTP", () => {
       const picture = yield* call(`/api/files/${hash}`);
       assert.strictEqual(picture.headers.get("content-type"), "image/png");
 
+      yield* client.Push({
+        records: write(
+          [
+            ...Rules.createProject(emptyState, { name: "Cave", color: "coral" }, now, "cave"),
+            ...Rules.createLabel("cave", { name: "Demo", color: "violet", date: null }, now, "demo"),
+            ...Rules.createTask(emptyState, { title: "Bat sprite", projectId: "cave", labelIds: ["demo"] }, now, "sprite"),
+          ],
+          now,
+        ),
+      });
       const zip = new Uint8Array(yield* Effect.promise(async () => (await call("/api/export").pipe(Effect.runPromise)).arrayBuffer()));
       assert.include(strFromU8(unzipSync(zip)["Inbox.csv"]!), "Bats & caves");
+      assert.match(strFromU8(unzipSync(zip)["Cave/Tasks.csv"]!), /^Bat sprite,.*,Demo$/m);
     }).pipe(Effect.scoped),
   );
 

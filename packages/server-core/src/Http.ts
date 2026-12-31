@@ -168,7 +168,7 @@ const exporting = HttpRouter.use(
       "GET",
       "/api/export",
       Effect.gen(function* () {
-        const state = yield* records.load(["project", "task", "note", "noteVersion", "link", "attachment"]);
+        const state = yield* records.load(["project", "task", "note", "noteVersion", "link", "label", "attachment"]);
         const entries = Object.entries(exportFiles(state)).map(([name, text]) => [name, strToU8(text)] as const);
         for (const [hash, name] of exportPictures(state)) {
           const picture = yield* objects.get(`files/${hash}`);
