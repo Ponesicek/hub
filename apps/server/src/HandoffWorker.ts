@@ -1,7 +1,8 @@
 import type { Kind } from "@hub/contracts/model";
 import { DeviceProblem } from "@hub/contracts/rpc";
 import { DAY_MS } from "@hub/domain/days";
-import { handoffMessage } from "@hub/domain/handoff";
+import { documentsFor, handoffMessage } from "@hub/domain/handoff";
+import { noteBody, picturesIn } from "@hub/domain/notes";
 import { liveTasks, pullRequestSeen, updateHandoff } from "@hub/domain/rules";
 import type { HubState, Rec } from "@hub/domain/state";
 import { taskAttachments } from "@hub/domain/views";
@@ -63,17 +64,17 @@ const make = Effect.gen(function* () {
       return task === undefined ? [] : updateHandoff(task, fields);
     });
 
-  /** The agent needs pictures as files with an extension. */
-  const savePictures = Effect.fnUntraced(function* (state: HubState, taskId: string) {
-    const saved: Array<string> = [];
-    for (const attachment of taskAttachments(state, taskId)) {
-      const bytes = yield* objects.get(`files/${attachment.hash}`);
+  /** The agent needs pictures as files with an extension. Returns where each one is, by hash. */
+  const savePictures = Effect.fnUntraced(function* (hashes: ReadonlyArray<string>) {
+    const saved = new Map<string, string>();
+    for (const hash of hashes) {
+      const bytes = yield* objects.get(`files/${hash}`);
       const type = Option.isSome(bytes) ? pictureType(bytes.value) : undefined;
       if (Option.isNone(bytes) || type === undefined) continue;
-      const file = path.join(config.picturesPath, `${attachment.hash}.${type.slice("image/".length)}`);
+      const file = path.join(config.picturesPath, `${hash}.${type.slice("image/".length)}`);
       yield* fs.makeDirectory(config.picturesPath, { recursive: true });
       yield* fs.writeFile(file, bytes.value);
-      saved.push(file);
+      saved.set(hash, file);
     }
     return saved;
   });
@@ -89,7 +90,9 @@ const make = Effect.gen(function* () {
     if (!(yield* fs.exists(folder))) {
       return yield* new DeviceProblem({ reason: "folder-missing", message: `The folder ${folder} doesn't exist.` });
     }
-    const message = handoffMessage(state, task, yield* savePictures(state, taskId));
+    const pictures = yield* savePictures(taskAttachments(state, taskId).map((item) => item.hash));
+    const inDocuments = documentsFor(state, task).flatMap((note) => picturesIn(noteBody(state, note.id)));
+    const message = handoffMessage(state, task, [...pictures.values()], yield* savePictures(inDocuments));
     const threadId = yield* t3.start(folder, message);
     // Save the id first. Without its link the task still works, but a lost id would lose the thread.
     yield* update(taskId, { status: "started", threadId, problem: null });

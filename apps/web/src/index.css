@@ -275,7 +275,7 @@
 .cm-editor .cm-cursor {
   border-left-color: var(--foreground);
 }
-/* A task in a note has the same round mark as in a list. */
+/* A task in a document has the same round mark as in a list. */
 .cm-editor input[type="checkbox"] {
   appearance: none;
   width: 14px;

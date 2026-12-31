@@ -4,7 +4,8 @@ export const placeNames: Record<Place, string> = {
   inbox: "Inbox",
   next: "Next",
   today: "Today",
-  t3: "In T3 Code",
+  // T3 Code is who does it; this is what that means for the task.
+  t3: "In progress",
   done: "Done",
 };
 

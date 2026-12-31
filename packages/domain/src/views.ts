@@ -1,5 +1,5 @@
 import { addDays, dayOf, daysBetween, startOfWeek } from "./days.ts";
-import { noteVersions } from "./notes.ts";
+import { documentsOf, homeId, isHome, noteBody, noteVersions, titleOf } from "./notes.ts";
 import { byOrder } from "./order.ts";
 import {
   ASK_AFTER_INBOX_DAYS,
@@ -94,7 +94,7 @@ export const activityOf = (state: HubState): ReadonlyMap<string, Activity> => {
   }
   for (const note of state.note.values()) {
     const newest = note.deletedAt === null ? noteVersions(state, note.id)[0] : undefined;
-    if (newest !== undefined) worked(note.projectId, newest.createdAt);
+    if (newest !== undefined && note.projectId !== null && !note.template) worked(note.projectId, newest.createdAt);
   }
   const result = new Map(
     [...all].map(([id, item]) => [
@@ -186,11 +186,6 @@ export const inboxView = (state: HubState, today: string): InboxView => {
 export const isOldInboxTask = (task: TaskRec, today: string): boolean =>
   daysBetween(dayOf(Math.max(task.createdAt, task.keptAt ?? 0)), today) >= ASK_AFTER_INBOX_DAYS;
 
-export const projectNotes = (state: HubState, projectId: string): ReadonlyArray<Rec<"note">> =>
-  [...state.note.values()]
-    .filter((note) => note.projectId === projectId && note.deletedAt === null)
-    .sort((a, b) => b.createdAt - a.createdAt);
-
 export const taskAttachments = (state: HubState, taskId: string): ReadonlyArray<Rec<"attachment">> =>
   [...state.attachment.values()]
     .filter((item) => item.taskId === taskId && item.deletedAt === null)
@@ -210,7 +205,12 @@ export const binView = (state: HubState, now: number): ReadonlyArray<BinItem> =>
     if (deletedAt !== null && deletedAt > since) items.push({ kind, id, title, deletedAt });
   };
   for (const task of state.task.values()) add("task", task.id, task.title, task.deletedAt);
-  for (const note of state.note.values()) add("note", note.id, note.title, note.deletedAt);
+  for (const note of state.note.values()) {
+    // Pages that went to the bin inside a document come back with it, so they aren't listed.
+    const around = note.parentId === null ? undefined : state.note.get(note.parentId);
+    if (isHome(note.id) || (around !== undefined && around.deletedAt === note.deletedAt)) continue;
+    add("note", note.id, titleOf(note), note.deletedAt);
+  }
   for (const project of state.project.values()) add("project", project.id, project.name, project.deletedAt);
   return items.sort((a, b) => b.deletedAt - a.deletedAt);
 };
@@ -240,7 +240,7 @@ export const search = (state: HubState, query: string, limit = 30): ReadonlyArra
   for (const project of visibleProjects(state)) {
     consider(
       { kind: "project", id: project.id, title: project.name, projectId: project.id, place: project.status },
-      project.goal,
+      `${project.goal}\n${noteBody(state, homeId(project.id))}`,
       0,
     );
   }
@@ -251,13 +251,8 @@ export const search = (state: HubState, query: string, limit = 30): ReadonlyArra
       task.place === "done" ? 5 : 1,
     );
   }
-  for (const note of state.note.values()) {
-    if (note.deletedAt !== null) continue;
-    consider(
-      { kind: "note", id: note.id, title: note.title, projectId: note.projectId, place: "note" },
-      noteVersions(state, note.id)[0]?.body ?? "",
-      2,
-    );
+  for (const { note } of documentsOf(state).byId.values()) {
+    consider({ kind: "note", id: note.id, title: titleOf(note), projectId: note.projectId, place: "note" }, noteBody(state, note.id), 2);
   }
   return found
     .sort((a, b) => a.score - b.score)

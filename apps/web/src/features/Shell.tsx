@@ -1,7 +1,7 @@
 import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain/views";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleDot, CloudOff, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
+import { CircleDot, CloudOff, FileText, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -17,6 +17,7 @@ import { useKeys } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
+import { preloadEditor } from "./DocumentBody.tsx";
 import { openPalette, Palette } from "./Palette.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
@@ -63,6 +64,7 @@ const Sidebar = () => {
           {inbox > 0 && <span className="text-xs text-fg-3 tabular-nums">{inbox}</span>}
         </Link>
         <Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><Box strokeWidth={1.75} /> Projects</Link>
+        <Link to="/documents" activeOptions={{ includeSearch: false }} className={navItem}><FileText strokeWidth={1.75} /> Documents</Link>
       </div>
       {projects.length > 0 && (
         <div className="mt-4 mb-0.5 flex h-7 items-center pr-1 pl-2">
@@ -78,7 +80,7 @@ const Sidebar = () => {
               <ProjectMark color={project.color} className="size-4" />
               <span className="min-w-0 flex-1 truncate">{project.name}</span>
               {inT3 > 0 && (
-                <span className="flex items-center gap-1 text-xs text-fg-3 tabular-nums" title={`${inT3} in T3 Code`}>
+                <span className="flex items-center gap-1 text-xs text-fg-3 tabular-nums" title={`${inT3} in progress`}>
                   <StatusIcon place="t3" className="size-3" /> {inT3}
                 </span>
               )}
@@ -95,7 +97,7 @@ const Sidebar = () => {
 const tab =
   "flex h-13 flex-1 flex-col items-center justify-center gap-1 text-[0.6875rem] leading-none text-fg-3 data-[status=active]:font-medium data-[status=active]:text-foreground [&>svg]:size-5";
 
-const Tab = ({ to, label, children }: { readonly to: "/" | "/inbox" | "/projects"; readonly label: string; readonly children: ReactNode }) => (
+const Tab = ({ to, label, children }: { readonly to: "/" | "/inbox" | "/projects" | "/documents"; readonly label: string; readonly children: ReactNode }) => (
   <Link to={to} activeOptions={{ exact: to === "/", includeSearch: false }} className={tab}>
     {children}
     {label}
@@ -112,6 +114,7 @@ const TabBar = () => {
         <Tab to="/inbox" label="Inbox"><Inbox strokeWidth={1.75} /></Tab>
         <button type="button" onClick={() => dialog.set({ type: "capture" })} className={tab}><Plus strokeWidth={1.75} /> Add</button>
         <Tab to="/projects" label="Projects"><Box strokeWidth={1.75} /></Tab>
+        <Tab to="/documents" label="Documents"><FileText strokeWidth={1.75} /></Tab>
         <button type="button" onClick={() => openPalette()} className={tab}><Search strokeWidth={1.75} /> Search</button>
       </nav>
     </div>
@@ -158,6 +161,7 @@ const useHubKeys = () => {
     ["goToday", () => void navigate({ to: "/" })],
     ["goInbox", () => void navigate({ to: "/inbox" })],
     ["goProjects", () => void navigate({ to: "/projects" })],
+    ["goDocuments", () => void navigate({ to: "/documents" })],
     ["goSettings", () => void navigate({ to: "/settings" })],
     ["back", () => window.history.back()],
     ["forward", () => window.history.forward()],
@@ -203,6 +207,7 @@ export const Shell = () => {
   const selected = useHubState().task.get(task ?? "");
   const [shared, clearShared] = useShared();
   useHubKeys();
+  useEffect(preloadEditor, []);
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && hub.wake();
     document.addEventListener("visibilitychange", onVisible);

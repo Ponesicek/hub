@@ -2,7 +2,8 @@ import type { ProjectColor } from "@hub/contracts/model";
 import { suggestProject } from "@hub/domain/capture";
 import { newId } from "@hub/domain/ids";
 import * as Rules from "@hub/domain/rules";
-import type { HubState } from "@hub/domain/state";
+import { asTemplate, noteBody, titleOf } from "@hub/domain/notes";
+import type { HubState, Rec } from "@hub/domain/state";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
@@ -23,7 +24,10 @@ export type DialogState =
   | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
-  | { readonly type: "pause"; readonly projectId: string };
+  | { readonly type: "pause"; readonly projectId: string }
+  | { readonly type: "move-document"; readonly noteId: string }
+  | { readonly type: "add-document"; readonly taskId: string }
+  | { readonly type: "link"; readonly projectId: string; readonly linkId?: string };
 
 export const dialog = makeCell<DialogState | null>(null);
 /** The project whose "Where did you stop?" question is showing. */
@@ -79,10 +83,33 @@ export const toProject = (task: TaskRec, projectId: string): void => {
   sayDone(`Moved to ${state().project.get(projectId)?.name ?? "the project"}`);
 };
 
-export const toNote = (task: TaskRec, projectId: string): void => {
-  hub.act(Rules.inboxToNote(state(), task.id, projectId, authorName(), now()), `Saved ${task.title} as a note`);
-  sayDone(`Saved as a note in ${state().project.get(projectId)?.name ?? "the project"}`);
+export const toNote = (task: TaskRec, projectId: string | null): void => {
+  hub.act(Rules.inboxToNote(state(), task.id, projectId, authorName(), now()), `Saved ${task.title} as a document`);
+  const name = projectId === null ? undefined : state().project.get(projectId)?.name;
+  sayDone(name === undefined ? "Saved as a document" : `Saved as a document in ${name}`);
 };
+
+/** Starts an empty document and returns its id, for the caller to open. */
+export const newDocument = (projectId: string | null, parentId: string | null = null): string => {
+  const id = newId();
+  hub.act(Rules.createNote(projectId, "", "", authorName(), now(), id, { parentId }), "Added a document");
+  return id;
+};
+
+/** A document's name and text as a new template, without its tasks. */
+export const saveAsTemplate = (note: Rec<"note">): void => {
+  hub.act(Rules.createNote(null, titleOf(note), asTemplate(noteBody(state(), note.id)), authorName(), now(), newId(), { template: true }), "Saved a template");
+  sayDone("Saved as a template");
+};
+
+export const removeDocument = (note: Rec<"note">): void => {
+  hub.act(Rules.removeNote(state(), note.id, now()), `Deleted ${titleOf(note)}`);
+  sayDone("Moved to the bin");
+};
+
+/** Changes which documents belong to a task. */
+export const setDocuments = (task: TaskRec, documentIds: ReadonlyArray<string>): void =>
+  hub.act(Rules.editTask(task.id, { documentIds }), "Changed a task’s documents");
 
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */
 export const handOver = (given: TaskRec, projectId = given.projectId): void => {
@@ -105,10 +132,11 @@ export const handOver = (given: TaskRec, projectId = given.projectId): void => {
   say(deviceId === info?.deviceId || name === undefined ? "Given to T3 Code" : `Given to T3 Code on ${name}`);
 };
 
-export const chooseProject = (task: TaskRec, projectId: string, after: AfterProject): void => {
-  if (after === "next") toProject(task, projectId);
+export const chooseProject = (task: TaskRec, projectId: string | null, after: AfterProject): void => {
+  if (after === "note") toNote(task, projectId);
+  else if (projectId === null) return;
+  else if (after === "next") toProject(task, projectId);
   else if (after === "today") toToday(task, projectId);
-  else if (after === "note") toNote(task, projectId);
   else handOver(task, projectId);
 };
 
@@ -150,40 +178,36 @@ const nameLink = (taskId: string): void => {
 const pictureTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif"]);
 const MAX_PICTURE = 20 * 1024 * 1024;
 
-export const addPictures = async (taskId: string, files: ReadonlyArray<File>): Promise<void> => {
-  for (const file of files) {
-    if (!pictureTypes.has(file.type)) {
-      sayProblem(`${file.name || "That file"} isn't a picture the hub can show.`);
-      continue;
-    }
-    if (file.size > MAX_PICTURE) {
-      sayProblem(`${file.name || "That picture"} is larger than 20 MB.`);
-      continue;
-    }
-    try {
-      const hash = await hub.addPicture(file);
-      hub.act(
-        [
-          {
-            kind: "attachment",
-            id: newId(),
-            fields: {
-              taskId,
-              hash,
-              name: file.name.slice(0, 200),
-              mime: file.type,
-              size: file.size,
-              createdAt: now(),
-              deletedAt: null,
-            },
-          },
-        ],
-        "Added a picture",
-      );
-    } catch {
-      sayProblem("Couldn't save that picture.");
-    }
+/** Saves a picture for a task or a document. Returns its hash, or says what's wrong with it. */
+const addPicture = async (owner: { readonly taskId: string } | { readonly noteId: string }, file: File): Promise<string | undefined> => {
+  if (!pictureTypes.has(file.type)) {
+    sayProblem(`${file.name || "That file"} isn't a picture the hub can show.`);
+    return undefined;
   }
+  if (file.size > MAX_PICTURE) {
+    sayProblem(`${file.name || "That picture"} is larger than 20 MB.`);
+    return undefined;
+  }
+  try {
+    const hash = await hub.addPicture(file);
+    const fields = { taskId: null, noteId: null, ...owner, hash, name: file.name.slice(0, 200), mime: file.type, size: file.size, createdAt: now(), deletedAt: null };
+    // In a document the text shows the picture, so undoing it is the editor's work.
+    hub.act([{ kind: "attachment", id: newId(), fields }], "taskId" in owner ? "Added a picture" : undefined);
+    return hash;
+  } catch {
+    sayProblem("Couldn't save that picture.");
+    return undefined;
+  }
+};
+
+export const addPictures = async (taskId: string, files: ReadonlyArray<File>): Promise<void> => {
+  for (const file of files) await addPicture({ taskId }, file);
+};
+
+/** Saves a picture for a document and returns the address to write in its text. */
+export const addDocumentPicture = async (noteId: string, file: File): Promise<string | undefined> => {
+  const hash = await addPicture({ noteId }, file);
+  return hash === undefined ? undefined : `/api/files/${hash}`;
 };
 
 export const picturesFrom = (data: DataTransfer | null): ReadonlyArray<File> =>

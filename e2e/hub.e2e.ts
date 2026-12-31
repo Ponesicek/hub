@@ -59,6 +59,8 @@ const capture = async (text: string) => {
 const toast = (text: string) => page.getByRole("region", { name: "Notifications" }).getByText(text);
 const go = (name: string, on = page) => on.getByRole("navigation", { name: "Main" }).getByRole("link", { name }).first().click();
 
+const openTab = (name: string, on = page) => on.getByRole("navigation", { name: "Project" }).getByRole("link", { name }).click();
+
 beforeAll(async () => {
   writeFileSync(join(root, "t3.mjs"), fakeT3);
   await startServer();
@@ -101,6 +103,7 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
 
   it("captures tasks and sorts the Inbox with the keyboard", async () => {
     await capture("bats follow the lantern #cave");
+    await openTab("Tasks");
     await row("Bats follow the lantern").waitFor();
     await capture("darker walls for the cave");
     await capture("buy milk");
@@ -129,6 +132,7 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
   it("fills Today, swaps when it's full, finishes and undoes", async () => {
     for (const name of ["one", "two"]) await capture(`${name} #cave`);
     await page.getByRole("link", { name: "Cave game" }).click();
+    await openTab("Tasks");
     for (const name of ["Bats follow", "Darker walls", "One"]) {
       await row(name).focus();
       await page.keyboard.press("t");
@@ -183,14 +187,17 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await startServer();
     await row("Bats follow").waitFor({ state: "detached", timeout: 15_000 });
     await page.getByRole("link", { name: "Cave game" }).click();
+    await openTab("History");
     await page.getByText("Bats follow the lantern (#42)").waitFor();
   });
 
-  it("turns a line of a note into a task that ticks itself", async () => {
-    await page.getByRole("button", { name: "New note" }).click();
-    const editor = page.getByRole("textbox", { name: "Note", exact: true });
-    await editor.click();
-    await page.keyboard.type("Second cave\n- water sounds");
+  it("turns a line of a document into a task that ticks itself", async () => {
+    await openTab("Overview");
+    await page.getByRole("button", { name: "New document" }).click();
+    await page.keyboard.type("Second cave");
+    await page.keyboard.press("Enter");
+    const editor = page.getByRole("textbox", { name: "Document", exact: true });
+    await page.keyboard.type("Wet and cold\n- water sounds");
     await page.keyboard.press("Control+Enter");
     const box = page.getByRole("checkbox", { name: "Done: water sounds" });
     await box.waitFor();
@@ -199,8 +206,8 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.getByRole("checkbox", { name: "Done: water sounds", checked: true }).waitFor();
     await page.getByRole("button", { name: "Skip" }).click();
     await page.getByRole("link", { name: "Cave game" }).first().click();
-    await page.getByRole("link", { name: /New note/ }).click();
-    await page.getByText("Second cave").waitFor();
+    await page.locator("main [data-row]").filter({ hasText: "Second cave" }).click();
+    await editor.getByText("Wet and cold").waitFor();
   });
 
   it("opens search results and runs commands", async () => {
@@ -224,6 +231,7 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
 
   it("attaches a pasted picture and shows it to another device", async () => {
     await page.getByRole("link", { name: "Cave game" }).first().click();
+    await openTab("Tasks");
     await row("One").click();
     await page.getByLabel("Details").evaluate((element) => {
       const bytes = Uint8Array.from(atob("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), (char) => char.charCodeAt(0));
@@ -235,6 +243,7 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     const phone = await openHub({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await go("Projects", phone);
     await phone.getByRole("button", { name: "Cave game", exact: true }).click();
+    await openTab("Tasks", phone);
     await row("One", phone).click();
     const picture = phone.getByRole("img", { name: "shot.png" });
     await picture.waitFor();
@@ -255,9 +264,11 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await startServer();
     await page.goto(`${base}/`);
     await page.getByRole("link", { name: "Cave game" }).first().click();
+    await openTab("Tasks");
     await row("Written offline").waitFor();
     const other = await openHub();
     await other.getByRole("link", { name: "Cave game" }).first().click();
+    await openTab("Tasks", other);
     await row("Written offline", other).waitFor({ timeout: 10_000 });
     await other.context().close();
   });
@@ -269,6 +280,7 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.goto(`${base}/bin`);
     await page.getByRole("listitem").filter({ hasText: "Written offline" }).getByRole("button", { name: "Restore" }).click();
     await page.getByRole("link", { name: "Cave game" }).first().click();
+    await openTab("Tasks");
     await row("Written offline").waitFor();
   });
 

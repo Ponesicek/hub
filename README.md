@@ -1,6 +1,6 @@
 # Hub
 
-The tasks and notes for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there.
+The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there.
 
 - **Desktop app** for Windows and Linux. It works without internet and without an account.
 - **Phone**, once you put the hub on Cloudflare. It's a web app you add to your home screen, and it works offline too.
@@ -26,6 +26,18 @@ Your data is in `~/.hub`. Set `HUB_HOME` to use another folder.
 ### If Ctrl Shift Space does nothing
 
 Some Linux desktops don't let programs register shortcuts. Add a shortcut in your system's settings that runs the app with `--capture`.
+
+### Documents and project pages
+
+A project opens on its overview, which reads like a document: where you stopped, what's next, what you wrote about it, and its documents. Press `v` for its tasks, and again for its history.
+
+Documents hold everything else, in a project or outside one, and can have pages inside them. Press `n` for a new one. While you write:
+
+- `/` adds a task, a page, a table, a picture, a section you can fold, and more.
+- `[[` or `@` links to a document, a task or a project. What you link to shows where it's linked from.
+- `Ctrl Enter` turns the line into a task of the hub.
+
+A document that belongs to a task goes to T3 Code with it. Everything is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
 
 ### Keys
 

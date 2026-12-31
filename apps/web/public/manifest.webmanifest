@@ -1,7 +1,7 @@
 {
   "name": "Hub",
   "short_name": "Hub",
-  "description": "The tasks and notes for all your projects.",
+  "description": "The tasks and documents for all your projects.",
   "id": "/",
   "start_url": "/",
   "display": "standalone",

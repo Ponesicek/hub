@@ -11,6 +11,8 @@ interface QuietFieldProps {
   /** Restores the old value instead of saving nothing. */
   readonly required?: boolean;
   readonly autoFocus?: boolean;
+  /** After Enter, for example to go on in the text below. */
+  readonly onEnter?: () => void;
 }
 
 /** Text you edit in place. Saves when you leave it, also with Esc. Undo brings the old text back. */
@@ -23,6 +25,7 @@ export const QuietField = ({
   multiline = false,
   required = false,
   autoFocus = false,
+  onEnter,
 }: QuietFieldProps) => {
   const [draft, setDraft] = useState(value);
   const [editing, setEditing] = useState(false);
@@ -58,6 +61,7 @@ export const QuietField = ({
         if (event.key === "Enter" && !event.nativeEvent.isComposing && (!multiline || event.ctrlKey || event.metaKey)) {
           event.preventDefault();
           event.currentTarget.blur();
+          onEnter?.();
         }
       }}
       onBlur={() => {

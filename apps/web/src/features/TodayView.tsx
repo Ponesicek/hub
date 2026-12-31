@@ -99,7 +99,7 @@ export const TodayView = () => {
           </Group>
 
           {view.inT3.length > 0 && (
-            <Group icon={<StatusIcon place="t3" />} title="In T3 Code" count={view.inT3.length}>
+            <Group icon={<StatusIcon place="t3" />} title="In progress" count={view.inT3.length}>
               {view.inT3.map((task) => (
                 <TaskRow key={task.id} task={task} project={projectOf(task.projectId)} pictures={picturesOf(task.id)} />
               ))}

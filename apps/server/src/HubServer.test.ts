@@ -182,7 +182,7 @@ describe("a hub on a computer", () => {
         yield* hub.act(Rules.editTask("bats", { details: "changed" }));
         yield* Effect.sleep("400 millis");
         assert.deepStrictEqual(t3.threads().map((thread) => thread.message), [
-          'Bats\n\nsay "hi" & <go>\n%PATH%\n\nThis task was sent from Hub, the app where I keep the tasks and notes for my projects. It\'s part of the project "Cave".\n\nWhen you\'re finished, open a pull request.',
+          'Bats\n\nsay "hi" & <go>\n%PATH%\n\nThis task was sent from Hub, the app where I keep the tasks and documents for my projects. It\'s part of the project "Cave".\n\nWhen you\'re finished, open a pull request.',
         ]);
       }).pipe(Effect.scoped),
     30_000,

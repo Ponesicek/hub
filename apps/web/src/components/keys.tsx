@@ -29,8 +29,9 @@ const groups: ReadonlyArray<readonly [title: string, ids: ReadonlyArray<KeyId>]>
   ["Move", ["down", "up", "first", "last", "halfDown", "halfUp", "open", "close"]],
   ["Tasks", ["done", "today", "t3", "putBack", "project", "date", "edit", "remove", "newTask"]],
   ["Inbox", ["accept", "note"]],
-  ["Go to", ["goToday", "goInbox", "goProjects", "goSettings", "goQuestion", "back", "forward"]],
-  ["Everywhere", ["search", "resultDown", "resultUp", "capture", "undo", "lineToTask", "help"]],
+  ["Documents and projects", ["newDocument", "switchTab", "lineToTask"]],
+  ["Go to", ["goToday", "goInbox", "goProjects", "goDocuments", "goSettings", "goQuestion", "back", "forward"]],
+  ["Everywhere", ["search", "resultDown", "resultUp", "capture", "undo", "help"]],
 ];
 
 const Line = ({ name, children }: { readonly name: string; readonly children: ReactNode }) => (

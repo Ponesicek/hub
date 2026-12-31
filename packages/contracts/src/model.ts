@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -89,7 +89,10 @@ export const Task = Schema.Struct({
   todaySince: Schema.NullOr(Day),
   /** When "do you still want this?" was last answered with yes. */
   keptAt: Schema.NullOr(Instant),
+  /** The document whose line became this task. */
   noteId: Schema.NullOr(Id),
+  /** Documents that belong to the task. T3 Code gets their text along with it. */
+  documentIds: Schema.Array(Id),
   handoff: Schema.NullOr(Handoff),
   pullRequest: Schema.NullOr(PullRequest),
   createdAt: Instant,
@@ -98,9 +101,15 @@ export const Task = Schema.Struct({
 });
 export type Task = typeof Task.Type;
 
+/** What the interface calls a document. A project's own page is one too, with a fixed id. */
 export const Note = Schema.Struct({
-  projectId: Id,
+  /** Null for a document outside every project. The same for all pages inside one document. */
+  projectId: Schema.NullOr(Id),
+  /** The document this one is a page of. */
+  parentId: Schema.NullOr(Id),
   title: Name,
+  /** Not a document itself, but a text to start new ones from. */
+  template: Schema.Boolean,
   createdAt: Instant,
   deletedAt: Schema.NullOr(Instant),
 });
@@ -121,8 +130,10 @@ export const NoteVersion = Schema.Struct({
 });
 export type NoteVersion = typeof NoteVersion.Type;
 
+/** A picture, in a task or in a document. */
 export const Attachment = Schema.Struct({
-  taskId: Id,
+  taskId: Schema.NullOr(Id),
+  noteId: Schema.NullOr(Id),
   hash: Hash,
   name: Name,
   mime: Schema.String,
@@ -131,6 +142,18 @@ export const Attachment = Schema.Struct({
   deletedAt: Schema.NullOr(Instant),
 });
 export type Attachment = typeof Attachment.Type;
+
+/** A web address kept with a project. */
+export const ProjectLink = Schema.Struct({
+  projectId: Id,
+  url: WebUrl,
+  /** Empty means that the address is the name. */
+  title: Name,
+  order: Schema.String,
+  createdAt: Instant,
+  deletedAt: Schema.NullOr(Instant),
+});
+export type ProjectLink = typeof ProjectLink.Type;
 
 export const Device = Schema.Struct({ name: Name, lastSeenAt: Instant });
 export type Device = typeof Device.Type;
@@ -166,6 +189,7 @@ const structs = {
   note: Note,
   noteVersion: NoteVersion,
   attachment: Attachment,
+  link: ProjectLink,
   device: Device,
   checkout: Checkout,
   commit: Commit,
@@ -179,6 +203,7 @@ export interface Models {
   note: Note;
   noteVersion: NoteVersion;
   attachment: Attachment;
+  link: ProjectLink;
   device: Device;
   checkout: Checkout;
   commit: Commit;
@@ -186,6 +211,16 @@ export interface Models {
 }
 export type Kind = keyof Models;
 export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
+
+/**
+ * Fields added after version 1, and what they are in records written before that. Such a record is
+ * complete without them; every other field has to be there.
+ */
+export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
+  task: { documentIds: [] },
+  note: { parentId: null, template: false },
+  attachment: { noteId: null },
+};
 
 const delta = <const K extends Kind, F extends Schema.Struct.Fields>(kind: K, struct: Schema.Struct<F>) =>
   Schema.Struct({
@@ -205,6 +240,7 @@ export const Delta = Schema.Union([
   delta("note", Note),
   delta("noteVersion", NoteVersion),
   delta("attachment", Attachment),
+  delta("link", ProjectLink),
   delta("device", Device),
   delta("checkout", Checkout),
   delta("commit", Commit),

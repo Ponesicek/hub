@@ -245,7 +245,7 @@ const Backups = () => {
   }, [refresh]);
   return (
     <>
-      <Row label="Export everything" hint="One folder per project, with notes as Markdown and tasks as a spreadsheet.">
+      <Row label="Export everything" hint="One folder per project, with documents as Markdown and tasks as a spreadsheet.">
         <a href="/api/export" download className={buttonVariants({ variant: "outline" })}>Export</a>
       </Row>
       <Row label="Copies" hint="Saved every night, and the last 30 are kept. Pictures aren’t included.">
@@ -264,7 +264,7 @@ const Backups = () => {
       )}
       {asking !== null && (
         <Modal onClose={() => setAsking(null)} title="Restore this copy?">
-          <p className="text-pretty text-fg-2">Everything in the copy goes back to how it was then. Things you’ve added since stay. Current notes are kept under Older versions.</p>
+          <p className="text-pretty text-fg-2">Everything in the copy goes back to how it was then. Things you’ve added since stay. Current documents are kept under Older versions.</p>
           <div className="flex justify-end gap-2">
             <Button variant="ghost" onClick={() => setAsking(null)}>Cancel</Button>
             <Button
@@ -295,7 +295,7 @@ export const SettingsView = () => {
           <Row label="Three tasks at most in Today" hint="When it’s full, it asks which task goes back." htmlFor="limit">
             <Switch id="limit" checked={settings.todayLimit !== null} onCheckedChange={(on: boolean) => hub.act(Rules.editSettings(state, { todayLimit: on ? 3 : null }))} />
           </Row>
-          <Row label="Ask about quiet projects" hint="After 21 days without a finished task, commit or note." htmlFor="quiet">
+          <Row label="Ask about quiet projects" hint="After 21 days without a finished task, commit or document." htmlFor="quiet">
             <Switch id="quiet" checked={settings.asksAboutQuietProjects} onCheckedChange={(on: boolean) => hub.act(Rules.editSettings(state, { asksAboutQuietProjects: on }))} />
           </Row>
           <Appearance />
