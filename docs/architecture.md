@@ -35,6 +35,18 @@
 
 It's a Durable Object and not D1 because merging needs a transaction that reads and then writes, and because the object can hold the live sockets.
 
+## Who runs the server
+
+One data folder has one server. `server.lock` sees to that, because two would both start the same T3 Code thread. It can be the desktop app's own, one in a terminal, or the one in the background.
+
+- **In the background** (`Background.ts`) is the same program with `--background`. While another server has the lock it waits, and takes over when that one closes, on the same port. So turning it on never interrupts the hub you're using.
+- On Linux it's a systemd user service, on Windows an entry that starts the app with `--background`, which starts the server and closes. Each data folder has a service of its own, so a development hub can't replace the real one. A server that runs from its source can't be put in the background.
+- An AppImage's files exist only while it runs. `Program.ts` says how such a server is started again.
+- **The desktop app** (`Backend.ts`) uses a server that already runs, and starts its own if there is none or if it stops. `running.json` has a hash of the server and the web client: a background server from another version is replaced by the app's own, which then renews what starts at login.
+- **Other devices** come in through `Sharing.ts`. The server itself listens on this computer only; for each private address there is one more listener, which hands its requests to the server.
+
+The first start (`Onboarding.tsx`, or `setup` in a terminal) sets these things through the same RPCs as Settings. It appears when the hub is empty, isn't connected and was never set up.
+
 ## Data
 
 There is one table, `records`. A row is a kind, an id, its fields as JSON, and a clock for each field. The schemas in `contracts/model.ts` check everything that comes in.

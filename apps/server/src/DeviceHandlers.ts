@@ -3,12 +3,15 @@ import { serverProblem } from "@hub/server-core/Handlers";
 import { Records } from "@hub/server-core/Records";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
 
+import { Background } from "./Background.ts";
 import { DeviceConfig } from "./DeviceConfig.ts";
 import { DevicePreferences } from "./DevicePreferences.ts";
 import { Git } from "./Git.ts";
 import { GitWorker } from "./GitWorker.ts";
 import { Programs } from "./Programs.ts";
+import { Sharing } from "./Sharing.ts";
 import { Sync } from "./Sync.ts";
 import { T3Code } from "./T3Code.ts";
 
@@ -22,6 +25,8 @@ export const layer = DeviceRpcs.toLayer(
     const gitWorker = yield* GitWorker;
     const t3 = yield* T3Code;
     const sync = yield* Sync;
+    const background = yield* Background;
+    const sharing = yield* Sharing;
     const fs = yield* FileSystem.FileSystem;
 
     const storage = serverProblem("reading this computer's settings");
@@ -40,6 +45,17 @@ export const layer = DeviceRpcs.toLayer(
         return yield* new DeviceProblem({ reason: "folder-missing", message: `The folder ${path} doesn't exist.` });
       }
       return path;
+    });
+
+    /** A hub from before there was a first start, or one that has been used already, needs no questions. */
+    const isSetUp = Effect.gen(function* () {
+      if (Option.isSome(yield* records.getMeta("setup.done"))) return true;
+      if ((yield* sync.status).url !== null) return true;
+      const { project, task, note } = yield* records.load(["project", "task", "note"]);
+      return project.size + task.size + note.size > 0;
+    });
+    const setup = Effect.gen(function* () {
+      return { done: yield* storage(isSetUp), background: yield* background.status, sharing: yield* storage(sharing.status) };
     });
 
     return DeviceRpcs.of({
@@ -68,6 +84,14 @@ export const layer = DeviceRpcs.toLayer(
         sync.connect(url, key).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       DisconnectSync: () => storage(sync.disconnect),
       GetPhoneLink: () => storage(sync.phoneLink),
+      GetSetup: () => setup,
+      FinishSetup: () => storage(records.setMeta("setup.done", "1")),
+      SetBackground: ({ on }) => Effect.andThen(background.set(on), setup),
+      SetSharing: ({ on }) =>
+        sharing.set(on).pipe(
+          Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
+          Effect.andThen(setup),
+        ),
     });
   }),
 );

@@ -10,6 +10,7 @@ import { _electron, type ElectronApplication, type Page } from "playwright-core"
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { desktopPort } from "../scripts/dev-ports.ts";
+import { serveHub } from "./server.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hub-desktop-"));
 const electron = createRequire(join(process.cwd(), "apps/desktop/package.json"))("electron") as string;
@@ -23,16 +24,25 @@ let capture: Page;
 const visible = () =>
   hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((item) => item.isVisible()).map((item) => item.getTitle()));
 
-const launch = async () => {
+const launch = async (isNew = false) => {
   hub = await _electron.launch({ executablePath: process.env["HUB_APP"] ?? electron, args: process.env["HUB_APP"] === undefined ? args : args.slice(1), env });
   const isCapture = (page: Page) => page.url().includes("/capture");
   for (let tries = 0; tries < 200 && !(hub.windows().length === 2 && hub.windows().some(isCapture)); tries += 1) await sleep(50);
   capture = hub.windows().find(isCapture)!;
   main = hub.windows().find((page) => !isCapture(page))!;
+  if (isNew) {
+    await main.getByRole("button", { name: "Only on this computer" }).click();
+    // The test must not make this hub start at login.
+    const notNow = main.getByRole("button", { name: "Not now" });
+    const start = main.getByRole("button", { name: "Start here" });
+    await notNow.or(start).waitFor();
+    if (await notNow.isVisible()) await notNow.click();
+    await start.click();
+  }
   await main.getByRole("heading", { name: "Today" }).waitFor({ timeout: 10_000 });
 };
 
-beforeAll(launch, 40_000);
+beforeAll(() => launch(true), 40_000);
 afterAll(async () => {
   await hub?.close();
   rmSync(root, { recursive: true, force: true });
@@ -88,5 +98,22 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await launch();
     await main.getByRole("link", { name: "Inbox" }).first().click();
     await main.getByRole("button", { name: "From the capture box" }).waitFor();
+  });
+
+  it("uses a hub that already runs, and leaves it running", async () => {
+    await hub.close();
+    const other = await serveHub(join(root, "data"));
+    try {
+      await launch();
+      await main.getByRole("link", { name: "Inbox" }).first().click();
+      await main.getByRole("button", { name: "From the capture box" }).waitFor();
+      const closed = new Promise<void>((resolve) => hub.process().once("exit", () => resolve()));
+      hub.process().kill("SIGTERM");
+      const result = await Promise.race([closed.then(() => "closed"), sleep(5000).then(() => "still open")]);
+      expect(result).toBe("closed");
+      expect((await fetch(`${other.base}/api/health`)).ok).toBe(true);
+    } finally {
+      await other.stop();
+    }
   });
 });

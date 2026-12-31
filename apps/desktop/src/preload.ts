@@ -13,4 +13,5 @@ contextBridge.exposeInMainWorld("hubDesktop", {
   setShortcut: (shortcut: string) => ipcRenderer.invoke(channels.setShortcut, shortcut),
   getOpensAtLogin: () => ipcRenderer.invoke(channels.getOpensAtLogin),
   setOpensAtLogin: (value: boolean) => ipcRenderer.send(channels.setOpensAtLogin, value),
+  openInBrowser: () => ipcRenderer.send(channels.openInBrowser),
 });

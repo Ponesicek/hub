@@ -5,6 +5,8 @@ import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as ManagedRuntime from "effect/ManagedRuntime";
 import { app, dialog, Menu } from "electron";
+import { spawn } from "node:child_process";
+import { join } from "node:path";
 
 import * as Backend from "./Backend.ts";
 import * as Desktop from "./Desktop.ts";
@@ -25,18 +27,23 @@ const start = async () => {
   const runtime = ManagedRuntime.make(layer);
 
   // Give the server time to close its database before the process ends.
+  let closing = false;
   let closed = false;
   app.on("will-quit", (event) => {
     if (closed) return;
     event.preventDefault();
+    if (closing) return;
+    closing = true;
     void runtime.dispose().finally(() => {
       closed = true;
-      app.quit();
+      // Electron ignores this while it still handles the first one, which it does if closing was instant.
+      setTimeout(() => app.quit());
     });
   });
 
   const exit = await runtime.runPromiseExit(Effect.void);
-  if (Exit.isFailure(exit)) {
+  // Quitting while it starts isn't a failure, and a message would keep the app open.
+  if (Exit.isFailure(exit) && !closing) {
     const error = Cause.squash(exit.cause);
     const log = error instanceof Backend.BackendError ? error.log : "";
     dialog.showErrorBox("The hub couldn't start", `${error instanceof Error ? error.message : String(error)}\n\n${log}`);
@@ -50,5 +57,21 @@ if (process.platform === "linux") app.commandLine.appendSwitch("enable-features"
 // The windows only hide, so the app keeps running until you choose Quit.
 app.on("window-all-closed", () => undefined);
 
-if (app.requestSingleInstanceLock()) void start();
+/**
+ * On Windows this is what starts at login when the hub runs in the background: it starts the server
+ * without a window and closes. `apps/server/src/Background.ts` writes the command.
+ */
+const startBackground = () => {
+  const args = process.argv.slice(process.argv.indexOf("--data"));
+  spawn(process.execPath, [join(process.resourcesPath, "server/bin.mjs"), ...args], {
+    env: { ...process.env, ELECTRON_RUN_AS_NODE: "1" },
+    detached: true,
+    stdio: "ignore",
+    windowsHide: true,
+  }).unref();
+  app.exit(0);
+};
+
+if (process.argv.includes("--background")) startBackground();
+else if (app.requestSingleInstanceLock()) void start();
 else app.quit();

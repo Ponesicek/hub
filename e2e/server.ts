@@ -11,7 +11,18 @@ export interface RunningHub {
   readonly stop: () => Promise<void>;
 }
 
-export const serveHub = async (data: string, port = 0): Promise<RunningHub> => {
+/** Answers the questions of the first start, for tests that are about something else. */
+const finishSetup = async (base: string, key: string) => {
+  const response = await fetch(`${base}/api/rpc`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${key}`, "content-type": "application/json" },
+    body: JSON.stringify([{ _tag: "Request", id: "1", tag: "FinishSetup", payload: null, headers: [] }]),
+  });
+  const answer = await response.text();
+  if (!answer.includes('"Success"')) throw new Error(`Couldn't finish the first start: ${answer}`);
+};
+
+export const serveHub = async (data: string, port = 0, { isNew = false } = {}): Promise<RunningHub> => {
   const args = ["apps/server/dist/bin.mjs", "--data", data, "--port", String(port), "--web", "apps/web/dist"];
   const server = spawn(process.execPath, args, { stdio: "ignore" });
   const closed = new Promise<void>((resolve) => server.once("exit", () => resolve()));
@@ -27,8 +38,11 @@ export const serveHub = async (data: string, port = 0): Promise<RunningHub> => {
         server.kill();
         return closed;
       };
-      return { base, key: read<{ accessKey: string }>("identity.json").accessKey, port: running.port, stop };
-    } catch {
+      const key = read<{ accessKey: string }>("identity.json").accessKey;
+      if (!isNew) await finishSetup(base, key);
+      return { base, key, port: running.port, stop };
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith("Couldn't finish")) throw error;
       // It is still starting.
     }
   }

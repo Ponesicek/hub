@@ -21,7 +21,22 @@ pnpm dist:linux   # an AppImage
 pnpm dist:win     # a Windows installer (on Linux this needs Wine)
 ```
 
+The first time, the hub asks where it should be: only on this computer, on Cloudflare, connected to one you already have, or hosted here for your other devices. Settings has the same choices later.
+
 Your data is in `~/.hub`. Set `HUB_HOME` to use another folder.
+
+### In the background, and in your browser
+
+Let the hub run in the background, and it starts when you log in. You can then use it in your browser, and tasks go to T3 Code, also while the app is closed. The app uses the hub that's already running. **Open in your browser**, in Settings and in the tray menu, signs your browser in.
+
+On Linux this is a systemd user service, `hub-background`; `journalctl --user -u hub-background` shows its log. On Windows it needs the installed app.
+
+Without the desktop app, answer the same questions in a terminal:
+
+```sh
+pnpm build
+node apps/server/dist/bin.mjs setup
+```
 
 ### If Ctrl Shift Space does nothing
 
@@ -69,7 +84,7 @@ cd ../..
 pnpm cloud:deploy
 ```
 
-Then open the hub on your computer, go to **Settings → Cloud**, and enter the address that the last command printed and your key. **Open on your phone** shows a code to scan.
+Then open the hub on your computer, go to **Settings → Cloud** (or use the questions of the first start, which also show these steps), and enter the address that the last command printed and your key. **Open on your phone** shows a code to scan.
 
 Whoever has the key has everything in the hub. To lock everyone out, run `secret put HUB_KEY` again with a new key.
 
@@ -77,15 +92,9 @@ When you update the hub, deploy to Cloudflare first and update your computers af
 
 ### Or on a computer of your own
 
-The same server runs on any machine:
+Choose **Host it here for my other devices** at the first start, or turn on **Let my other devices in** in Settings. Both show the address and the key. On a server without a screen, use `setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
 
-```sh
-pnpm build
-node apps/server/dist/bin.mjs --host 0.0.0.0 --web apps/web/dist
-node apps/server/dist/bin.mjs key   # prints its key
-```
-
-It speaks plain HTTP, so only do this inside a private network such as Tailscale.
+The hub then answers on this computer's private addresses, such as those of your home network and Tailscale. It speaks plain HTTP, so only do this in a network you trust. Whoever has the key can also run programs on that computer, because the key opens Settings.
 
 ## Work on it
 

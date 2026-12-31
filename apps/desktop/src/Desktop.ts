@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
-import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
+import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
 
 import { Backend } from "./Backend.ts";
@@ -39,7 +39,7 @@ export const layer = Layer.effectDiscard(
   Effect.gen(function* () {
     const windows = yield* Windows;
     const preferences = yield* Preferences;
-    const { url } = yield* Backend;
+    const { url, browserLink } = yield* Backend;
     const autostart = yield* linuxAutostart;
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
@@ -97,6 +97,7 @@ export const layer = Layer.effectDiscard(
         ? autostart.set(value === true)
         : Effect.sync(() => app.setLoginItemSettings({ openAtLogin: value === true, args: ["--hidden"] })),
     );
+    listen(channels.openInBrowser, () => Effect.promise(() => shell.openExternal(browserLink)).pipe(Effect.ignoreCause));
     listen(channels.closeCapture, () => windows.closeCapture);
     listen(channels.resizeCapture, (height) =>
       typeof height === "number" && Number.isFinite(height) ? windows.resizeCapture(height) : Effect.void,
@@ -115,6 +116,7 @@ export const layer = Layer.effectDiscard(
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "Open Hub", click: () => runFork(windows.showMain) },
+        { label: "Open in your browser", click: () => void shell.openExternal(browserLink) },
         { label: "Add something", click: () => runFork(windows.toggleCapture) },
         { type: "separator" },
         { label: "Quit", click: () => app.quit() },

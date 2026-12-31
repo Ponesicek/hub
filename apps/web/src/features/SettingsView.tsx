@@ -1,10 +1,10 @@
-import type { Backup, DeviceSettings, SyncStatus } from "@hub/contracts/rpc";
+import type { Backup, DeviceSettings, Setup, SyncStatus } from "@hub/contracts/rpc";
 import { dayOf } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { Link } from "@tanstack/react-router";
-import makeQrCode from "qrcode-generator";
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
+import { CopyButton } from "~/components/copy-button.tsx";
 import { Modal } from "~/components/form.tsx";
 import { KeyList } from "~/components/keys.tsx";
 import { Button, buttonVariants } from "~/components/ui/button.tsx";
@@ -16,6 +16,7 @@ import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { clockTime, count, dayLabel, fileSize, relativeDay } from "../ui/format.ts";
 import { say, sayProblem } from "../ui/toast.ts";
 import { Page, PageTitle } from "./Page.tsx";
+import { Phone } from "./Phone.tsx";
 
 /** One topic: a name, and its settings in one bordered list. */
 const Group = ({ title, hint, children }: { readonly title: string; readonly hint?: string; readonly children: ReactNode }) => (
@@ -164,19 +165,6 @@ const ThisComputer = () => {
 
 const stateText: Record<SyncStatus["state"], string> = { off: "Off", syncing: "Syncing", synced: "Up to date", offline: "Waiting for the cloud", problem: "Needs attention" };
 
-const Phone = ({ link, onClose }: { readonly link: string; readonly onClose: () => void }) => {
-  const code = makeQrCode(0, "M");
-  code.addData(link);
-  code.make();
-  return (
-    <Modal onClose={onClose} title="Open the hub on your phone" className="max-w-sm">
-      <p className="text-pretty text-fg-3">Scan this with your phone’s camera. The code contains your key, so don’t show it to anyone else.</p>
-      <img src={code.createDataURL(8, 16)} alt="Code to scan with your phone" className="mx-auto w-56 rounded-lg [image-rendering:pixelated]" />
-      <p className="text-pretty text-fg-3">Then choose “Add to Home screen” in the browser’s menu. On Android, the hub also shows up when you share something.</p>
-    </Modal>
-  );
-};
-
 const Cloud = () => {
   const today = useToday();
   const [status, setStatus] = useState<SyncStatus | null>(null);
@@ -231,6 +219,50 @@ const Cloud = () => {
         <Button variant="outline" onClick={() => hub.call((rpc) => rpc.GetPhoneLink()).then(setPhone).catch(sayProblem)}>Open on your phone</Button>
       </Row>
       {phone !== null && <Phone link={phone} onClose={() => setPhone(null)} />}
+    </>
+  );
+};
+
+/** Starting without the desktop app, and letting other devices in without Cloudflare. */
+const Reach = () => {
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [phone, setPhone] = useState(false);
+  useEffect(() => {
+    hub.call((rpc) => rpc.GetSetup()).then(setSetup).catch(sayProblem);
+  }, []);
+  if (setup === null) return null;
+  const { background, sharing } = setup;
+  const [address] = sharing.addresses;
+  return (
+    <>
+      {background.supported && (
+        <Row
+          label="Keep running in the background"
+          hint="From login on, also without the app. After you turn it off, it can run until you log out."
+          htmlFor="background"
+        >
+          <Switch id="background" checked={background.on} onCheckedChange={(on: boolean) => void hub.call((rpc) => rpc.SetBackground({ on })).then(setSetup).catch(sayProblem)} />
+        </Row>
+      )}
+      {desktop !== undefined && (
+        <Row label="Use it in your browser" hint="Opens the hub there and signs you in.">
+          <Button variant="outline" onClick={desktop.openInBrowser}>Open in your browser</Button>
+        </Row>
+      )}
+      <Row
+        label="Let my other devices in"
+        hint="Over your home network or Tailscale, without encryption of its own. Whoever has the key can open your hub and run programs on this computer."
+        htmlFor="sharing"
+      >
+        <Switch id="sharing" checked={sharing.on} onCheckedChange={(on: boolean) => void hub.call((rpc) => rpc.SetSharing({ on })).then(setSetup).catch(sayProblem)} />
+      </Row>
+      {sharing.on && (
+        <Row wide label="Address" hint={address === undefined ? "This computer isn’t in a private network now." : sharing.addresses.join(", ")}>
+          {address !== undefined && <Button variant="outline" onClick={() => setPhone(true)}>Open on your phone</Button>}
+          {sharing.key !== null && <CopyButton text={sharing.key} label="Copy key" />}
+        </Row>
+      )}
+      {phone && address !== undefined && <Phone link={`${address}/#key=${encodeURIComponent(sharing.key ?? "")}`} onClose={() => setPhone(false)} />}
     </>
   );
 };
@@ -303,7 +335,7 @@ export const SettingsView = () => {
         </Group>
         {server?.kind === "device" && connection === "online" && (
           <>
-            <Group title="This computer"><ThisComputer /></Group>
+            <Group title="This computer"><ThisComputer /><Reach /></Group>
             <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same. The README has the steps."><Cloud /></Group>
           </>
         )}
