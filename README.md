@@ -33,6 +33,12 @@ When a task turns out too big for one go, open it and add a sub-task. It then ha
 
 T3 Code gets the plan along with a sub-task. Give it the big task, and it gets everything that's left.
 
+### Labels
+
+A label is for tasks of one project that have something in common, such as "Art" or "Demo for friends". Press `Shift L` on a task to give it one. Give the label a date if it has to be finished by a day.
+
+The labels stand above the project's tasks, and the ring around each fills up as its tasks get done. Click one, or press `f`, to see only its tasks. What you add then gets the label too.
+
 ### Documents and project pages
 
 A project opens on its overview, which reads like a document: where you stopped, what's next, what you wrote about it, and its documents. Press `v` for its tasks, and again for its history.

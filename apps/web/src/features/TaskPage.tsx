@@ -20,6 +20,7 @@ import { QuietField } from "../ui/QuietField.tsx";
 import { Backlinks } from "./Backlinks.tsx";
 import { Plan, SubTasks } from "./BigTask.tsx";
 import { focusEditor } from "./DocumentBody.tsx";
+import { TaskLabels } from "./Labels.tsx";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 import { Pictures } from "./Pictures.tsx";
 import { Property, T3Properties, TaskDocuments, TaskStatus, WrittenIn } from "./TaskFacts.tsx";
@@ -86,6 +87,7 @@ export const TaskPage = ({ taskId }: { readonly taskId: string }) => {
         )}
         <dl className="mt-3">
           {!readOnly && <TaskStatus task={task} />}
+          {!readOnly && <TaskLabels task={task} />}
           <T3Properties task={task} />
           {task.date !== null && (
             <Property label="Reminder">

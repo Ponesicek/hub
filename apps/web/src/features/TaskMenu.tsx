@@ -2,7 +2,7 @@ import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowUpRight, Bot, Box, Calendar, FilePlus, GitPullRequest, ListTree, Maximize2, Trash2, Undo2 } from "lucide-react";
+import { ArrowUpRight, Bot, Box, Calendar, FilePlus, GitPullRequest, ListTree, Maximize2, Tag, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -43,6 +43,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
       { ...key("project", <Box />, () => dialog.set({ type: "project", taskId: task.id, after: "next" })), starts: true },
       ...(isOver || isBig(hub.store.state, task.id) ? [] : [key("into", <ListTree />, () => dialog.set({ type: "into", taskId: task.id }))]),
+      ...(task.projectId === null ? [] : [key("labels", <Tag />, () => dialog.set({ type: "labels", taskId: task.id }))]),
       { title: "Add a document", icon: <FilePlus />, run: () => dialog.set({ type: "add-document", taskId: task.id }) },
       ...(isOver ? [] : [key("date", <Calendar />, () => dialog.set({ type: "date", taskId: task.id }), task.date === null ? "Set a date" : "Change the date")]),
       ...(handoff?.threadUrl == null ? [] : [link("Open thread", <ArrowUpRight />, handoff.threadUrl)]),

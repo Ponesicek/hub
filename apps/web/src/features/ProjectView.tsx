@@ -23,6 +23,7 @@ import { sayDone } from "../ui/toast.ts";
 import { AddLine, startAdding } from "./AddLine.tsx";
 import { DocumentBody } from "./DocumentBody.tsx";
 import { DocumentRow, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
+import { LabelBar, useShownLabel } from "./Labels.tsx";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
 import { ProjectSettings } from "./ProjectSettings.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
@@ -136,8 +137,8 @@ const statusLine = (project: ProjectRec, today: string): string | null =>
 const tab = "relative flex h-9 items-center gap-1.5 text-fg-3 outline-none hover:text-foreground focus-visible:text-foreground data-[status=active]:font-medium data-[status=active]:text-foreground data-[status=active]:after:absolute data-[status=active]:after:inset-x-0 data-[status=active]:after:-bottom-px data-[status=active]:after:h-0.5 data-[status=active]:after:rounded-full data-[status=active]:after:bg-foreground";
 
 /** What there is to do in a project, by where it is. A big task counts as what's left of it. */
-const openTasks = (state: ReturnType<typeof useHubState>, projectId: string) => {
-  const tasks = Rules.liveTasks(state).filter((task) => task.projectId === projectId && bigOf(state, task) === undefined);
+const openTasks = (state: ReturnType<typeof useHubState>, projectId: string, labelId?: string) => {
+  const tasks = Rules.liveTasks(state).filter((task) => task.projectId === projectId && bigOf(state, task) === undefined && (labelId === undefined || task.labelIds.includes(labelId)));
   const inPlace = (place: TaskRec["place"]) => tasks.filter((task) => placeOf(state, task) === place);
   return { count: activityOf(state).get(projectId)?.open ?? 0, today: inPlace("today"), t3: inPlace("t3"), next: inPlace("next") };
 };
@@ -221,18 +222,20 @@ const ProjectFrame = ({ projectId, on, children }: { readonly projectId: string;
 /** Every open task of the project. */
 export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
-  const { today, t3, next } = useMemo(() => openTasks(state, projectId), [state, projectId]);
+  const label = useShownLabel(projectId);
+  const { today, t3, next } = useMemo(() => openTasks(state, projectId, label?.id), [state, projectId, label?.id]);
   return (
     <ProjectFrame projectId={projectId} on="/projects/$projectId/tasks">
       {(_, readOnly) => {
         const row = (task: TaskRec) => <TaskLine key={task.id} task={task} actions={!readOnly} />;
         return (
         <div className="pb-6">
+          <LabelBar projectId={projectId} readOnly={readOnly} />
           {today.length > 0 && <Group icon={<StatusIcon place="today" />} title="Today" count={today.length}>{today.map(row)}</Group>}
           {t3.length > 0 && <Group icon={<StatusIcon place="t3" />} title="In progress" count={t3.length}>{t3.map(row)}</Group>}
           <Group icon={<StatusIcon place="next" />} title="Next" count={next.length}>
             {readOnly ? next.map(row) : <TaskList tasks={next} />}
-            {!readOnly && <AddLine label="New task" placeholder="Add a task" onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId }, Date.now()), `Added ${title}`)} />}
+            {!readOnly && <AddLine label="New task" placeholder={label === undefined ? "Add a task" : `Add a task to ${label.name}`} onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId, labelIds: label === undefined ? [] : [label.id] }, Date.now()), `Added ${title}`)} />}
           </Group>
         </div>
         );

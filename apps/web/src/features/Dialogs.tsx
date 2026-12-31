@@ -24,6 +24,7 @@ import { say, sayDone, sayProblem } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { AddDocumentDialog, LinkDialog, MoveDocumentDialog } from "./DocumentDialogs.tsx";
 import { IntoDialog } from "./IntoDialog.tsx";
+import { LabelDialog, LabelsDialog } from "./Labels.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
 const close = () => {
@@ -320,6 +321,10 @@ export const Dialogs = () => {
       return <MoveDocumentDialog {...current} onClose={close} />;
     case "into":
       return <IntoDialog {...current} onClose={close} />;
+    case "labels":
+      return <LabelsDialog {...current} onClose={close} />;
+    case "label":
+      return <LabelDialog {...current} onClose={close} />;
     case "add-document":
       return <AddDocumentDialog {...current} onClose={close} />;
     case "link":

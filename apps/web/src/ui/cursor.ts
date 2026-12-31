@@ -38,7 +38,7 @@ const currentRow = (): HTMLElement | undefined => {
   return all.find((row) => (open === undefined ? row === document.activeElement : row.dataset["row"] === open));
 };
 
-const isTyping = (): boolean => document.activeElement?.matches("input, textarea, select, [contenteditable='true']") === true;
+export const isTyping = (): boolean => document.activeElement?.matches("input, textarea, select, [contenteditable='true']") === true;
 
 /** Marks the page while you use the keys. A mouse that lies still over a row then doesn't mark a second one. */
 document.addEventListener("keydown", () => (document.documentElement.dataset["keys"] = ""), true);

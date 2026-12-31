@@ -1,7 +1,7 @@
 import { documentsOf, pagesInside, pathTo, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
 import { visibleProjects } from "@hub/domain/views";
-import { FileText, FileX } from "lucide-react";
+import { Check, FileText, FileX, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
 
 import { Field, Modal } from "~/components/form.tsx";
@@ -19,14 +19,27 @@ interface Pick {
   readonly title: string;
   readonly hint?: string | undefined;
   readonly icon: ReactNode;
+  /** Already chosen. Picking it again takes it off. */
+  readonly on?: boolean;
   readonly run: () => void;
 }
 
+interface PickDialogProps {
+  readonly title: string;
+  readonly placeholder: string;
+  readonly picks: ReadonlyArray<Pick>;
+  /** Makes a new one with what you typed as its name. */
+  readonly create?: { readonly title: string; readonly run: (name: string) => void };
+  readonly onClose: () => void;
+}
+
 /** Type a few letters and choose. */
-export const PickDialog = ({ title, placeholder, picks, onClose }: { readonly title: string; readonly placeholder: string; readonly picks: ReadonlyArray<Pick>; readonly onClose: () => void }) => {
+export const PickDialog = ({ title, placeholder, picks, create, onClose }: PickDialogProps) => {
   const [query, setQuery] = useState("");
   const terms = query.toLowerCase().split(/\s+/).filter((term) => term !== "");
   const found = picks.filter((pick) => terms.every((term) => `${pick.title} ${pick.hint ?? ""}`.toLowerCase().includes(term)));
+  const name = query.trim();
+  const isNew = create !== undefined && !picks.some((pick) => pick.title.toLowerCase() === name.toLowerCase());
   return (
     <CommandDialog open onOpenChange={(open) => !open && onClose()} title={title} description={placeholder}>
       <Command filter={false} query={query} onQueryChange={setQuery} autoHighlight>
@@ -38,8 +51,15 @@ export const PickDialog = ({ title, placeholder, picks, onClose }: { readonly ti
               <span className="grid size-4 shrink-0 place-items-center text-fg-3 [&>svg]:size-4">{pick.icon}</span>
               <span className="min-w-0 flex-1 truncate">{pick.title}</span>
               {pick.hint !== undefined && <span className="max-w-48 shrink-0 truncate text-xs text-fg-3">{pick.hint}</span>}
+              {pick.on === true && <Check aria-label="Chosen" className="size-3.5! shrink-0 text-fg-2" />}
             </CommandItem>
           ))}
+          {isNew && (
+            <CommandItem value="new" label={create.title} onSelect={() => { onClose(); create.run(name); }}>
+              <span className="grid size-4 shrink-0 place-items-center text-fg-3"><Plus className="size-3.5!" /></span>
+              <span className="min-w-0 flex-1 truncate">{create.title}{name !== "" && <span className="text-fg-3"> “{name}”</span>}</span>
+            </CommandItem>
+          )}
         </CommandList>
       </Command>
     </CommandDialog>

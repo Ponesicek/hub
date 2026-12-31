@@ -31,6 +31,7 @@ export const keys = define({
   putBack: { hotkey: "B", name: "Put back in Next" },
   project: { hotkey: "P", name: "Move to a project" },
   into: { hotkey: "M", name: "Make part of a bigger task" },
+  labels: { hotkey: "Shift+L", name: "Label" },
   fold: { hotkey: hotkey(["Z", "A"]), name: "Show or hide sub-tasks" },
   date: { hotkey: "S", name: "Set a date" },
   edit: { hotkey: "I", name: "Edit" },
@@ -41,6 +42,7 @@ export const keys = define({
   note: { hotkey: "N", name: "Save as a document" },
 
   newDocument: { hotkey: "N", name: "New document" },
+  nextLabel: { hotkey: "F", name: "Show only the next label" },
   switchTab: { hotkey: "V", name: "Next tab of a project" },
 
   goToday: { hotkey: hotkey(["G", "T"]), name: "Today" },

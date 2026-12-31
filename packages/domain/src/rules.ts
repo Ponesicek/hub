@@ -1,4 +1,4 @@
-import type { Change, Handoff, Models, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
+import type { Change, Handoff, Label, Models, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
 import { SETTINGS_ID } from "@hub/contracts/model";
 
 import { parseCapture } from "./capture.ts";
@@ -70,6 +70,7 @@ export interface NewTask {
   readonly links?: ReadonlyArray<string>;
   readonly noteId?: string | null;
   readonly documentIds?: ReadonlyArray<string>;
+  readonly labelIds?: ReadonlyArray<string>;
   /** The bigger task it's part of. It then goes in that one's project. */
   readonly parentId?: string | null;
 }
@@ -98,6 +99,7 @@ export const createTask = (state: HubState, input: NewTask, now: number, id = ne
       keptAt: null,
       noteId: input.noteId ?? null,
       documentIds: input.documentIds ?? [],
+      labelIds: input.labelIds ?? [],
       handoff: null,
       pullRequest: null,
       createdAt: now,
@@ -212,7 +214,7 @@ export const complete = (state: HubState, id: string, now: number): Changes =>
 
 export const editTask = (
   id: string,
-  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "date">>,
+  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "labelIds" | "date">>,
 ): Changes => [task(id, fields)];
 
 export const snooze = (id: string, date: string): Changes => [task(id, { date })];
@@ -377,6 +379,13 @@ export const editLink = (id: string, fields: Partial<Pick<ProjectLink, "url" | "
 export const projectLinks = (state: HubState, projectId: string): ReadonlyArray<Rec<"link">> =>
   [...state.link.values()].filter((item) => item.projectId === projectId && item.deletedAt === null).sort(byOrder);
 
+export const createLabel = (projectId: string, fields: Pick<Label, "name" | "color" | "date">, now: number, id = newId()): Changes => [
+  { kind: "label", id, fields: { projectId, ...fields, createdAt: now, deletedAt: null } },
+];
+export const editLabel = (id: string, fields: Partial<Pick<Label, "name" | "color" | "date" | "deletedAt">>): Changes => [
+  { kind: "label", id, fields },
+];
+
 // ---- Documents ----------------------------------------------------------------------------------
 
 const version = (fields: Models["noteVersion"]): Change => ({ kind: "noteVersion", id: newId(), fields });
@@ -527,7 +536,7 @@ export const inverse = (state: HubState, changes: Changes, now: number): Changes
       const fields = Object.fromEntries(Object.keys(change.fields).map((name) => [name, before[name]]));
       return [{ ...change, fields } as Change];
     }
-    return change.kind === "task" || change.kind === "note" || change.kind === "project" || change.kind === "attachment" || change.kind === "link"
+    return change.kind === "task" || change.kind === "note" || change.kind === "project" || change.kind === "attachment" || change.kind === "link" || change.kind === "label"
       ? [{ kind: change.kind, id: change.id, fields: { deletedAt: now } } as Change]
       : [];
   });

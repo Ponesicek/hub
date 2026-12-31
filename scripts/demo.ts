@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 
 import type { Change, Delta } from "../packages/contracts/src/model.ts";
 import { makeClock } from "../packages/domain/src/clock.ts";
-import { DAY_MS } from "../packages/domain/src/days.ts";
+import { DAY_MS, dayOf } from "../packages/domain/src/days.ts";
 import * as Rules from "../packages/domain/src/rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "../packages/domain/src/state.ts";
 
@@ -144,6 +144,13 @@ act(
     now - DAY_MS,
   ),
 );
+const label = (id: string, name: string, color: "violet" | "sky" | "gold", inDays: number | null, tasks: ReadonlyArray<string>) => {
+  act(Rules.createLabel("cave", { name, color, date: inDays === null ? null : dayOf(now + inDays * DAY_MS) }, now, id));
+  for (const task of tasks) act(Rules.editTask(task, { labelIds: [...(state().task.get(task)?.labelIds ?? []), id] }));
+};
+label("friends", "Demo for friends", "violet", 45, ["second", "save", "done1"]);
+label("version1", "Version 1.0", "sky", null, ["torch"]);
+label("art", "Art", "gold", null, ["torch", "done1"]);
 act(Rules.createLink(state(), "cave", { url: "https://freesound.org", title: "Sounds we may use" }, now));
 act(Rules.createLink(state(), "cave", { url: "https://www.redblobgames.com/articles/visibility/", title: "" }, now));
 act(Rules.editTask("torch", { documentIds: ["lantern"] }));
