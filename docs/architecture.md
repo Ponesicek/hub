@@ -47,6 +47,16 @@ One data folder has one server. `server.lock` sees to that, because two would bo
 
 The first start (`Onboarding.tsx`, or `setup` in a terminal) sets these things through the same RPCs as Settings. It appears when the hub is empty, isn't connected and was never set up.
 
+## Updates
+
+`Updates.ts` in the desktop app uses `electron-updater`, which reads `latest.yml` or `latest-linux.yml` from the newest GitHub release and checks the download against the hash in it.
+
+- An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login, and a computer that is newer than its hub on Cloudflare stops syncing.
+- The updater starts the new version before the old one has closed. So `main.ts` closes the server first, and `Updates.quit` gives up the lock that allows only one app.
+- The background hub isn't updated by itself. The new app replaces it when it starts, as above.
+- The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
+- Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
+
 ## Data
 
 There is one table, `records`. A row is a kind, an id, its fields as JSON, and a clock for each field. The schemas in `contracts/model.ts` check everything that comes in.

@@ -1,4 +1,19 @@
-/** What the desktop app adds to the page. Undefined in a normal browser. */
+import { useEffect, useState } from "react";
+
+export interface Update {
+  /** The version that runs now. */
+  readonly version: string;
+  /** "off" is a copy that can't replace itself, such as one from a checkout. */
+  readonly state: "off" | "checking" | "current" | "downloading" | "ready" | "failed";
+  /** The version that is being downloaded or is ready. */
+  readonly next: string | null;
+  readonly problem: string | null;
+}
+
+/**
+ * What the desktop app adds to the page. Undefined in a normal browser. Don't pass these functions
+ * to `onClick` themselves: they'd get React's event, which can't leave the page, and do nothing.
+ */
 export interface HubDesktop {
   readonly platform: string;
   readonly chooseFolder: () => Promise<string | null>;
@@ -13,6 +28,12 @@ export interface HubDesktop {
   readonly setOpensAtLogin: (value: boolean) => void;
   /** Opens the hub in your normal browser, signed in. */
   readonly openInBrowser: () => void;
+  readonly getUpdate: () => Promise<Update>;
+  /** Calls the listener after every change, until you call what it returns. */
+  readonly onUpdate: (listener: (update: Update) => void) => () => void;
+  readonly checkForUpdate: () => void;
+  /** Quits the app and starts it again as the new version. */
+  readonly installUpdate: () => void;
 }
 
 declare global {
@@ -22,3 +43,13 @@ declare global {
 }
 
 export const desktop: HubDesktop | undefined = window.hubDesktop;
+
+/** Null in a normal browser, and until the app has answered. */
+export const useUpdate = (): Update | null => {
+  const [update, setUpdate] = useState<Update | null>(null);
+  useEffect(() => {
+    void desktop?.getUpdate().then(setUpdate);
+    return desktop?.onUpdate(setUpdate);
+  }, []);
+  return update;
+};

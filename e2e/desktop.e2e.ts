@@ -73,6 +73,17 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     expect(accepted).toBe(false);
   });
 
+  it("says in Settings that a checkout doesn't update, and opens your browser", async () => {
+    await main.getByRole("link", { name: "Settings" }).click();
+    await main.getByText("This copy doesn’t update by itself.").waitFor();
+    await hub.evaluate(({ shell }) => {
+      shell.openExternal = (url) => { (globalThis as { opened?: string }).opened = url; return Promise.resolve(); };
+    });
+    await main.getByRole("button", { name: "Open in your browser" }).click();
+    await expect.poll(() => hub.evaluate(() => (globalThis as { opened?: string }).opened)).toContain("#key=");
+    await main.getByRole("link", { name: "Inbox" }).first().click();
+  });
+
   it("only hides when closed, and comes back when started again", async () => {
     await hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((item) => item.close()));
     await expect.poll(visible).toHaveLength(0);

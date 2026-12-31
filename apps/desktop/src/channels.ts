@@ -8,4 +8,8 @@ export const channels = {
   getOpensAtLogin: "hub:get-opens-at-login",
   setOpensAtLogin: "hub:set-opens-at-login",
   openInBrowser: "hub:open-in-browser",
+  getUpdate: "hub:get-update",
+  updateChanged: "hub:update-changed",
+  checkForUpdate: "hub:check-for-update",
+  installUpdate: "hub:install-update",
 } as const;

@@ -14,4 +14,12 @@ contextBridge.exposeInMainWorld("hubDesktop", {
   getOpensAtLogin: () => ipcRenderer.invoke(channels.getOpensAtLogin),
   setOpensAtLogin: (value: boolean) => ipcRenderer.send(channels.setOpensAtLogin, value),
   openInBrowser: () => ipcRenderer.send(channels.openInBrowser),
+  getUpdate: () => ipcRenderer.invoke(channels.getUpdate),
+  onUpdate: (listener: (update: unknown) => void) => {
+    const listen = (_event: unknown, update: unknown) => listener(update);
+    ipcRenderer.on(channels.updateChanged, listen);
+    return () => void ipcRenderer.off(channels.updateChanged, listen);
+  },
+  checkForUpdate: () => ipcRenderer.send(channels.checkForUpdate),
+  installUpdate: () => ipcRenderer.send(channels.installUpdate),
 });

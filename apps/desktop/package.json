@@ -20,6 +20,7 @@
     "effect": "catalog:",
     "electron": "45.8.3",
     "electron-builder": "^26.18.0",
+    "electron-updater": "^6.8.11",
     "esbuild": "^0.28.2"
   },
   "build": {
@@ -47,7 +48,13 @@
     "electronLanguages": [
       "en-US"
     ],
+    "publish": {
+      "provider": "github",
+      "owner": "Ponesicek",
+      "repo": "hub"
+    },
     "linux": {
+      "artifactName": "Hub.${ext}",
       "target": [
         "AppImage"
       ],
@@ -63,6 +70,7 @@
       "icon": "resources/icon.png"
     },
     "nsis": {
+      "artifactName": "Hub-Setup.${ext}",
       "oneClick": true,
       "perMachine": false
     }
