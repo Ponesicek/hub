@@ -161,7 +161,8 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     await page.getByRole("heading", { level: 1, name: "Documents" }).waitFor();
     await page.keyboard.press("n");
     await page.getByLabel("Document name").fill("For a friend");
-    await page.keyboard.press("Enter");
+    const text = page.getByRole("textbox", { name: "Document", exact: true });
+    await text.click();
     await page.keyboard.type("Have a look at this.");
     await expect.poll(() => call("Pull", { since: 0, withHistory: false }), { timeout: 15_000 }).toContain("Have a look at this.");
     await page.getByRole("button", { name: "Document options" }).click();
