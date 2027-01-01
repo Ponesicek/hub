@@ -123,6 +123,9 @@ export const update = Effect.fn("SelfUpdate.update")(function* ({ version, direc
     return yield* Console.log(`This is version ${wanted} already.`);
   }
   yield* download(root, wanted);
+  // Before it starts, because it then follows its home hub at once.
+  const goesBack = isOlder(wanted, before);
+  if (goesBack) NodeFS.writeFileSync(skippedFile(root), before);
   use(root, wanted);
   if (isRunning) {
     yield* start.pipe(
@@ -136,8 +139,7 @@ export const update = Effect.fn("SelfUpdate.update")(function* ({ version, direc
       ),
     );
   }
-  if (isOlder(wanted, before)) NodeFS.writeFileSync(skippedFile(root), before);
-  else NodeFS.rmSync(skippedFile(root), { force: true });
+  if (!goesBack) NodeFS.rmSync(skippedFile(root), { force: true });
   removeOthers(root, [wanted, before]);
   return yield* Console.log(`Updated from ${before} to ${wanted}.`);
 });
