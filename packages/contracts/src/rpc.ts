@@ -71,6 +71,10 @@ export const ServerInfo = Schema.Struct({
   hubId: Schema.optionalKey(Schema.NullOr(Id)),
   /** Sets of data that became part of this one. */
   formerHubIds: Schema.optionalKey(Schema.Array(Id)),
+  /** Another hub's data took the place of what was here, so a copy that can't say whose it is may be the old one's. */
+  replaced: Schema.optionalKey(Schema.Boolean),
+  /** Which database has the data. A new one has to be told everything again, also under the same id. */
+  database: Schema.optionalKey(Id),
   /** Where this hub wants to be found, such as your own domain. */
   address: Schema.optionalKey(Schema.NullOr(Schema.String)),
   /** Another address of this same server, for when that one doesn't work. */
@@ -216,7 +220,8 @@ const homeError = Schema.Union([HomeProblem, ServerProblem]);
 export const CoreRpcs = RpcGroup.make(
   Rpc.make("ServerInfo", { success: ServerInfo }),
   Rpc.make("Pull", {
-    payload: { since: Schema.Int, withHistory: Schema.Boolean, ...expected },
+    /** `withDeleted` is for whoever has an old copy, and may not know yet that something in it is gone. */
+    payload: { since: Schema.Int, withHistory: Schema.Boolean, withDeleted: Schema.optionalKey(Schema.Boolean), ...expected },
     success: PullResult,
     error: Schema.Union([ServerProblem, OtherHub]),
   }),

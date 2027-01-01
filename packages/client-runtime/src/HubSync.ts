@@ -86,7 +86,7 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin, live = "
   const receive = Effect.gen(function* () {
     for (let more = true; more; ) {
       const page = yield* rpc
-        .Pull({ since: store.cursor, withHistory: false, ...expected() })
+        .Pull({ since: store.cursor, withHistory: false, withDeleted: store.hadCopy, ...expected() })
         .pipe(Effect.timeout(REQUEST_TIMEOUT));
       if (page.hubId != null && page.hubId !== store.hubId) {
         const { hubId } = page;
@@ -106,7 +106,17 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin, live = "
     Effect.orElseSucceed(() => "offline" as const),
   );
 
+  /** A copy from before hubs had an id, or none at all. So hear first whose data is here, and send then. */
+  const meet = Effect.gen(function* () {
+    if (store.hadCopy) {
+      const { replaced } = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+      if (replaced === true) return yield* new OtherHub();
+    }
+    yield* receive;
+  });
+
   const round = Effect.gen(function* () {
+    if (store.hubId === undefined) yield* meet;
     yield* sendFiles;
     yield* send;
     yield* receive;

@@ -78,5 +78,29 @@ describe("another hub", { timeout: 30_000 }, () => {
     await away.getByRole("button", { name: "Open the hub" }).click();
     await away.getByRole("button", { name: "Theirs alone" }).waitFor();
     expect(await away.getByRole("button", { name: "Never sent <b>" }).count()).toBe(0);
+
+    // A copy from before hubs had an id, which can be of anything.
+    await away.route("**/api/**", (route) => route.abort());
+    await add(away, "from before");
+    await away.getByRole("button", { name: "From before" }).waitFor();
+    await Promise.all(context.pages().filter((other) => other !== away).map((other) => other.close()));
+    await away.evaluate(
+      () =>
+        new Promise<void>((resolve, reject) => {
+          const request = indexedDB.open("hub");
+          request.addEventListener("error", () => reject(new Error("No saved copy")));
+          request.addEventListener("success", () => {
+            const transaction = request.result.transaction("meta", "readwrite");
+            transaction.objectStore("meta").clear();
+            transaction.addEventListener("complete", () => resolve());
+          });
+        }),
+    );
+    await away.unroute("**/api/**");
+    await away.reload();
+    await away.getByRole("heading", { name: "Another hub is at this address now" }).waitFor({ timeout: 15_000 });
+    await away.getByRole("button", { name: "Open the hub without them" }).click();
+    await away.getByRole("button", { name: "Theirs alone" }).waitFor();
+    expect(await away.getByRole("button", { name: "From before" }).count()).toBe(0);
   });
 });

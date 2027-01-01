@@ -1,6 +1,6 @@
 /** The built service, as the desktop app starts it. Needs no browser, so it also runs on Windows. */
-import { execFile } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync } from "node:fs";
+import { execFile, spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -107,5 +107,31 @@ describe("the service", { timeout: 60_000 }, () => {
     expect(isAlive(pid)).toBe(false);
     for (const file of ["running.json", "server.lock", "hub.sock", "hub.sqlite-wal"]) expect(existsSync(join(data, file)), file).toBe(false);
     expect((await hub("status")).text).toContain("isn't running");
+  });
+
+  it("opens the port for a launcher of 0.3.4, until you turn it off", async () => {
+    spawn(process.execPath, ["apps/server/dist/bin.mjs", "--data", data, "--port", String(PORT), "--background"], { detached: true, stdio: "ignore" }).unref();
+    // This data was there already, and you turned the port off before.
+    await expect.poll(() => existsSync(join(data, "running.json")), { timeout: 15_000 }).toBe(true);
+    expect((await call<{ local: { on: boolean } }>("GetSetup")).local.on).toBe(false);
+    await hub("stop");
+    const old = join(root, "old");
+    const service = spawn(process.execPath, ["apps/server/dist/bin.mjs", "--data", old, "--port", String(PORT), "--background"], { stdio: "ignore" });
+    await expect.poll(() => isOpen(PORT), { timeout: 15_000 }).toBe(true);
+    const closed = await Endpoint.call<{ local: { on: boolean } }>(
+      Endpoint.endpointOf(read<Endpoint.Running>("running.json", old))!,
+      read<{ accessKey: string }>("identity.json", old).accessKey,
+      "SetLocalPort",
+      { on: false },
+    );
+    expect(closed.local.on).toBe(false);
+    expect(await isOpen(PORT)).toBe(false);
+
+    // An older hub took the lock while the computer slept. Two must not work on one database.
+    const other = spawn(process.execPath, ["-e", "setInterval(() => {}, 1000)"]);
+    writeFileSync(join(old, "server.lock"), String(other.pid));
+    await expect.poll(() => service.exitCode !== null || service.signalCode !== null, { timeout: 15_000 }).toBe(true);
+    expect(readFileSync(join(old, "server.lock"), "utf8")).toBe(String(other.pid));
+    other.kill();
   });
 });

@@ -18,8 +18,11 @@ export class Aside extends Context.Service<
   Aside,
   {
     /** A whole data folder: a hub that is started with `--data` and this folder has everything. */
-    readonly keep: Effect.Effect<void, DeviceProblem>;
-    readonly clearBackups: Effect.Effect<void>;
+    readonly keep: Effect.Effect<string, DeviceProblem>;
+    /** Removes a copy that turned out to be too old. */
+    readonly drop: (folder: string) => Effect.Effect<void>;
+    /** False when some are left. */
+    readonly clearBackups: Effect.Effect<boolean>;
   }
 >()("@hub/server/Aside") {}
 
@@ -39,6 +42,7 @@ const make = Effect.gen(function* () {
     yield* fs.chmod(database, 0o600);
     if (yield* fs.exists(objectsPath)) yield* fs.copy(objectsPath, path.join(folder, path.basename(objectsPath)));
     yield* Effect.logInfo("This computer's data was set aside").pipe(Effect.annotateLogs({ folder }));
+    return folder;
   }).pipe(
     Effect.tapError((error) => Effect.logError("Setting the data aside failed", error)),
     Effect.mapError(
@@ -48,7 +52,11 @@ const make = Effect.gen(function* () {
 
   return Aside.of({
     keep,
-    clearBackups: maintenance.removeBackups.pipe(Effect.catch((error) => Effect.logWarning("Old backups are still there", error))),
+    drop: (folder) => Effect.ignore(fs.remove(folder, { recursive: true, force: true })),
+    clearBackups: maintenance.removeBackups.pipe(
+      Effect.as(true),
+      Effect.catch((error) => Effect.as(Effect.logWarning("Old backups are still there", error), false)),
+    ),
   });
 });
 

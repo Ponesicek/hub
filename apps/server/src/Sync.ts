@@ -1,10 +1,12 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { SCHEMA_VERSION, type Delta } from "@hub/contracts/model";
 import { CoreRpcs, DeviceProblem, HomeProblem, LiveMessage, type Address, type DataChoice, type ServerInfo, type SyncStatus, type Zone } from "@hub/contracts/rpc";
+import { newId } from "@hub/domain/ids";
+import { liveTasks } from "@hub/domain/rules";
 import { keptPictures } from "@hub/domain/views";
 import { isProof } from "@hub/server-core/Auth";
-import { LocalHome } from "@hub/server-core/Home";
-import { FORMER_IDS, HUB_ID, Identity } from "@hub/server-core/Identity";
+import { LocalHome, type Claim } from "@hub/server-core/Home";
+import { FORMER_IDS, HUB_ID, Identity, REPLACED } from "@hub/server-core/Identity";
 import { ObjectStore } from "@hub/server-core/ObjectStore";
 import { Records } from "@hub/server-core/Records";
 import { isOlder, VERSION } from "@hub/server-core/Version";
@@ -43,6 +45,17 @@ const REQUEST_TIMEOUT = "60 seconds";
 /** Where the hub wants to be found. `sync.url` is the address that always works. */
 const OWN_ADDRESS = "sync.address";
 const RETRY_ADDRESS_MS = 5 * 60_000;
+/** Which database the other hub has. Another one has to hear everything again. */
+const DATABASE = "sync.database";
+/** A name that Cloudflare should still forget. */
+const DETACHES = "sync.detach";
+const RETRY_DETACH_MS = 5 * 60_000;
+/** Hand-overs that were waiting when this computer left a hub, with that hub's database. */
+const ELSEWHERE = "handoff.elsewhere";
+/** The backups here are of the data that another hub's replaced. */
+const OLD_BACKUPS = "backups.old";
+/** Someone may be writing while the data is set aside, and then the copy has to be made again. */
+const COPIES_TO_TRY = 5;
 /** Rounds come at least every minute, so this is once in each. */
 const CHECK_IN_MS = 50_000;
 /** How long to leave Cloudflare alone after an update failed. */
@@ -73,6 +86,8 @@ export class Sync extends Context.Service<
     readonly connect: (url: string, key: string, choice?: DataChoice) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly chooseData: (choice: DataChoice) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly disconnect: Effect.Effect<void, SqlError>;
+    /** Whether only a hub that this computer has left since can say who starts it. */
+    readonly isFromElsewhere: (claim: Claim) => Effect.Effect<boolean, SqlError>;
     /** Puts the hub on Cloudflare and connects to it, or takes over updating the one that's connected. */
     readonly setUp: (token: string, accountId: string) => Effect.Effect<Address, DeviceProblem | SqlError>;
     /** Puts this version on Cloudflare again. New ones go there by themselves. */
@@ -121,6 +136,7 @@ const make = Effect.gen(function* () {
   const progress = yield* SubscriptionRef.make(off);
   const wake = yield* Queue.sliding<void>(1);
   const oneAtATime = yield* Semaphore.make(1);
+  const oneLookAtATime = yield* Semaphore.make(1);
 
   const remote = Effect.gen(function* () {
     const url = yield* records.getMeta("sync.url");
@@ -309,17 +325,25 @@ const make = Effect.gen(function* () {
       });
     }
     yield* learnAddress(target, info);
+    /** It may have nothing of what the one before it got. Merging makes it safe to send it all again. */
+    const startOver = records.startOver({ empty: false, meta: { [CURSOR]: "0", "sync.files": "[]", [DATABASE]: info.database ?? "" } });
+    const known = yield* textOf(DATABASE);
+    if (info.database !== undefined && info.database !== known) yield* known === "" ? records.setMeta(DATABASE, info.database) : startOver;
     const theirs = info.hubId ?? null;
     const ours = yield* identity.current;
     if (theirs !== null && theirs !== ours) {
       if (ours !== null && info.formerHubIds?.includes(ours) !== true) return yield* otherHub();
       yield* identity.become(theirs);
     }
-    const hubId = yield* identity.current;
+    // Both were empty when they met, so what was made here gives them their id.
+    const hubId = (yield* identity.current) ?? ((yield* records.hasContent) ? newId() : null);
     const expected = hubId === null ? {} : { hubId };
     let cursor = yield* seen;
     for (let more = true; more; ) {
       const page = yield* rpc.Pull({ since: cursor, withHistory: true, ...expected }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      if (page.hubId != null && page.hubId !== (yield* identity.current)) yield* identity.become(page.hubId);
+      // It knew more before, so an older copy of its database is back.
+      if (page.cursor < cursor) yield* startOver;
       yield* records.push(page.records as ReadonlyArray<Delta>, { fromCloud: true });
       ({ cursor, more } = page);
       // Saved after the records, so an interruption repeats a page and never skips one.
@@ -338,6 +362,7 @@ const make = Effect.gen(function* () {
       more = page.more;
     }
     yield* syncFiles(at);
+    yield* detachOld(target);
     const now = Date.now();
     if (now < checkInAt) return;
     yield* rpc.CheckIn({ id: config.deviceId, version: VERSION, t3: hasT3 }).pipe(Effect.timeout(REQUEST_TIMEOUT));
@@ -404,7 +429,9 @@ const make = Effect.gen(function* () {
         return;
       }
       yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "syncing" as const }));
-      yield* exchange(target.value);
+      // Whoever disconnects doesn't wait for a hub that doesn't answer.
+      const left = SubscriptionRef.changes(connection).pipe(Stream.filter(Option.isNone), Stream.runHead);
+      if (Option.isSome(yield* Effect.raceFirst(Effect.as(exchange(target.value), Option.none()), left))) return;
       const now = yield* Clock.currentTimeMillis;
       yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "synced" as const, lastSyncedAt: now, problem: updateProblem, asksAboutData: false }));
     }).pipe(
@@ -442,16 +469,39 @@ const make = Effect.gen(function* () {
           ),
       }),
     );
+    if ((yield* textOf(DETACHES)) === new URL(url).hostname) yield* records.setMeta(DETACHES, "");
     yield* tell(url, target.url);
   });
+
+  let detachAgainAt = 0;
+  const detachNow = Effect.fnUntraced(function* (target: Address) {
+    const old = yield* textOf(DETACHES);
+    if (old === "") return;
+    detachAgainAt = Date.now() + RETRY_DETACH_MS;
+    yield* hosting.detach(target.url, old);
+    yield* records.setMeta(DETACHES, "");
+  });
+  /** Cloudflare didn't do it when you asked. */
+  const detachOld = (target: Address) =>
+    Date.now() < detachAgainAt
+      ? Effect.void
+      : detachNow(target).pipe(Effect.catchTags({ DeviceProblem: (error) => Effect.logWarning("Cloudflare still has the hub's old domain", error) }));
 
   const removeDomain = Effect.gen(function* () {
     const target = yield* current;
     const own = yield* textOf(OWN_ADDRESS);
+    if (own !== "") yield* records.setMeta(DETACHES, new URL(own).hostname);
+    // So that the round that `tell` starts doesn't do it too.
+    detachAgainAt = Date.now() + RETRY_DETACH_MS;
     // First say that it's gone, so that nobody goes there any more.
     yield* tell(null, target.url);
     yield* records.setMeta(OWN_ADDRESS, "");
-    if (own !== "") yield* hosting.detach(target.url, new URL(own).hostname);
+    yield* detachNow(target).pipe(
+      Effect.catchTags({
+        DeviceProblem: ({ reason, message }) =>
+          Effect.fail(new DeviceProblem({ reason, message: `Your devices don't use it any more, but Cloudflare still has it, and the hub tries again later. ${message}` })),
+      }),
+    );
   });
 
   const connect = Effect.fn("Sync.connect")(function* (input: string, key: string, choice?: DataChoice) {
@@ -481,29 +531,72 @@ const make = Effect.gen(function* () {
     const info = yield* askWhoItIs(target);
     const theirs = info.hubId ?? null;
     const ours = yield* identity.current;
-    const isSame = theirs === null || ours === null || theirs === ours || info.formerHubIds?.includes(ours) === true;
+    const before = yield* remote;
+    // The same hub can have two addresses.
+    const isKnown = info.database !== undefined && info.database === (yield* textOf(DATABASE));
+    const moves = Option.isNone(before) || (before.value.url !== target.url && !isKnown);
+    // What's here may be another hub's, and its id just hasn't come yet.
+    const isUnknown = ours === null && moves && (yield* records.hasContent);
+    const isSame = theirs === null || (ours === null ? !isUnknown : theirs === ours || info.formerHubIds?.includes(ours) === true);
     if (!isSame && choice === undefined) return yield* otherHub();
     const empty = !isSame && choice === "replace";
+    if (moves && Option.isSome(before)) yield* leaveHandoffs(before.value);
+    const former = empty ? [] : [...new Set([...(yield* identity.former), ...(ours === null ? [] : [ours])])].filter((id) => id !== theirs);
+    const meta = {
+      [CURSOR]: "0",
+      "sync.files": "[]",
+      "sync.key": target.key,
+      "sync.url": target.url,
+      [OWN_ADDRESS]: "",
+      ...(moves ? { [DETACHES]: "" } : {}),
+      [DATABASE]: info.database ?? "",
+      ...(theirs === null ? {} : { [HUB_ID]: theirs, [FORMER_IDS]: JSON.stringify(former) }),
+    };
+    yield* empty ? replaceWith(meta) : records.startOver({ empty, meta });
+    yield* SubscriptionRef.set(connection, Option.some(target));
     // The token is for the hub that this computer leaves.
     if (!isSame) yield* hosting.forget(target.url);
-    if (empty) yield* aside.keep;
-    const former = empty ? [] : [...new Set([...(yield* identity.former), ...(ours === null ? [] : [ours])])].filter((id) => id !== theirs);
-    yield* records.startOver({
-      empty,
-      meta: {
-        [CURSOR]: "0",
-        "sync.files": "[]",
-        "sync.key": target.key,
-        "sync.url": target.url,
-        [OWN_ADDRESS]: "",
-        ...(theirs === null ? {} : { [HUB_ID]: theirs, [FORMER_IDS]: JSON.stringify(former) }),
-      },
-    });
-    yield* SubscriptionRef.set(connection, Option.some(target));
     if (!empty) return;
-    // The copy has them. Here they could bring the other hub's data back with one click.
-    yield* aside.clearBackups;
+    yield* clearOldBackups;
     yield* preferences.introduce;
+  });
+
+  /** Empties this computer, once a copy has all of what's here. */
+  const replaceWith = Effect.fnUntraced(function* (meta: Readonly<Record<string, string>>) {
+    for (let copies = 0; copies < COPIES_TO_TRY; copies += 1) {
+      const ifHead = yield* records.head;
+      const folder = yield* aside.keep;
+      const done = yield* records.startOver({ empty: true, ifHead, meta: { ...meta, [REPLACED]: "1", [OLD_BACKUPS]: "1", [ELSEWHERE]: "{}" } });
+      if (done) return;
+      yield* aside.drop(folder);
+    }
+    return yield* new DeviceProblem({ reason: "command-failed", message: "This computer's data keeps changing, so nothing was replaced. Try again when nobody is using it." });
+  });
+
+  /** The copy has them. Here they could bring the other hub's data back with one click. */
+  const clearOldBackups = Effect.gen(function* () {
+    if ((yield* textOf(OLD_BACKUPS)) === "" || !(yield* aside.clearBackups)) return;
+    yield* records.setMeta(OLD_BACKUPS, "");
+  });
+
+  const readElsewhere = Effect.map(textOf(ELSEWHERE), (text) => JSON.parse(text || "{}") as Readonly<Record<string, string>>);
+  const handoffKey = ({ taskId, requestedAt }: Pick<Claim, "taskId" | "requestedAt">) => `${taskId}:${requestedAt}`;
+  /**
+   * The hub that this computer leaves can still give what waits to another machine, and we won't hear
+   * of it. So remember to ask nobody else whether to start it.
+   */
+  const leaveHandoffs = Effect.fnUntraced(function* ({ url }: Address) {
+    const from = (yield* textOf(DATABASE)) || url;
+    const known = yield* readElsewhere;
+    const waiting = liveTasks(yield* records.load(["task"])).flatMap(({ id, place, handoff }) =>
+      // What a machine gave itself, nobody else may start or move.
+      place === "t3" && handoff?.status === "queued" && handoff.from !== handoff.deviceId ? [handoffKey({ taskId: id, requestedAt: handoff.requestedAt })] : [],
+    );
+    yield* records.setMeta(ELSEWHERE, JSON.stringify(Object.fromEntries(waiting.map((key) => [key, known[key] ?? from]))));
+  });
+  const isFromElsewhere = Effect.fnUntraced(function* (claim: Claim) {
+    const hub = (yield* readElsewhere)[handoffKey(claim)];
+    return hub !== undefined && hub !== (yield* textOf(DATABASE)) && hub !== (yield* textOf("sync.url"));
   });
 
   const chooseData = Effect.fn("Sync.chooseData")(function* (choice: DataChoice) {
@@ -516,14 +609,19 @@ const make = Effect.gen(function* () {
   const domains = (token?: string) => Effect.flatMap(current, (target) => hosting.domains(target.url, token));
 
   const disconnect = Effect.gen(function* () {
-    yield* records.setMeta("sync.url", "");
-    yield* records.setMeta("sync.key", "");
-    yield* records.setMeta(OWN_ADDRESS, "");
+    // This ends a round that's going on, and nothing from there comes in after it.
     yield* SubscriptionRef.set(connection, Option.none());
-    yield* SubscriptionRef.set(progress, off);
-    yield* hosting.forget();
+    yield* oneAtATime.withPermit(
+      Effect.gen(function* () {
+        const target = yield* remote;
+        if (Option.isSome(target)) yield* leaveHandoffs(target.value);
+        for (const key of ["sync.url", "sync.key", OWN_ADDRESS, DETACHES, DATABASE]) yield* records.setMeta(key, "");
+        yield* SubscriptionRef.set(progress, off);
+        yield* hosting.forget();
+      }),
+    );
     yield* Queue.offer(wake, undefined);
-  });
+  }).pipe(Effect.uninterruptible);
 
   const setUp = Effect.fn("Sync.setUp")(function* (token: string, accountId: string) {
     const current = yield* remote;
@@ -562,7 +660,11 @@ const make = Effect.gen(function* () {
   const phoneLink = Effect.gen(function* () {
     const target = yield* remote;
     if (Option.isNone(target)) return null;
-    return `${(yield* textOf(OWN_ADDRESS)) || target.value.url}/#key=${encodeURIComponent(target.value.key)}`;
+    const { url, key } = target.value;
+    const own = yield* textOf(OWN_ADDRESS);
+    // The phone gives the key to whoever is there, so find out now who that is.
+    const isOurs = own !== "" && own !== url && (yield* whoIsAt(own, key)) === "ours";
+    return `${isOurs ? own : url}/#key=${encodeURIComponent(key)}`;
   });
 
   /** Whether the other hub has something that this computer hasn't seen. What we're just sending doesn't count, so wait for it. */
@@ -617,7 +719,8 @@ const make = Effect.gen(function* () {
     checkInAt = 0;
     yield* checkInHere;
     yield* Queue.offer(wake, undefined);
-  });
+    // One at a time, or an answer from before you changed the command could come in last.
+  }).pipe((look) => oneLookAtATime.withPermit(look));
   const checkT3 = Effect.repeat(lookForT3, Schedule.spaced("10 minutes"));
   /** A home hub is one of the machines too. */
   const checkInHere = Effect.gen(function* () {
@@ -626,6 +729,7 @@ const make = Effect.gen(function* () {
   }).pipe(Effect.ignore);
 
   const run = Effect.gen(function* () {
+    yield* Effect.ignore(clearOldBackups);
     yield* Effect.forkScoped(Effect.repeat(checkInHere, Schedule.spaced("60 seconds")));
     yield* Effect.forkScoped(listen);
     yield* Effect.forkScoped(localChanges);
@@ -634,7 +738,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ status, connect, chooseData, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
+  return Sync.of({ isFromElsewhere, status, connect, chooseData, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));

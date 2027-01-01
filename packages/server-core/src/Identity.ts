@@ -11,6 +11,8 @@ import { Records } from "./Records.ts";
 
 export const HUB_ID = "hub.id";
 export const FORMER_IDS = "hub.formerIds";
+/** Set once another hub's data took the place of this one's. */
+export const REPLACED = "hub.replaced";
 
 /**
  * Which set of data this is, on every server that has a copy of it. An address can't say that: the
@@ -22,7 +24,11 @@ export class Identity extends Context.Service<
     /** Null while there's no data, or while a connected computer hasn't heard it from the other hub yet. */
     readonly current: Effect.Effect<string | null, SqlError>;
     readonly former: Effect.Effect<ReadonlyArray<string>, SqlError>;
-    /** Lets a client go on only if it has a copy of this hub. Older clients don't say what they have. */
+    readonly replaced: Effect.Effect<boolean, SqlError>;
+    /**
+     * Lets a client go on only if it has a copy of this hub. Older clients don't say what they have,
+     * so once the data here was replaced, they can't go on.
+     */
     readonly check: (expected: string | undefined) => Effect.Effect<void, OtherHub | SqlError>;
     /** Takes the id of the hub this one belongs to. */
     readonly become: (id: string) => Effect.Effect<void, SqlError>;
@@ -48,8 +54,13 @@ const make = Effect.gen(function* () {
 
   const former = Effect.map(records.getMeta(FORMER_IDS), (value) => JSON.parse(Option.getOrElse(value, () => "[]")) as ReadonlyArray<string>);
 
+  const replaced = Effect.map(records.getMeta(REPLACED), (value) => Option.getOrElse(value, () => "") === "1");
+
   const check = Effect.fnUntraced(function* (expected: string | undefined) {
-    if (expected === undefined) return;
+    if (expected === undefined) {
+      if (yield* replaced) return yield* new OtherHub();
+      return;
+    }
     const known = yield* current;
     if (known === expected) return;
     if (known === null) {
@@ -60,7 +71,7 @@ const make = Effect.gen(function* () {
     if (!(yield* former).includes(expected)) return yield* new OtherHub();
   });
 
-  return Identity.of({ current, former, check, become: (id) => records.setMeta(HUB_ID, id) });
+  return Identity.of({ current, former, replaced, check, become: (id) => records.setMeta(HUB_ID, id) });
 });
 
 export const layer = Layer.effect(Identity, make);

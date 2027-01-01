@@ -206,6 +206,8 @@ describe("records", () => {
         // A browser that starts new has no use for it. One with an old copy has to hear of it.
         assert.deepStrictEqual((yield* records.pull({ since: 0, withHistory: false })).records, []);
         assert.strictEqual((yield* records.pull({ since: 1, withHistory: false })).records.length, 1);
+        // After an update it reads everything again, and still has that copy.
+        assert.strictEqual((yield* records.pull({ since: 0, withHistory: false, withDeleted: true })).records.length, 1);
       }),
     ),
   );
@@ -234,6 +236,30 @@ describe("records", () => {
         assert.isFalse(yield* records.hasContent);
         yield* records.startOver({ empty: false, meta: { [Identity.FORMER_IDS]: JSON.stringify([id]) } });
         assert.strictEqual(yield* maintenance.restore(name), 1);
+      }),
+    ),
+  );
+
+  it.effect("replaces nothing that changed since it was set aside, and lets in nobody who can't say what they have", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const identity = yield* Identity.Identity;
+        const write = makeWriter("pcpc");
+        const task = (id: string) => write(Rules.createTask(emptyState, { title: id }, NOW, id));
+        yield* records.push(task("a"));
+        const ifHead = yield* records.head;
+        yield* records.push(task("b"));
+        const meta = { [Identity.HUB_ID]: "another", [Identity.REPLACED]: "1" };
+        assert.isFalse(yield* records.startOver({ empty: true, meta, ifHead }));
+        assert.strictEqual((yield* records.load(["task"])).task.size, 2);
+        assert.isFalse(yield* identity.replaced);
+        assert.isTrue(yield* records.startOver({ empty: true, meta, ifHead: yield* records.head }));
+        const refused = yield* Effect.flip(records.push(task("c"), { guard: identity.check(undefined) }));
+        assert.strictEqual(refused._tag, "OtherHub");
+        assert.isFalse(yield* records.hasContent);
+        yield* records.push(task("c"), { guard: identity.check("another") });
+        assert.isTrue(yield* records.hasContent);
       }),
     ),
   );

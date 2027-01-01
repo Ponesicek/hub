@@ -80,6 +80,20 @@ const make = Effect.fnUntraced(function* (command: string) {
   });
   const unreadable = () => problem("Tailscale gave an answer the hub doesn't understand.");
 
+  const servedNow = Effect.suspend(() => run("serve", "status", "--json")).pipe(
+    Effect.flatMap((text) => Effect.mapError(Schema.decodeEffect(Served)(text), unreadable)),
+  );
+  /** Takes away what we put there, and nothing that someone else put there since. */
+  const unserve = Effect.gen(function* () {
+    yield* records.setMeta("public.url", "");
+    const port = yield* read("hosting.port");
+    const target = yield* read("hosting.target");
+    if (target === "") return;
+    const isStillOurs = Object.entries((yield* servedNow).Web ?? {}).some(([at, { Handlers }]) => at.endsWith(`:${port}`) && Handlers?.["/"]?.Proxy === target);
+    if (isStillOurs) yield* run("serve", `--https=${port}`, "off");
+    yield* records.setMeta("hosting.target", "");
+  });
+
   const serve = Effect.gen(function* () {
     const self = yield* run("status", "--json").pipe(Effect.flatMap((text) => Effect.mapError(Schema.decodeEffect(SelfStatus)(text), unreadable)));
     const name = self.Self?.DNSName?.replace(/\.$/, "") ?? "";
@@ -87,16 +101,21 @@ const make = Effect.fnUntraced(function* (command: string) {
     if ((self.CertDomains ?? []).length === 0) {
       return yield* problem("Your tailnet has no HTTPS yet. Turn on HTTPS certificates on https://login.tailscale.com/admin/dns, then try again.");
     }
-    const { local } = yield* doors.status;
-    const target = `http://127.0.0.1:${local.port}`;
-    const served = yield* run("serve", "status", "--json").pipe(Effect.flatMap((text) => Effect.mapError(Schema.decodeEffect(Served)(text), unreadable)));
-    const isOurs = (port: number) => served.Web?.[`${name}:${port}`]?.Handlers?.["/"]?.Proxy === target;
+    // Whatever answers at the target gets what your devices send, so it has to be us.
+    const local = yield* doors.ownPort;
+    const target = `http://127.0.0.1:${local}`;
+    const before = yield* read("hosting.target");
+    const served = yield* servedNow;
+    const proxy = (port: number) => served.Web?.[`${name}:${port}`]?.Handlers?.["/"]?.Proxy;
+    const isOurs = (port: number) => proxy(port) === target || (before !== "" && String(port) === saved && proxy(port) === before);
     const isFree = (port: number) => served.TCP?.[String(port)] === undefined;
-    const first = Number(yield* read("hosting.port")) || local.port;
+    const saved = yield* read("hosting.port");
+    const first = Number(saved) || local;
     // Something else of yours may be served there already, and that one stays.
     const port = Array.from({ length: PORTS_TO_TRY }, (_, offset) => first + offset).find((at) => isOurs(at) || isFree(at));
     if (port === undefined) return yield* problem(`Tailscale already serves other things on port ${first} and the ones after it.`);
-    if (!isOurs(port)) yield* run("serve", "--bg", `--https=${port}`, target);
+    if (proxy(port) !== target) yield* run("serve", "--bg", `--https=${port}`, target);
+    yield* records.setMeta("hosting.target", target);
     yield* records.setMeta("hosting.port", String(port));
     yield* records.setMeta("public.url", `https://${name}:${port}`);
   });
@@ -118,12 +137,9 @@ const make = Effect.fnUntraced(function* (command: string) {
     yield* oneAtATime.withPermit(
       Effect.gen(function* () {
         yield* records.setMeta("hosting.on", on ? "1" : "");
-        yield* doors.adjust;
         trouble = null;
         if (on) return yield* serve.pipe(Effect.onError(() => Effect.ignore(Effect.andThen(records.setMeta("hosting.on", ""), doors.adjust))));
-        const port = yield* read("hosting.port");
-        yield* records.setMeta("public.url", "");
-        if (port !== "") yield* run("serve", `--https=${port}`, "off");
+        yield* Effect.onExit(unserve, () => Effect.ignore(doors.adjust));
       }),
     );
   });

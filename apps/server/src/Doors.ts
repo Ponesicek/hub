@@ -29,6 +29,8 @@ export class Doors extends Context.Service<
     /** Opens or closes the port on this computer. */
     readonly setLocal: (on: boolean) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly closePlain: Effect.Effect<void, DeviceProblem | SqlError>;
+    /** The port on this computer that leads here for sure, and not to another program. Only while something needs it. */
+    readonly ownPort: Effect.Effect<number, DeviceProblem | SqlError>;
     readonly adjust: Effect.Effect<void, SqlError>;
   }
 >()("@hub/server/Doors") {}
@@ -59,7 +61,7 @@ export interface Options {
   readonly host: string;
   /** The port this computer's hub is known by. Browsers and agents keep what they have per address. */
   readonly usualPort: number;
-  /** Started with a port, so it has to be open, whatever the setting says. */
+  /** 0.3.4 and older started it with a port, so it opens one until the setting says something. */
   readonly opensPort: boolean;
   readonly server: () => NodeHttp.Server | undefined;
 }
@@ -82,12 +84,13 @@ const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }
   const doors = new Map<string, Door>();
 
   const read = (key: string) => Effect.map(records.getMeta(key), Option.getOrElse(() => ""));
-  // Whoever let an agent in before there was a switch needs the port. A new hub starts without one.
+  // Whoever let an agent in before there was a switch needs the port, and so does a computer without
+  // the desktop app, which has no other way in. A new hub starts without one.
   if (ownPort === undefined && (yield* read("local.on")) === "") {
-    yield* records.setMeta("local.on", (yield* agents.list).length > 0 ? "1" : "0");
+    yield* records.setMeta("local.on", opensPort || (yield* agents.list).length > 0 ? "1" : "0");
   }
   const port = ownPort === undefined ? Effect.map(read("local.port"), (saved) => Number(saved) || usualPort) : Effect.succeed(ownPort);
-  const isLocalOn = ownPort !== undefined || opensPort ? Effect.succeed(true) : Effect.map(read("local.on"), (on) => on === "1");
+  const isLocalOn = ownPort !== undefined ? Effect.succeed(true) : Effect.map(read("local.on"), (on) => on === "1");
   /** Tailscale hands everything to this port, and only root may give it a socket instead. */
   const isNeeded = Effect.map(read("hosting.on"), (on) => on === "1");
   const isPlainOn = always ? Effect.succeed(true) : Effect.map(read("sharing.on"), (on) => on === "1");
@@ -147,7 +150,7 @@ const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }
   });
 
   const setLocal = Effect.fn("Doors.setLocal")(function* (on: boolean) {
-    if (ownPort !== undefined || opensPort) {
+    if (ownPort !== undefined) {
       if (on) return;
       return yield* new DeviceProblem({ reason: "command-failed", message: "The hub was started with a port. Start it without one to close it." });
     }
@@ -155,20 +158,32 @@ const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }
       Effect.gen(function* () {
         yield* records.setMeta("local.on", on ? "1" : "0");
         yield* adjustNow;
-        if (!on || doors.has(LOCAL)) return;
-        // Another program has it. The next free one becomes the usual one, for next time too.
-        const first = yield* port;
-        for (let next = first + 1; next < first + PORTS_TO_TRY; next += 1) {
-          const door = yield* open(LOCAL, next);
-          if (door === undefined) continue;
-          doors.set(LOCAL, door);
-          yield* records.setMeta("local.port", String(next));
-          return yield* adjustNow;
-        }
-        yield* records.setMeta("local.on", "0");
-        return yield* new DeviceProblem({ reason: "command-failed", message: `Port ${first} and the ones after it are in use by other programs.` });
+        if (on) yield* Effect.onError(openNext, () => Effect.ignore(records.setMeta("local.on", "0")));
       }),
     );
+  });
+
+  /** When another program has the port, the next free one becomes the usual one, for next time too. */
+  const openNext = Effect.gen(function* () {
+    if (doors.has(LOCAL)) return;
+    const first = yield* port;
+    for (let next = first + 1; next < first + PORTS_TO_TRY; next += 1) {
+      const door = yield* open(LOCAL, next);
+      if (door === undefined) continue;
+      doors.set(LOCAL, door);
+      yield* records.setMeta("local.port", String(next));
+      return yield* adjustNow;
+    }
+    return yield* new DeviceProblem({ reason: "command-failed", message: `Port ${first} and the ones after it are in use by other programs.` });
+  });
+  const ownPortNow = Effect.gen(function* () {
+    if (ownPort !== undefined) {
+      if (isLoopback(host) || host === "0.0.0.0" || host === "::") return ownPort;
+      return yield* new DeviceProblem({ reason: "command-failed", message: `The hub was started with --host ${host}, where Tailscale can't reach it. Start it without that.` });
+    }
+    yield* adjustNow;
+    yield* openNext;
+    return yield* port;
   });
 
   const closePlain = Effect.gen(function* () {
@@ -182,7 +197,7 @@ const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }
     yield* adjust;
   });
 
-  return Doors.of({ status, setLocal, closePlain, adjust });
+  return Doors.of({ status, setLocal, closePlain, adjust, ownPort: oneAtATime.withPermit(ownPortNow) });
 });
 
 export const layer = (options: Options) => Layer.effect(Doors, make(options));

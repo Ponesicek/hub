@@ -14,8 +14,9 @@ import { Row } from "./SettingsRow.tsx";
 const homeAddress = async (): Promise<string | null> => {
   const info = serverInfo();
   if (info?.kind === "cloud") return info.address ?? window.location.origin;
-  const { url } = await hub.call((rpc) => rpc.GetSyncStatus());
-  return url ?? (await hub.serverInfo()).address ?? null;
+  // The computer has just looked who is there, so this isn't a domain that someone else has now.
+  const link = await hub.call((rpc) => rpc.GetPhoneLink());
+  return link === null ? ((await hub.serverInfo()).address ?? null) : new URL(link).origin;
 };
 const linkTo = (address: string, { token }: Share) => `${address}/s/${token}`;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));

@@ -60,7 +60,7 @@ const serve = Command.make(
         ...options,
         port: Option.getOrElse(port, () => USUAL_PORT),
         usualPort: Option.getOrElse(port, () => options.usualPort),
-        // Only what 0.3.4 and older left behind starts it with a port, and then something may need it.
+        // Only what 0.3.4 and older left behind starts it with a port.
         opensPort: options.background && Option.isSome(port),
         webRoot: Option.getOrElse(web, Program.builtWebRoot),
         workerRoot: Program.builtWorkerRoot(),
@@ -103,7 +103,7 @@ const stop = Command.make("stop", { directory }, ({ directory }) =>
     const found = yield* Service.find(directory);
     if (found === undefined) return yield* Console.log("The service isn't running.");
     if (found.running.background !== true) return yield* Console.log(`This hub was started by hand, as process ${found.running.pid}. Stop it there.`);
-    yield* Service.stop(directory, found.running.pid);
+    yield* Service.stop(directory, found);
     return yield* Console.log("The service has stopped.");
   }),
 ).pipe(Command.withDescription("Stops the service until the next login, or until you open the app."));

@@ -20,6 +20,8 @@ const Saved = Schema.fromJsonString(
     name: Schema.String,
     url: Schema.String,
     key: Schema.String,
+    /** For your domains. It becomes the token once it has shown that it can change the hub too. */
+    domainToken: Schema.optionalKey(Schema.String),
   }),
 );
 type Saved = typeof Saved.Type;
@@ -38,7 +40,7 @@ export class Hosting extends Context.Service<
     /** Whether this computer can put new versions on the hub at this address. */
     readonly updates: (url: string) => Effect.Effect<boolean>;
     readonly update: (url: string) => Effect.Effect<void, DeviceProblem>;
-    /** The domains in the account of the hub at `url`. With a token, keeps that one in place of the saved one. */
+    /** The domains in the account of the hub at `url`. With a token, uses that one for them from now on. */
     readonly domains: (url: string, token?: string) => Effect.Effect<ReadonlyArray<Zone>, DeviceProblem>;
     /** Leads a name in one of your domains to the hub at `url`, and returns its address. */
     readonly attach: (url: string, hostname: string, zone: Zone) => Effect.Effect<string, DeviceProblem>;
@@ -152,14 +154,14 @@ const make = Effect.fnUntraced(function* ({ endpoints, built }: Options) {
 
   const domains = Effect.fn("Hosting.domains")(function* (url: string, given?: string) {
     const known = yield* withToken(url);
-    const token = given?.trim() ?? known.token;
+    const token = given?.trim() ?? known.domainToken ?? known.token;
     const cloudflare = clientFor(token);
     const zones = yield* cloudflare.zones(known.accountId).pipe(Effect.mapError(toProblem));
     if (given !== undefined) {
       // It has to do everything that the old one did.
       const scripts = yield* cloudflare.scripts(known.accountId).pipe(Effect.mapError(toProblem));
       if (!scripts.some(({ id }) => id === known.name)) return yield* cloudflareProblem("This token is for another account than the one with your hub.");
-      yield* save({ ...known, token });
+      if (zones.length > 0) yield* save({ ...known, domainToken: token });
     }
     return zones;
   });
@@ -169,17 +171,23 @@ const make = Effect.fnUntraced(function* ({ endpoints, built }: Options) {
     if (!(name === zone.name || name.endsWith(`.${zone.name}`)) || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+$/.test(name)) {
       return yield* cloudflareProblem(`Use a name that ends in ${zone.name}, such as hub.${zone.name}.`);
     }
-    const { token, accountId, name: script } = yield* withToken(url);
+    const { domainToken, ...known } = yield* withToken(url);
+    const { accountId, name: script } = known;
+    const token = domainToken ?? known.token;
     const cloudflare = clientFor(token);
     const [taken] = yield* cloudflare.domains(accountId, name).pipe(Effect.mapError(toProblem));
     if (taken !== undefined && taken.service !== script) return yield* cloudflareProblem(`${name} leads to another Worker of yours. Choose another name.`);
-    if (taken === undefined) yield* cloudflare.attach(accountId, script, name, zone).pipe(Effect.mapError(toProblem));
+    if (taken === undefined) {
+      yield* cloudflare.attach(accountId, script, name, zone).pipe(Effect.mapError(toProblem));
+      // Only a token that may change the hub can do that.
+      if (domainToken !== undefined) yield* save({ ...known, token });
+    }
     return endpoints.domainAt(name);
   });
 
   const detach = Effect.fn("Hosting.detach")(function* (url: string, hostname: string) {
-    const { token, accountId, name } = yield* withToken(url);
-    const cloudflare = clientFor(token);
+    const { token, domainToken, accountId, name } = yield* withToken(url);
+    const cloudflare = clientFor(domainToken ?? token);
     for (const domain of yield* cloudflare.domains(accountId, hostname).pipe(Effect.mapError(toProblem))) {
       if (domain.service === name) yield* cloudflare.detach(accountId, domain.id).pipe(Effect.mapError(toProblem));
     }

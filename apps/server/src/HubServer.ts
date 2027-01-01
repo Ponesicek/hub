@@ -44,7 +44,7 @@ export interface Options {
   readonly port: number;
   /** The port that the service uses when it opens one. */
   readonly usualPort?: number;
-  /** The service opens it in any case. That's how 0.3.4 and older started theirs. */
+  /** How 0.3.4 and older started their service. It opens the port until the setting says something. */
   readonly opensPort?: boolean;
   /** The built web client. Without it the server only answers `/api`. */
   readonly webRoot: string | null;

@@ -184,10 +184,19 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
   });
 
   it("goes back to its first address when you don't want the domain any more", async () => {
+    cloudflare.trouble.detaching = true;
     await choose("Stop using it");
+    await page.getByText("Your devices don't use it any more, but Cloudflare still has it").first().waitFor();
     await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
-    expect(cloudflare.domains.size).toBe(0);
     await page.getByText(`They ask for the address, ${cloudflare.origin}`).waitFor();
+    expect(cloudflare.domains.size).toBe(1);
+    // It remembers that, also when it closes in between.
+    cloudflare.trouble.detaching = false;
+    await hub.stop();
+    hub = await start();
+    await expect.poll(() => cloudflare.domains.size, { timeout: 15_000 }).toBe(0);
+    await page.reload();
+    await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
   });
 
   it("puts a new version there by itself after an update", async () => {

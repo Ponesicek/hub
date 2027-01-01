@@ -25,6 +25,7 @@ import * as NodePath from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { nameFor, unitFor } from "./Background.ts";
+import * as Endpoint from "./Endpoint.ts";
 import { parseLog, webAddress } from "./Git.ts";
 import * as HubServer from "./HubServer.ts";
 import { commandFor, splitCommand } from "./Programs.ts";
@@ -181,6 +182,33 @@ const countRequests = (to: string, asked: Array<string>, { asHost, keys = [] }: 
           socket.pipe(onward).pipe(socket);
         });
         for (const [one, other] of [[socket, onward], [onward, socket]] as const) one.on("error", () => other.destroy()).on("close", () => other.destroy());
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return server;
+    }),
+    (server) =>
+      Effect.sync(() => {
+        server.closeAllConnections();
+        server.close();
+      }),
+  ).pipe(Effect.map((server) => `http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`));
+
+/** Passes everything on to a hub, except for the question whether a task may start. */
+const refuseClaims = (to: string) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const { port } = new URL(to);
+      const server = NodeHttp.createServer((request, response) => {
+        const chunks: Array<Buffer> = [];
+        request.on("data", (chunk: Buffer) => chunks.push(chunk));
+        request.on("end", () => {
+          const body = Buffer.concat(chunks);
+          if (body.includes("ClaimHandoff")) return response.writeHead(503).end();
+          NodeHttp.request({ host: "127.0.0.1", port, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+            response.writeHead(answer.statusCode ?? 502, answer.headers);
+            answer.pipe(response);
+          }).end(body);
+        });
       });
       await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
       return server;
@@ -487,6 +515,11 @@ describe("the first start", () => {
         // A window that still has the old copy.
         const stale = yield* Effect.flip(pc.client.Push({ records: [], ...(hubId == null ? {} : { hubId }) }));
         assert.strictEqual(stale._tag, "OtherHub");
+        // One from 0.3.4 can't say what it has, so nothing of it gets in. Whoever starts with nothing can.
+        const late = Rules.createTask(emptyState, { title: "late", projectId: null }, Date.now(), "late");
+        assert.strictEqual((yield* Effect.flip(pc.act(late)))._tag, "OtherHub");
+        assert.strictEqual((yield* Effect.flip(pc.client.Pull({ since: 1, withHistory: false })))._tag, "OtherHub");
+        assert.isTrue((yield* pc.client.ServerInfo()).replaced);
         // All of it is still there, as a hub of its own.
         const aside = NodePath.join(pc.directory, "set-aside");
         const [folder = ""] = NodeFS.readdirSync(aside);
@@ -518,6 +551,56 @@ describe("the first start", () => {
         yield* task(second, "c");
         yield* laptop.client.ConnectSync({ url: second.url, key: second.accessKey });
         for (const hub of [laptop, second]) yield* hub.until("all three", (state) => ["a", "b", "c"].every((id) => state.task.has(id)));
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "asks also when what's here hasn't got its id yet",
+    () =>
+      Effect.gen(function* () {
+        const [pc, home, other] = yield* Effect.all([makeHub("pcpc"), makeHub("home"), makeHub("other")]);
+        const task = (hub: typeof pc, title: string) => hub.act(Rules.createTask(emptyState, { title, projectId: null }, Date.now(), title));
+        yield* task(other, "private");
+        yield* pc.client.ConnectSync({ url: home.url, key: home.accessKey });
+        yield* task(pc, "mine");
+        const asked = yield* Effect.flip(pc.client.ConnectSync({ url: other.url, key: other.accessKey }));
+        assert.strictEqual(asked._tag === "DeviceProblem" ? asked.reason : "", "other-hub");
+        yield* home.until("the task", (state) => state.task.has("mine"));
+        assert.isFalse((yield* other.state).task.has("mine"));
+        assert.isString((yield* home.client.ServerInfo()).hubId);
+        assert.strictEqual((yield* pc.client.ServerInfo()).hubId, (yield* home.client.ServerInfo()).hubId);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "sends everything again when the home hub's database is a new or an older one",
+    () =>
+      Effect.gen(function* () {
+        const [pc, home] = yield* Effect.all([makeHub("pcpc"), makeHub("home")]);
+        const task = (hub: typeof pc, title: string) => hub.act(Rules.createTask(emptyState, { title, projectId: null }, Date.now(), title));
+        const change = (sql: string) =>
+          Effect.sync(() => {
+            const database = new DatabaseSync(NodePath.join(home.directory, "hub.sqlite"));
+            database.exec(sql);
+            database.close();
+          });
+        const all = (...ids: ReadonlyArray<string>) => home.until(ids.join(), (state) => ids.every((id) => state.task.has(id)));
+        yield* pc.client.ConnectSync({ url: home.url, key: home.accessKey });
+        for (const id of ["one", "two", "three"]) yield* task(pc, id);
+        yield* all("one", "two", "three");
+        // An older one: it's behind what we have read of it.
+        yield* change("DELETE FROM records; UPDATE meta SET value = '0' WHERE key = 'head'; DELETE FROM meta WHERE key = 'hub.id'");
+        yield* task(pc, "four");
+        yield* all("one", "two", "three", "four");
+        // A new one that's already further.
+        yield* change("DELETE FROM records; UPDATE meta SET value = '5000' WHERE key = 'head'");
+        const known = new DatabaseSync(NodePath.join(pc.directory, "hub.sqlite"));
+        known.exec("UPDATE meta SET value = 'another' WHERE key = 'sync.database'");
+        known.close();
+        yield* task(pc, "five");
+        yield* all("one", "two", "three", "four", "five");
       }).pipe(Effect.scoped),
     30_000,
   );
@@ -569,7 +652,7 @@ describe("the first start", () => {
         yield* nudge("two");
         yield* pc.until("a change", (state) => state.task.has("two"));
         assert.isAbove(right.length, 2);
-        assert.include((yield* pc.client.GetPhoneLink()) ?? "", own);
+        assert.include((yield* pc.client.GetPhoneLink()) ?? "", `${own}/#key=`);
 
         yield* home.client.SetPublicAddress({ url: stranger, fallback: home.url });
         yield* nudge("three");
@@ -578,6 +661,8 @@ describe("the first start", () => {
         yield* pc.until("a change all the same", (state) => state.task.has("four"));
         assert.isAbove(wrong.length, 0);
         assert.deepStrictEqual(keys, []);
+        // A phone would give it the key.
+        assert.include((yield* pc.client.GetPhoneLink()) ?? "", `${home.url}/#key=`);
 
         yield* home.client.SetPublicAddress({ url: null, fallback: null });
         yield* nudge("five");
@@ -660,6 +745,39 @@ describe("the first start", () => {
   );
 
   it.live(
+    "leaves a task that waits to the hub it came from, also after disconnecting",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* temporaryFolder;
+        const t3 = fakeT3(folder);
+        const [pc, home] = yield* Effect.all([makeHub("pcpc"), makeHub("home")]);
+        yield* pc.client.SaveDeviceSettings({ name: "PC", editorCommand: "", t3Command: t3.command, t3Model: "" });
+        // Everything works there, except that it never says whether a task may start.
+        const url = yield* refuseClaims(home.url);
+        yield* pc.client.ConnectSync({ url, key: home.accessKey });
+        const give = (hub: typeof pc, id: string, from: string | null) =>
+          Effect.suspend(() => hub.act([...Rules.createTask(emptyState, { title: id, projectId: "cave" }, Date.now(), id), ...Rules.handOver(id, pc.deviceId, Date.now(), {}, from)]));
+        yield* home.act([...Rules.createProject(emptyState, { name: "Cave game", color: "coral" }, Date.now(), "cave"), ...Rules.chooseFolder("cave", pc.deviceId, folder, Date.now())]);
+        yield* give(home, "waits", null);
+        yield* pc.until("the task", (state) => state.task.has("waits"));
+        yield* pc.client.DisconnectSync();
+        // This computer is the home hub now, for what it gets from here on.
+        yield* give(pc, "later", null);
+        yield* pc.until("the new one", (state) => state.task.get("later")?.handoff?.status === "started");
+        yield* Effect.sleep("500 millis");
+        assert.strictEqual((yield* pc.state).task.get("waits")?.handoff?.status, "queued");
+        assert.strictEqual(t3.threads().length, 1);
+        // Back with the hub that knows, and this time it answers.
+        yield* pc.client.ConnectSync({ url: home.url, key: home.accessKey, choice: "combine" });
+        // Any change makes it look again. Without one it does so every 20 seconds.
+        yield* home.act(Rules.createTask(emptyState, { title: "news", projectId: null }, Date.now(), "news"));
+        yield* pc.until("its thread", (state) => state.task.get("waits")?.handoff?.status === "started");
+        assert.strictEqual(t3.threads().length, 2);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
     "asks once, and not when the hub has been used before",
     () =>
       Effect.gen(function* () {
@@ -723,6 +841,43 @@ describe("the first start", () => {
 
         const without = yield* makeHub("laptop");
         assert.include((yield* Effect.flip(without.client.SetHosting({ on: true }))).message, "This needs Tailscale.");
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "never hosts another program that has the hub's port",
+    () =>
+      Effect.gen(function* () {
+        const tailscale = fakeTailscale(yield* temporaryFolder);
+        const other = yield* Effect.acquireRelease(
+          Effect.promise(async () => {
+            const server = NodeHttp.createServer((_request, response) => response.end("other"));
+            await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+            return server;
+          }),
+          (server) => Effect.sync(() => server.close()),
+        );
+        const usualPort = (other.address() as NodeNet.AddressInfo).port;
+        const directory = yield* temporaryFolder;
+        yield* Layer.build(
+          HubServer.layer({ directory, host: "127.0.0.1", port: 0, usualPort, background: true, webRoot: null, tailscale: tailscale.command }).pipe(Layer.provide(NodeServices.layer)),
+        );
+        const read = <A>(file: string) => JSON.parse(NodeFS.readFileSync(NodePath.join(directory, file), "utf8")) as A;
+        const { accessKey } = read<{ accessKey: string }>("identity.json");
+        const endpoint = Endpoint.endpointOf(read<Endpoint.Running>("running.json"));
+        if (endpoint === undefined) return assert.fail("The service has no socket");
+        const host = (on: boolean) => Effect.promise(() => Endpoint.call(endpoint, accessKey, "SetHosting", { on }));
+        yield* host(true);
+        const [target = ""] = Object.values(tailscale.served());
+        assert.notStrictEqual(target, `http://127.0.0.1:${usualPort}`);
+        const health = yield* Effect.promise(() => fetch(`${target}/api/health`).then((response) => response.json() as Promise<{ app: string }>));
+        assert.strictEqual(health.app, "hub");
+        // You serve something else there by now.
+        const [port = ""] = Object.keys(tailscale.served());
+        tailscale.write({ served: { [port]: "http://127.0.0.1:1" } });
+        yield* host(false);
+        assert.deepStrictEqual(tailscale.served(), { [port]: "http://127.0.0.1:1" });
       }).pipe(Effect.scoped),
     30_000,
   );

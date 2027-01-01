@@ -66,6 +66,8 @@ export const playCloudflare = async (storage: string) => {
   const log: Array<string> = [];
   const accounts = [{ id: "acc", name: "My account" }];
   const domains = new Map<string, { id: string; hostname: string; service: string }>();
+  /** Whether it refuses to let go of a domain. */
+  const trouble = { detaching: false };
   let subdomain: string | null = null;
   let origin = "";
 
@@ -122,6 +124,7 @@ export const playCloudflare = async (storage: string) => {
     if (path.startsWith("/accounts/acc/workers/domains")) {
       if (token !== DOMAIN_TOKEN) throw new Refusal(403, 10000, "Authentication error");
       if (request.method === "GET") return [...domains.values()];
+      if (request.method === "DELETE" && trouble.detaching) throw new Refusal(500, 1, "Something went wrong here");
       if (request.method === "DELETE") return void domains.delete(path.split("/").at(-1) ?? "");
       const { hostname, service, zone_id } = (await request.json()) as { hostname: string; service: string; zone_id: string };
       if (zone_id !== ZONE.id || hostname === "taken.localhost") throw new Refusal(409, 100117, "Hostname already has externally managed DNS records");
@@ -198,6 +201,7 @@ export const playCloudflare = async (storage: string) => {
     log,
     accounts,
     domains,
+    trouble,
     pretendVersion,
     stop: async () => {
       server.closeAllConnections();

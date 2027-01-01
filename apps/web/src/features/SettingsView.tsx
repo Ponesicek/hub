@@ -273,7 +273,8 @@ const HomeHub = () => {
         </div>
       )}
       <Row label="Your phone" hint="Shows a code to scan.">
-        <Button variant="outline" disabled={link === null} onClick={() => setPhone(link)}>Open on your phone</Button>
+        {/* Asks again, because the hub looks who is at your domain now before it makes a link there. */}
+        <Button variant="outline" disabled={link === null} onClick={() => hub.call((rpc) => rpc.GetPhoneLink()).then(setPhone).catch(sayProblem)}>Open on your phone</Button>
       </Row>
       <Row label="Your other computers" hint={`They ask for the address, ${status.url}, and the key.`}>
         {link !== null && <CopyButton text={decodeURIComponent(link.split("#key=")[1] ?? "")} label="Copy key" />}

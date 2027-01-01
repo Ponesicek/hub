@@ -3,6 +3,7 @@ import { ClockAhead } from "@hub/contracts/rpc";
 import { clockMs, makeClock } from "@hub/domain/clock";
 import { DAY_MS, dayOf } from "@hub/domain/days";
 import { isComplete, mergeEntry, sameClocks, type Entry } from "@hub/domain/merge";
+import { newId } from "@hub/domain/ids";
 import { BIN_DAYS, type Changes } from "@hub/domain/rules";
 import { applyDeltas, emptyReplica, stamp, type HubState } from "@hub/domain/state";
 import * as Clock from "effect/Clock";
@@ -37,6 +38,10 @@ export interface PushOptions {
   /** The rows come from the cloud, so rows that end up equal to them need no upload. */
   readonly fromCloud?: boolean;
 }
+/** Runs first, in the same transaction, and stops it all by failing. */
+export interface Guarded<E> {
+  readonly guard?: Effect.Effect<void, E>;
+}
 
 export interface Page {
   readonly records: ReadonlyArray<Delta>;
@@ -47,13 +52,15 @@ export interface Page {
 export class Records extends Context.Service<
   Records,
   {
+    /** Another database has another one, also when it has the same data. */
+    readonly database: string;
     readonly head: Effect.Effect<number, SqlError>;
-    readonly pull: (options: { since: number; withHistory: boolean }) => Effect.Effect<Page, SqlError>;
+    readonly pull: (options: { since: number; withHistory: boolean; withDeleted?: boolean }) => Effect.Effect<Page, SqlError>;
     /** Merges the records in one transaction and returns the new head. */
-    readonly push: (
+    readonly push: <E = never>(
       records: ReadonlyArray<Delta>,
-      options?: PushOptions,
-    ) => Effect.Effect<{ readonly before: number; readonly head: number }, SqlError | ClockAhead>;
+      options?: PushOptions & Guarded<E>,
+    ) => Effect.Effect<{ readonly before: number; readonly head: number }, SqlError | ClockAhead | E>;
     /** Runs a domain rule on the current state and saves what it changes. */
     readonly act: (
       kinds: ReadonlyArray<Kind>,
@@ -70,9 +77,14 @@ export class Records extends Context.Service<
     readonly hasContent: Effect.Effect<boolean, SqlError>;
     /**
      * For another server to sync with, all in one step: it may have none of what the last one had, so
-     * everything counts as unsent. With `empty`, nothing of what was here stays.
+     * everything counts as unsent. With `empty`, nothing of what was here stays. With `ifHead`, it does
+     * nothing and returns false when something changed since then.
      */
-    readonly startOver: (options: { empty: boolean; meta: Readonly<Record<string, string>> }) => Effect.Effect<void, SqlError>;
+    readonly startOver: (options: {
+      empty: boolean;
+      meta: Readonly<Record<string, string>>;
+      ifHead?: number;
+    }) => Effect.Effect<boolean, SqlError>;
     /** Removes old texts of notes, and what was deleted so long ago that no device can still have it. */
     readonly collectGarbage: (options: { keepUnsynced: boolean }) => Effect.Effect<number, SqlError>;
     readonly getMeta: (key: string) => Effect.Effect<Option.Option<string>, SqlError>;
@@ -93,6 +105,9 @@ const make = Effect.gen(function* () {
       ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
   });
   const head = getMeta("head").pipe(Effect.map((value) => Number(Option.getOrElse(value, () => "0"))));
+
+  yield* sql`INSERT INTO meta (key, value) VALUES ('database.id', ${newId()}) ON CONFLICT (key) DO NOTHING`;
+  const database = Option.getOrElse(yield* getMeta("database.id"), () => "");
 
   const node = `srv${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const clock = makeClock(node);
@@ -128,7 +143,7 @@ const make = Effect.gen(function* () {
     } satisfies Entry;
   });
 
-  const push: Records["Service"]["push"] = Effect.fn("Records.push")(function* (records, options = {}) {
+  const push = Effect.fn("Records.push")(function* <E = never>(records: ReadonlyArray<Delta>, options: PushOptions & Guarded<E> = {}) {
     yield* Effect.annotateCurrentSpan({ count: records.length });
     const now = yield* Clock.currentTimeMillis;
     let newest = "";
@@ -141,6 +156,7 @@ const make = Effect.gen(function* () {
       clock.observe(newest);
     }
     const [before, after] = yield* Effect.gen(function* () {
+      if (options.guard !== undefined) yield* options.guard;
       const start = yield* head;
       let seq = start;
       for (const record of records) {
@@ -203,17 +219,18 @@ const make = Effect.gen(function* () {
     return rows.slice(0, count);
   };
 
-  const pull = Effect.fn("Records.pull")(function* (options: { since: number; withHistory: boolean }) {
+  const pull = Effect.fn("Records.pull")(function* (options: { since: number; withHistory: boolean; withDeleted?: boolean }) {
     // Read the head first: a change that lands in between is then pulled again instead of missed.
     const current = yield* head;
     // A cursor from before the database was replaced means nothing here, so start over.
     const since = options.since > current ? 0 : options.since;
     const skipOld = since === 0 && !options.withHistory ? 1 : 0;
+    const skipDeleted = skipOld === 1 && options.withDeleted !== true ? 1 : 0;
     const longGone = (yield* Clock.currentTimeMillis) - (BIN_DAYS + 1) * DAY_MS;
     const rows = yield* sql<Row>`
       SELECT * FROM records WHERE seq > ${since}
         AND NOT (${skipOld} = 1 AND kind = 'noteVersion' AND json_extract(fields, '$.superseded') = 1)
-        AND NOT (${skipOld} = 1 AND coalesce(json_extract(fields, '$.deletedAt'), ${longGone}) < ${longGone})
+        AND NOT (${skipDeleted} = 1 AND coalesce(json_extract(fields, '$.deletedAt'), ${longGone}) < ${longGone})
       ORDER BY seq LIMIT ${PAGE_ROWS}`;
     const page = takePage(rows);
     const more = page.length < rows.length || rows.length === PAGE_ROWS;
@@ -255,8 +272,9 @@ const make = Effect.gen(function* () {
 
   const hasContent = sql`SELECT 1 FROM records WHERE kind NOT IN ('device', 'settings') LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
 
-  const startOver = Effect.fn("Records.startOver")(function* (options: { empty: boolean; meta: Readonly<Record<string, string>> }) {
+  const startOver = Effect.fn("Records.startOver")(function* (options: Parameters<Records["Service"]["startOver"]>[0]) {
     const after = yield* Effect.gen(function* () {
+      if (options.ifHead !== undefined && options.ifHead !== (yield* head)) return undefined;
       if (options.empty) {
         yield* sql`DELETE FROM records`;
         // Further than any client is, so that each of them asks, and hears that this is another hub.
@@ -265,7 +283,9 @@ const make = Effect.gen(function* () {
       for (const [key, value] of Object.entries(options.meta)) yield* setMeta(key, value);
       return yield* head;
     }).pipe(sql.withTransaction);
+    if (after === undefined) return false;
     if (options.empty) yield* announcer.announce(after);
+    return true;
   });
 
   const collectGarbage = Effect.fn("Records.collectGarbage")(function* (options: { keepUnsynced: boolean }) {
@@ -320,6 +340,7 @@ const make = Effect.gen(function* () {
   });
 
   return Records.of({
+    database,
     head,
     pull,
     push,

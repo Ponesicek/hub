@@ -228,7 +228,19 @@ export const layerLock = (waits = false) =>
           ),
       );
       const now = Effect.sync(() => new Date());
-      yield* Effect.flatMap(now, (at) => fs.utimes(lockPath, at, at)).pipe(
+      const renew = Effect.gen(function* () {
+        const pid = yield* holder;
+        // Only 0.3.4 and older take it from a hub that runs: after the computer slept, it looks old to
+        // them. It's on our database now, so the newer of the two has to go.
+        if (Option.isSome(pid) && Number.isInteger(pid.value) && pid.value > 0 && pid.value !== process.pid && isAlive(pid.value)) {
+          yield* Effect.logError(`An older hub started on this data (process ${pid.value}), so this one closes.`);
+          yield* Effect.sync(() => process.kill(process.pid, "SIGTERM"));
+          return;
+        }
+        const at = yield* now;
+        yield* fs.utimes(lockPath, at, at);
+      });
+      yield* renew.pipe(
         Effect.ignore,
         Effect.repeat(Schedule.spaced(RENEW_LOCK)),
         Effect.forkScoped,

@@ -45,7 +45,7 @@ One data folder has one server, because two would both start the same T3 Code th
 
 - **Who starts it.** The desktop app runs `start`, which finds the service, replaces one of another version, or starts it. With "Keep running in the background" it starts at login, through systemd or Windows' `Run` key (`Background.ts`), and stays when you quit the app. Otherwise the app stops it on quit. You can also start a server by hand, without `--background`; that one has a port, and the app uses it as it is.
 - **How it's stopped.** `background.pid` has the service's process number. Anything else in it means "close". That works on Windows too, where a process can only be killed, and 0.3.4 and older already listen to it.
-- **The lock.** The service holds `service.lock`, which the system releases after a crash. It also holds `server.lock` and renews it every ten seconds, because 0.3.4 and older take one whose file is older than that. Remove this once nobody has those any more.
+- **The lock.** The service holds `service.lock`, which the system releases after a crash. It also holds `server.lock` and renews it every ten seconds, because 0.3.4 and older take one whose file is older than 30. If one of those took it all the same, for example after the computer slept, the service closes. Remove this once nobody has those any more.
 - **The socket** is `hub.sock` in the data folder, which only you can open. A socket's path can't be much longer than 100 characters, so a deep folder gets one elsewhere. On Windows it's a named pipe with a random name. `running.json` says where it is.
 - **Proof.** Before the app or the command line sends the key, the service has to show that it has it (`/api/prove`). A pipe's name or a port could be taken by someone else.
 
@@ -53,7 +53,7 @@ One data folder has one server, because two would both start the same T3 Code th
 
 **Ports** are doors to the service (`Doors.ts`), and hand their requests to it. One on `127.0.0.1` is for your browser and for agents, while that's on. Those for other devices over plain HTTP can only be turned off. They go away in a later version, together with the notice in `Shell.tsx`.
 
-**Hosting for your other devices** goes through `tailscale serve` (`Tailnet.ts`), because browsers keep a page offline, copy and accept pictures only with HTTPS. Only root may give Tailscale a socket, so this opens the door on `127.0.0.1` too.
+**Hosting for your other devices** goes through `tailscale serve` (`Tailnet.ts`), because browsers keep a page offline, copy and accept pictures only with HTTPS. Only root may give Tailscale a socket, so this opens the door on `127.0.0.1` too, and hosts nothing unless that door is ours: another program could have the port.
 
 An AppImage's files exist only while it runs. `Program.ts` says how such a server is started again.
 
@@ -121,10 +121,11 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 An address doesn't say whose data is there. So each set of data has an id (`Identity.ts`), which every server with a copy of it has.
 
 - A hub makes one once it has data. An empty one takes the id of the first computer that connects, and a connected computer takes its home hub's.
-- `Pull` and `Push` say which hub the client has a copy of, and the server refuses another. Clients before 0.4.0 say nothing and are let in.
+- `Pull` and `Push` say which hub the client has a copy of, and the server refuses another. Clients before 0.4.0 say nothing and are let in, unless another hub's data took the place of this one's (`hub.replaced`). Then what they have may be the old one's.
 - Connecting to a hub with other data asks: use that one, and set this computer's data aside (`Aside.ts`), or combine both. After combining, the old id still counts.
 - A browser that finds another hub at its address keeps its copy until you've decided what happens with the changes it never sent (`OtherHub.tsx`).
-- At another address of the same hub a computer reads and sends everything once, because each server counts its changes differently.
+- Setting data aside takes a while, so nothing is replaced if something was saved in the meantime; the copy is then made again.
+- At another address of the same hub a computer reads and sends everything once, because each server counts its changes differently. It does the same when the hub has another database (`database` in `ServerInfo`), or knows less than before.
 
 ## What only the home hub knows
 
@@ -144,7 +145,7 @@ The place `t3` means "in progress", whoever does it. Only a task with a `handoff
 
 Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it.
 
-That holds also when a task moves to another machine while the first one is coming back. What you press at a computer itself (`from`) starts at once, also offline. For anything else the machine first claims the task at the home hub, which says yes to one machine only. Moving a task takes it back, unless it's claimed. Machines before 0.4.0 don't ask, so nothing can be taken from them.
+That holds also when a task moves to another machine while the first one is coming back. What you press at a computer itself (`from`) starts at once, also offline. For anything else the machine first claims the task at the home hub, which says yes to one machine only. Moving a task takes it back, unless it's claimed. Machines before 0.4.0 don't ask, so nothing can be taken from them. What was waiting when a computer left its home hub stays waiting (`handoff.elsewhere`), because only that hub knows whether another machine has it. Give the task again to start it.
 
 `deviceFor` chooses the machine: the project's usual one, the one you're at, then the latest with the folder. One that's off comes last.
  If the hub dies in between, the task says so instead of trying again, because the thread may already exist.

@@ -56,6 +56,8 @@ export class HubStore {
   #snapshot: Snapshot;
   #cursor = 0;
   hubId: string | undefined;
+  /** Whether it started from a copy that was saved before, and not from nothing. */
+  hadCopy = false;
   /** Called with what changed, so it can be saved and sent. */
   onChange: (change: { readonly records: ReadonlyArray<Delta>; readonly local: boolean }) => void = () => undefined;
 
@@ -93,6 +95,7 @@ export class HubStore {
     for (const delta of saved.outbox) this.#enqueue(delta);
     this.#cursor = saved.cursor;
     this.hubId = saved.hubId;
+    this.hadCopy = saved.records.length > 0 || saved.outbox.length > 0;
     this.#publish({ loaded: this.#snapshot.loaded || saved.cursor > 0 || saved.records.length > 0 });
   }
 

@@ -41,6 +41,7 @@ export const layerCore = CoreRpcs.toLayer(
           name: server.name,
           hubId: Effect.orDie(identity.current),
           formerHubIds: Effect.orDie(identity.former),
+          replaced: Effect.orDie(identity.replaced),
           at: Effect.orDie(here.address),
         }).pipe(
           Effect.map(({ at, ...found }) => ({
@@ -48,20 +49,22 @@ export const layerCore = CoreRpcs.toLayer(
             version: VERSION,
             kind: server.kind,
             deviceId: server.deviceId,
+            database: records.database,
             address: at.url,
             fallback: at.fallback,
             ...found,
           })),
         ),
       Pull: ({ hubId, ...options }) =>
-        identity.check(hubId).pipe(
+        // Whoever starts with nothing has nothing to mix.
+        (hubId === undefined && options.since === 0 ? Effect.void : identity.check(hubId)).pipe(
           Effect.andThen(Effect.all({ page: records.pull(options), hubId: identity.current })),
           Effect.map(({ page, hubId: current }) => ({ ...page, hubId: current })),
           Effect.catchTags({ SqlError: (error) => serverProblem("loading")(Effect.fail(error)) }),
         ),
       Push: ({ records: deltas, hubId }) =>
-        identity.check(hubId).pipe(
-          Effect.andThen(records.push(deltas)),
+        // In one step, because another hub's data can take the place of this one's at any moment.
+        records.push(deltas, { guard: identity.check(hubId) }).pipe(
           Effect.map(({ before, head }) => ({ cursor: head, before })),
           Effect.catchTags({
             SqlError: (error) => serverProblem("saving")(Effect.fail(error)),

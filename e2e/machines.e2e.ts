@@ -42,7 +42,12 @@ beforeAll(async () => {
   browser = await chromium.launch({ channel: "chrome" });
   page = await (await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: "block" })).newPage();
   page.setDefaultTimeout(8000);
-  for (let tries = 0; tries < 100 && (await call<ReadonlyArray<{ isOn: boolean }>>(home, "ListMachines")).filter(({ isOn }) => isOn).length < 3; tries += 1) await sleep(100);
+  const others = [await deviceId(pc), await deviceId(laptop)];
+  const areKnown = async () => {
+    const found = await call<ReadonlyArray<{ id: string; isOn: boolean; t3: boolean }>>(home, "ListMachines");
+    return found.length === 3 && found.every(({ id, isOn, t3 }) => isOn && !(t3 && others.includes(id)));
+  };
+  for (let tries = 0; tries < 200 && !(await areKnown()); tries += 1) await sleep(100);
 }, 60_000);
 afterAll(async () => {
   await browser?.close();

@@ -146,7 +146,7 @@ const make = Effect.gen(function* () {
     const file = yield* Schema.decodeEffect(BackupFile)(text).pipe(
       Effect.mapError(() => new BackupUnreadable({ name })),
     );
-    if (file.hubId != null) yield* identity.check(file.hubId);
+    yield* identity.check(file.hubId ?? undefined);
     const saved = applyDeltas(emptyReplica, file.records as ReadonlyArray<Delta>).state;
     const author = yield* server.name;
     let restored = 0;

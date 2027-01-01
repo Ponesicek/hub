@@ -41,15 +41,21 @@ const until = (test: () => boolean, seconds: number) =>
     Effect.timeoutOrElse({ duration: `${seconds} seconds`, orElse: () => Effect.succeed(false) }),
   );
 
-/** Asks the service to close, which also works on Windows, and waits until its database is closed. */
-export const stop = Effect.fnUntraced(function* (directory: string, pid: number) {
-  yield* Effect.sync(() => endBackground(directory));
-  if (yield* until(() => !isAlive(pid), 10)) return;
-  yield* Effect.sync(() => process.kill(pid)).pipe(Effect.ignoreCause);
-  yield* until(() => !isAlive(pid), 5);
-});
-
 const problem = (message: string) => new DeviceProblem({ reason: "unreachable", message });
+
+/**
+ * Asks the service to close, which also works on Windows, and waits until its database is closed.
+ * One that doesn't is ended, but only if it's ours for sure: a file from before a crash can have the
+ * number of another program by now.
+ */
+export const stop = Effect.fnUntraced(function* (directory: string, { running, endpoint, key }: Found) {
+  const isOurs = yield* Effect.promise(() => Endpoint.hasKey(endpoint, key));
+  yield* Effect.sync(() => endBackground(directory));
+  if (yield* until(() => !isAlive(running.pid), isOurs ? 10 : 20)) return;
+  if (!isOurs) return yield* problem(`The hub that runs now (process ${running.pid}) doesn't close. Close it, then try again.`);
+  yield* Effect.sync(() => process.kill(running.pid)).pipe(Effect.ignoreCause);
+  yield* until(() => !isAlive(running.pid), 5);
+});
 
 /** Two that start the service at the same moment would start two, and the second ends the first. */
 const oneAtATime = (directory: string) =>
@@ -81,7 +87,7 @@ export const ensure = Effect.fn("Service.ensure")(function* (directory: string, 
       yield* Effect.ignore(background.refresh);
       return before;
     }
-    yield* stop(directory, before.running.pid);
+    yield* stop(directory, before);
   }
   if (!(yield* background.start)) yield* launch(directory, usualPort);
   const found = yield* find(directory).pipe(
