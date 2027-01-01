@@ -84,6 +84,27 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await main.getByRole("link", { name: "Inbox" }).first().click();
   });
 
+  it("zooms with the keyboard, but not the capture box", async () => {
+    const widths = () => Promise.all([main, capture].map((page) => page.evaluate(() => window.innerWidth)));
+    // Playwright's own keys go straight to the page, past the app.
+    const press = (keyCode: string) =>
+      hub.evaluate(({ BrowserWindow }, key) => {
+        const window = BrowserWindow.getAllWindows().find((item) => !item.webContents.getURL().includes("/capture"));
+        window?.webContents.sendInputEvent({ type: "keyDown", keyCode: key, modifiers: ["control"] });
+      }, keyCode);
+    const [normal, box] = (await widths()) as [number, number];
+    await press("+");
+    await expect.poll(async () => (await widths())[0]).toBeLessThan(normal);
+    await press("0");
+    await expect.poll(widths).toEqual([normal, box]);
+    await press("-");
+    await expect.poll(async () => (await widths())[0]).toBeGreaterThan(normal);
+    await press("0");
+    await press("=");
+    await expect.poll(async () => (await widths())[0]).toBeLessThan(normal);
+    expect((await widths())[1]).toBe(box);
+  });
+
   it("only hides when closed, and comes back when started again", async () => {
     await hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().forEach((item) => item.close()));
     await expect.poll(visible).toHaveLength(0);
@@ -109,6 +130,8 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await launch();
     await main.getByRole("link", { name: "Inbox" }).first().click();
     await main.getByRole("button", { name: "From the capture box" }).waitFor();
+    // It was left zoomed in.
+    expect(await hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().reduce((sum, item) => sum + item.webContents.getZoomLevel(), 0))).toBe(0.5);
   });
 
   it("uses a hub that already runs, and leaves it running", async () => {
