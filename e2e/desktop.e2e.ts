@@ -66,6 +66,38 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await main.getByRole("button", { name: "From the capture box" }).waitFor();
   });
 
+  it("fits the capture box around its text, also where windows come back bigger than asked", async () => {
+    // As on Hyprland, which counts a margin of 10 pixels around the window. Other desktops, where this test may run, don't.
+    const asked = () => hub.evaluate(() => (globalThis as unknown as { asked: Array<{ width: number; height: number }> }).asked);
+    await hub.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/capture"))!;
+      const [getBounds, setBounds] = [window.getBounds.bind(window), window.setBounds.bind(window)];
+      const sizes: Array<{ width: number; height: number }> = [];
+      (globalThis as unknown as { asked: typeof sizes }).asked = sizes;
+      window.getBounds = () => { const bounds = getBounds(); return { ...bounds, width: bounds.width + 20, height: bounds.height + 20 }; };
+      window.setBounds = (bounds) => { sizes.push({ width: bounds.width!, height: bounds.height! }); setBounds(bounds); };
+    });
+    const toggle = () => spawnSync(electron, [...args, "--capture"], { env, timeout: 10_000 });
+    const box = capture.getByLabel("What do you want to remember?");
+    toggle();
+    await expect.poll(visible).toHaveLength(2);
+    await box.fill("a long line ".repeat(20));
+    await expect.poll(async () => (await asked()).at(-1)!.height).toBeGreaterThan(104);
+    await box.fill("");
+    await expect.poll(async () => (await asked()).at(-1)!.height).toBe(104);
+    toggle();
+    await expect.poll(visible).toHaveLength(1);
+    toggle();
+    await expect.poll(visible).toHaveLength(2);
+    await sleep(300);
+    const sizes = await asked();
+    expect(sizes.at(-1)).toEqual({ width: 640, height: 104 });
+    expect(new Set(sizes.map(({ width }) => width))).toEqual(new Set([640]));
+    expect(sizes.length).toBeLessThan(10);
+    toggle();
+    await expect.poll(visible).toHaveLength(1);
+  });
+
   it("answers its shortcut settings", async () => {
     const shortcut = await main.evaluate(() => (window as unknown as { hubDesktop: { getShortcut: () => Promise<{ shortcut: string }> } }).hubDesktop.getShortcut());
     expect(shortcut.shortcut).toBe("Control+Shift+Space");

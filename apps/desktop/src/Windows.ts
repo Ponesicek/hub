@@ -159,11 +159,15 @@ const make = Effect.gen(function* () {
     if (process.platform === "darwin" && !main.isVisible()) app.hide();
   });
 
+  // What we last asked for. Under Wayland `getBounds` can include a margin around the window, so asking for that
+  // size again makes the window bigger, and the page then asks for its height again, without end.
+  let captureHeight = CAPTURE.height;
   const resizeCapture = (height: number) =>
     Effect.sync(() => {
       const wanted = Math.min(CAPTURE.maxHeight, Math.max(CAPTURE.height, Math.ceil(height)));
-      const bounds = capture.getBounds();
-      if (bounds.height !== wanted) capture.setBounds({ ...bounds, height: wanted });
+      if (wanted === captureHeight) return;
+      captureHeight = wanted;
+      capture.setBounds({ width: CAPTURE.width, height: wanted });
     });
 
   const toggleCapture = Effect.sync(() => {
@@ -171,7 +175,7 @@ const make = Effect.gen(function* () {
     const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     capture.setBounds({
       width: CAPTURE.width,
-      height: capture.getBounds().height,
+      height: captureHeight,
       x: Math.round(workArea.x + (workArea.width - CAPTURE.width) / 2),
       y: Math.round(workArea.y + workArea.height * 0.22),
     });
