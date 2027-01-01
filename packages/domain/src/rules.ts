@@ -185,6 +185,12 @@ export const putBack = (state: HubState, id: string): Changes => {
   return [task(id, { place: "next", order: orderAtStart(others), todaySince: null, doneAt: null })];
 };
 
+/** The same for all of a big task. It's wherever its sub-tasks are, so they go back too, and stay in their order. */
+export const putAllBack = (state: HubState, id: string): Changes => [
+  ...putBack(state, id),
+  ...openSubTasks(state, id).filter((sub) => sub.place !== "next").map((sub) => task(sub.id, { place: "next", todaySince: null })),
+];
+
 /** Moves a task to another place in a list, which has the tasks in the order you gave them. */
 export const reorder = (list: ReadonlyArray<Rec<"task">>, id: string, to: number): Changes =>
   orderAt(list, id, to).map((item) => task(item.id, { order: item.order }));

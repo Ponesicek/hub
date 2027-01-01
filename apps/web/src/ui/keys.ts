@@ -17,6 +17,8 @@ const define = <Id extends string>(keys: Record<Id, Key>) => keys;
 export const keys = define({
   down: { hotkey: hotkey({ default: "J", alternates: ["ArrowDown"] }), name: "Down", repeats: true },
   up: { hotkey: hotkey({ default: "K", alternates: ["ArrowUp"] }), name: "Up", repeats: true },
+  left: { hotkey: hotkey({ default: "H", alternates: ["ArrowLeft"] }), name: "Column to the left, on a board", repeats: true },
+  right: { hotkey: hotkey({ default: "L", alternates: ["ArrowRight"] }), name: "Column to the right, on a board", repeats: true },
   first: { hotkey: hotkey({ default: ["G", "G"], alternates: ["Home"] }), name: "First" },
   last: { hotkey: hotkey({ default: "Shift+G", alternates: ["End"] }), name: "Last" },
   halfDown: { hotkey: "Control+D", name: "Half a page down", repeats: true, notInFields: true },
@@ -52,6 +54,7 @@ export const keys = define({
   newDocument: { hotkey: "N", name: "New document" },
   nextLabel: { hotkey: "F", name: "Show only the next label" },
   switchTab: { hotkey: "V", name: "Next tab of a project" },
+  board: { hotkey: "Shift+V", name: "Tasks as a board or a list" },
 
   goToday: { hotkey: hotkey(["G", "T"]), name: "Today" },
   goInbox: { hotkey: hotkey(["G", "I"]), name: "Inbox" },

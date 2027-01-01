@@ -62,7 +62,7 @@ const Choices = ({ choices }: { readonly choices: ReadonlyArray<Choice> }) => {
   );
 };
 
-const SwapDialog = ({ taskId, projectId }: Extract<DialogState, { type: "swap" }>) => {
+const SwapDialog = ({ taskId, projectId, order }: Extract<DialogState, { type: "swap" }>) => {
   const state = useHubState();
   return (
     <Modal onClose={close} title="Today is full">
@@ -71,7 +71,7 @@ const SwapDialog = ({ taskId, projectId }: Extract<DialogState, { type: "swap" }
         choices={Rules.todayTasks(state).map((task) => ({
           id: task.id,
           content: <><StatusIcon place="today" /> <span className="min-w-0 flex-1 wrap-anywhere">{task.title}</span></>,
-          pick: () => { close(); swapToday(taskId, task.id, projectId); },
+          pick: () => { close(); swapToday(taskId, task.id, projectId, order); },
         }))}
       />
     </Modal>

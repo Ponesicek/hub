@@ -1,11 +1,13 @@
+import { tasksByColumn } from "@hub/domain/board";
 import { dayOf } from "@hub/domain/days";
 import { backlinksTo, documentsOf, homeId, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
-import { sorts, sortTasks } from "@hub/domain/sorts";
-import { bigOf, placeOf } from "@hub/domain/tasks";
+import { sorts } from "@hub/domain/sorts";
+import { bigOf } from "@hub/domain/tasks";
 import { activityOf, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
+import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ArrowDownUp, Check, ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, Link2, Plus } from "lucide-react";
+import { ArrowDownUp, Check, ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, Link2, List, Plus, SquareKanban } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -20,8 +22,10 @@ import { noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel, relativeDay } from "../ui/format.ts";
 import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
+import { makeCell } from "../ui/store.ts";
 import { sayDone } from "../ui/toast.ts";
 import { AddLine, startAdding } from "./AddLine.tsx";
+import { Board } from "./Board.tsx";
 import { DocumentBody } from "./DocumentBody.tsx";
 import { DocumentRow, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
 import { LabelBar, useShownLabel } from "./Labels.tsx";
@@ -137,17 +141,43 @@ const statusLine = (project: ProjectRec, today: string): string | null =>
 
 const tab = "relative flex h-9 items-center gap-1.5 text-fg-3 outline-none hover:text-foreground focus-visible:text-foreground data-[status=active]:font-medium data-[status=active]:text-foreground data-[status=active]:after:absolute data-[status=active]:after:inset-x-0 data-[status=active]:after:-bottom-px data-[status=active]:after:h-0.5 data-[status=active]:after:rounded-full data-[status=active]:after:bg-foreground";
 
-/** What there is to do in a project, by where it is. A big task counts as what's left of it. */
-const openTasks = (state: ReturnType<typeof useHubState>, projectId: string, labelId?: string) => {
-  const tasks = Rules.liveTasks(state).filter((task) => task.projectId === projectId && bigOf(state, task) === undefined && (labelId === undefined || task.labelIds.includes(labelId)));
-  const inPlace = (place: TaskRec["place"]) => tasks.filter((task) => placeOf(state, task) === place);
-  return { count: activityOf(state).get(projectId)?.open ?? 0, today: inPlace("today"), t3: inPlace("t3"), next: inPlace("next") };
+/** How many tasks are left in a project. A big one counts as what's left of it. */
+const openCount = (state: ReturnType<typeof useHubState>, projectId: string): number => activityOf(state).get(projectId)?.open ?? 0;
+
+const BOARD = "hub.board";
+/** Whether this device shows a project's tasks as a board. */
+const showsBoard = makeCell(localStorage.getItem(BOARD) === "yes");
+const setShowsBoard = (value: boolean): void => {
+  localStorage.setItem(BOARD, value ? "yes" : "no");
+  showsBoard.set(value);
+};
+
+/** Switches between the list and the board. */
+const ViewSwitch = () => {
+  const isBoard = showsBoard.use();
+  useKeys([["board", () => setShowsBoard(!isBoard), noTaskOpen]]);
+  const look = "text-fg-3 aria-pressed:bg-selected aria-pressed:text-foreground";
+  return (
+    <div role="group" aria-label="Show tasks as" className="-mr-1.5 ml-auto flex items-center gap-0.5">
+      <IconButton label="List" shortcut="board" size="icon-sm" aria-pressed={!isBoard} className={look} onClick={() => setShowsBoard(false)}><List /></IconButton>
+      <IconButton label="Board" shortcut="board" size="icon-sm" aria-pressed={isBoard} className={look} onClick={() => setShowsBoard(true)}><SquareKanban /></IconButton>
+    </div>
+  );
 };
 
 const tabs = ["/projects/$projectId", "/projects/$projectId/tasks", "/projects/$projectId/history"] as const;
 
+interface ProjectFrameProps {
+  readonly projectId: string;
+  readonly on: (typeof tabs)[number];
+  /** At the end of the line with the tabs. */
+  readonly aside?: ReactNode;
+  readonly fills?: boolean;
+  readonly children: (project: ProjectRec, readOnly: boolean) => ReactNode;
+}
+
 /** What the tabs of a project share: where you are, its actions and the tabs themselves. */
-const ProjectFrame = ({ projectId, on, children }: { readonly projectId: string; readonly on: (typeof tabs)[number]; readonly children: (project: ProjectRec, readOnly: boolean) => ReactNode }) => {
+const ProjectFrame = ({ projectId, on, aside, fills = false, children }: ProjectFrameProps) => {
   const state = useHubState();
   const today = useToday();
   const server = useServer();
@@ -168,6 +198,7 @@ const ProjectFrame = ({ projectId, on, children }: { readonly projectId: string;
 
   return (
     <Page
+      fills={fills}
       title={
         <>
           <Link to="/projects" className="text-fg-3 hover:text-foreground max-md:hidden">Projects</Link>
@@ -201,15 +232,16 @@ const ProjectFrame = ({ projectId, on, children }: { readonly projectId: string;
       }
       actions={server?.kind === "device" && <Button variant="outline" onClick={() => openProjectFolder(project)}><Code className="text-fg-3" /> Open code</Button>}
     >
-      <nav aria-label="Project" className="flex gap-5 border-b px-5 max-md:px-4">
+      <nav aria-label="Project" className="flex shrink-0 gap-5 border-b px-5 max-md:px-4">
         <Link to="/projects/$projectId" params={{ projectId }} activeOptions={{ exact: true, includeSearch: false }} className={tab}>Overview</Link>
         <Link to="/projects/$projectId/tasks" params={{ projectId }} activeOptions={{ includeSearch: false }} className={tab}>
-          Tasks <span className="font-normal text-fg-3 tabular-nums">{openTasks(state, projectId).count}</span>
+          Tasks <span className="font-normal text-fg-3 tabular-nums">{openCount(state, projectId)}</span>
         </Link>
         <Link to="/projects/$projectId/history" params={{ projectId }} activeOptions={{ includeSearch: false }} className={tab}>History</Link>
+        {aside}
       </nav>
       {status !== null && (
-        <div className="flex min-h-10 items-center gap-3 border-b px-5 py-1.5 text-fg-2 max-md:px-4">
+        <div className="flex min-h-10 shrink-0 items-center gap-3 border-b px-5 py-1.5 text-fg-2 max-md:px-4">
           <p className="mr-auto">{status}</p>
           <Button size="sm" variant="outline" onClick={() => resume(project)}>Start again</Button>
         </div>
@@ -239,27 +271,34 @@ const SortMenu = ({ project }: { readonly project: ProjectRec }) => (
   </DropdownMenu>
 );
 
-/** Every open task of the project. */
+/** The project's tasks, as a list of what's open or as a board. */
 export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
   const label = useShownLabel(projectId);
-  const { today, t3, next } = useMemo(() => openTasks(state, projectId, label?.id), [state, projectId, label?.id]);
+  const isBoard = showsBoard.use();
+  const tasks = useMemo(() => tasksByColumn(state, projectId, label?.id), [state, projectId, label?.id]);
   return (
-    <ProjectFrame projectId={projectId} on="/projects/$projectId/tasks">
+    <ProjectFrame projectId={projectId} on="/projects/$projectId/tasks" aside={<ViewSwitch />} fills={isBoard}>
       {(project, readOnly) => {
         const { sort } = project;
-        const sorted = sortTasks(state, next, sort);
+        const fixed = sort === "manual" ? undefined : `This list is sorted by ${sortReasons[sort]}. Choose “${sortNames.manual}” to move tasks.`;
+        const labelBar = <LabelBar projectId={projectId} readOnly={readOnly} />;
+        const sortMenu = !readOnly && <SortMenu project={project} />;
+        const addLine = !readOnly && <AddLine label="New task" placeholder={label === undefined ? "Add a task" : `Add a task to ${label.name}`} onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId, labelIds: label === undefined ? [] : [label.id] }, Date.now()), `Added ${title}`)} />;
+        // With a scope of its own, `h` goes a column to the left and doesn't also close the label.
+        if (isBoard) return <>{labelBar}<HotkeysProvider scope="board"><Board tasks={tasks} readOnly={readOnly} fixed={fixed} sortMenu={sortMenu} addLine={addLine} /></HotkeysProvider></>;
+        const { next, today, t3 } = tasks;
         const row = (task: TaskRec) => <TaskLine key={task.id} task={task} actions={!readOnly} />;
         return (
-        <div className="pb-6">
-          <LabelBar projectId={projectId} readOnly={readOnly} />
-          {today.length > 0 && <Group icon={<StatusIcon place="today" />} title="Today" count={today.length}>{today.map(row)}</Group>}
-          {t3.length > 0 && <Group icon={<StatusIcon place="t3" />} title="In progress" count={t3.length}>{t3.map(row)}</Group>}
-          <Group icon={<StatusIcon place="next" />} title="Next" count={next.length} aside={!readOnly && <SortMenu project={project} />}>
-            {readOnly ? sorted.map(row) : <TaskList tasks={sorted} fixed={sort === "manual" ? undefined : `This list is sorted by ${sortReasons[sort]}. Choose “${sortNames.manual}” to move tasks.`} />}
-            {!readOnly && <AddLine label="New task" placeholder={label === undefined ? "Add a task" : `Add a task to ${label.name}`} onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId, labelIds: label === undefined ? [] : [label.id] }, Date.now()), `Added ${title}`)} />}
-          </Group>
-        </div>
+          <div className="pb-6">
+            {labelBar}
+            {today.length > 0 && <Group icon={<StatusIcon place="today" />} title="Today" count={today.length}>{today.map(row)}</Group>}
+            {t3.length > 0 && <Group icon={<StatusIcon place="t3" />} title="In progress" count={t3.length}>{t3.map(row)}</Group>}
+            <Group icon={<StatusIcon place="next" />} title="Next" count={next.length} aside={sortMenu}>
+              {readOnly ? next.map(row) : <TaskList tasks={next} fixed={fixed} />}
+              {addLine}
+            </Group>
+          </div>
         );
       }}
     </ProjectFrame>
@@ -285,7 +324,7 @@ const column = "mx-auto max-w-190 px-8 pb-[20vh] max-md:px-4";
 const NextTask = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
   const open = useOpenTask();
-  const { count } = openTasks(state, projectId);
+  const count = openCount(state, projectId);
   const mine = (task: TaskRec) => task.projectId === projectId;
   const task = Rules.todayTasks(state).find(mine) ?? Rules.nextUp(state, projectId)[0] ?? Rules.liveTasks(state).find((item) => mine(item) && item.place === "t3");
   if (task === undefined) return <Link to="/projects/$projectId/tasks" params={{ projectId }} className={`${inline} w-fit text-fg-4`}>Add a task</Link>;

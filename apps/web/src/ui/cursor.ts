@@ -84,10 +84,16 @@ const goTo = (row: HTMLElement | undefined): void => {
   if (changes && !noTaskOpen()) row.click();
 };
 
+/** The rows that are above and below this one. On a board those are its column's. */
+const rowsAround = (row: HTMLElement | undefined): ReadonlyArray<HTMLElement> => {
+  const column = row?.closest("[data-column]");
+  return column == null ? rows() : rows().filter((other) => column.contains(other));
+};
+
 /** Moves by rows. A page without rows scrolls instead. */
 export const moveBy = (step: number): void => {
-  const all = rows();
   const row = currentRow();
+  const all = rowsAround(row);
   if (all.length === 0) page()?.scrollBy({ top: step * SCROLL_STEP });
   // Coming from somewhere else, the first press only shows where you are.
   else if (row === undefined) goTo(rememberedRow() ?? all[0]);
@@ -100,10 +106,21 @@ export const moveHalfPage = (direction: 1 | -1): void => {
 };
 
 export const moveToEnd = (end: "first" | "last"): void => {
-  const all = rows();
+  const all = rowsAround(currentRow());
   goTo(all.at(end === "first" ? 0 : -1));
   if (end === "first") page()?.scrollTo({ top: 0 });
   else if (all.length === 0) page()?.scrollTo({ top: page()?.scrollHeight ?? 0 });
+};
+
+/** Moves to the next column of a board that has something in it, to what's level with where you are. */
+export const moveAcross = (direction: 1 | -1): void => {
+  const row = currentRow();
+  if (row === undefined) return goTo(rememberedRow() ?? rows()[0]);
+  const columns = [...new Set(rows().map((other) => other.closest("[data-column]")))];
+  const column = columns[columns.indexOf(row.closest("[data-column]")) + direction];
+  if (column == null) return;
+  const distance = (other: HTMLElement) => Math.abs(other.getBoundingClientRect().top - row.getBoundingClientRect().top);
+  goTo(rows().filter((other) => column.contains(other)).sort((a, b) => distance(a) - distance(b))[0]);
 };
 
 /** Opens the row under the cursor, the same way a click does. */

@@ -76,7 +76,8 @@ export const PullRequestLink = ({ pullRequest, long = false }: { readonly pullRe
   );
 };
 
-const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
+/** How far the hand-over to T3 Code is, or the way to its thread. */
+export const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
   const devices = useHubState().device;
   const { handoff } = task;
   if (handoff === null) return null;
@@ -102,6 +103,15 @@ const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
   );
 };
 
+/** How much it matters, if you said so. */
+export const PriorityMark = ({ task: { priority } }: { readonly task: TaskRec }) =>
+  priority === null ? null : <span role="img" aria-label={`${priorityNames[priority]} priority`} title={`${priorityNames[priority]} priority`}><PriorityIcon priority={priority} /></span>;
+
+export const TaskDate = ({ task: { date } }: { readonly task: TaskRec }) => {
+  const today = useToday();
+  return date === null ? null : <span className={`shrink-0 text-xs tabular-nums ${date <= today ? "text-amber" : "text-fg-3"}`}>{dayLabel(date, today)}</span>;
+};
+
 interface TaskRowProps {
   readonly task: TaskRec;
   /** Shown where a list mixes projects. */
@@ -124,7 +134,6 @@ interface TaskRowProps {
 
 export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = true, note, partOf, inside = false, progress, fold, labels }: TaskRowProps) => {
   const open = useOpenTask();
-  const today = useToday();
   const openId = useSearch({ strict: false, select: (search) => search.task });
   const isOpen = openId === task.id;
   const isOver = progress === undefined && task.place === "done";
@@ -168,14 +177,10 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       {note !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{note}</span>}
       {task.pullRequest !== null && !isOver && <PullRequestLink pullRequest={task.pullRequest} />}
       {task.place === "t3" && <HandoffNote task={task} />}
-      {task.priority !== null && !isOver && (
-        <span role="img" aria-label={`${priorityNames[task.priority]} priority`} title={`${priorityNames[task.priority]} priority`}><PriorityIcon priority={task.priority} /></span>
-      )}
+      {!isOver && <PriorityMark task={task} />}
       {labels}
       {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}
-      {task.date !== null && !isOver && (
-        <span className={`shrink-0 text-xs tabular-nums ${task.date <= today ? "text-amber" : "text-fg-3"}`}>{dayLabel(task.date, today)}</span>
-      )}
+      {!isOver && <TaskDate task={task} />}
       {progress !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{progress.done} of {progress.all}</span>}
       {fold}
       {project !== undefined && (

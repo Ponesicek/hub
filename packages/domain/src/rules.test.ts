@@ -1,6 +1,7 @@
 import type { Change, TaskSort } from "@hub/contracts/model";
 import { describe, expect, it } from "vite-plus/test";
 
+import { tasksByColumn } from "./board.ts";
 import { parseCapture, suggestProject } from "./capture.ts";
 import { makeClock } from "./clock.ts";
 import { addDays, dayOf, parseDay } from "./days.ts";
@@ -58,6 +59,47 @@ describe("capture", () => {
   it("suggests the project a task mentions", () => {
     expect(suggestProject(state, "Emails with pictures open slowly")?.id).toBe("email");
     expect(suggestProject(state, "buy milk")).toBeUndefined();
+  });
+});
+
+describe("the board", () => {
+  const ids = (hub: ReturnType<typeof makeHub>, labelId?: string) =>
+    Object.fromEntries(Object.entries(tasksByColumn(hub.state, "cave", labelId)).map(([column, tasks]) => [column, tasks.map((item) => item.id)]));
+
+  it("has each task where it is, and the latest finished one first", () => {
+    const hub = withTasks("a", "b", "c", "d", "e");
+    hub.act(Rules.createTask(hub.state, { title: "Elsewhere", projectId: "email" }, NOW, "mail"));
+    hub.act(Rules.putInToday(hub.state, "b", NOW));
+    hub.act(Rules.start(hub.state, "c"));
+    hub.act(Rules.complete(hub.state, "d", NOW));
+    hub.act(Rules.complete(hub.state, "e", NOW + 1));
+    expect(ids(hub)).toEqual({ next: ["a"], today: ["b"], t3: ["c"], done: ["e", "d"] });
+  });
+
+  it("sorts only what's next, and can show one label", () => {
+    const hub = withTasks("a", "b", "c", "d");
+    for (const id of ["a", "b"]) hub.act(Rules.putInToday(hub.state, id, NOW));
+    for (const id of ["b", "d"]) hub.act(Rules.editTask(id, { priority: "urgent" }));
+    hub.act(Rules.editProject("cave", { sort: "priority" }));
+    expect(ids(hub)).toEqual({ next: ["d", "c"], today: ["a", "b"], t3: [], done: [] });
+    hub.act(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art"));
+    for (const id of ["a", "d"]) hub.act(Rules.editTask(id, { labelIds: ["art"] }));
+    expect(ids(hub, "art")).toEqual({ next: ["d"], today: ["a"], t3: [], done: [] });
+  });
+
+  it("has one card for a big task, which goes back to Next with all its sub-tasks", () => {
+    const hub = withTasks("other", "big");
+    for (const id of ["one", "two", "three"]) hub.act(Rules.createTask(hub.state, { title: id, parentId: "big" }, NOW, id));
+    hub.act(Rules.putInToday(hub.state, "two", NOW));
+    expect(ids(hub)).toEqual({ next: ["other"], today: ["big"], t3: [], done: [] });
+    hub.act(Rules.start(hub.state, "three"));
+    hub.act(Rules.complete(hub.state, "one", NOW));
+    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: ["big"], done: [] });
+    hub.act(Rules.putAllBack(hub.state, "big"));
+    expect(ids(hub)).toEqual({ next: ["big", "other"], today: [], t3: [], done: [] });
+    expect(subTasks(hub.state, "big").map((item) => [item.id, item.place])).toEqual([["one", "done"], ["two", "next"], ["three", "next"]]);
+    hub.act(Rules.complete(hub.state, "big", NOW));
+    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: [], done: ["big"] });
   });
 });
 
