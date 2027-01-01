@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import { hyprlandKeys } from "./hyprlandKeys.ts";
+import { findPortalName, guessPortalName, savedPortalName } from "./portalName.ts";
 
 interface Bind {
   readonly modmask: number;
@@ -17,7 +18,7 @@ const unbindOurs = "if hub_capture_key then hub_capture_key:unbind() hub_capture
  * You already chose the key in the hub, so this binds it, for as long as the hub runs. Your
  * configuration stays as it is.
  */
-export const connectHyprland = () => {
+export const connectHyprland = (profile: string) => {
   const { XDG_RUNTIME_DIR: runtime, HYPRLAND_INSTANCE_SIGNATURE: instance } = process.env;
   if (!runtime || !instance) return undefined;
   const folder = join(runtime, "hypr", instance);
@@ -31,16 +32,17 @@ export const connectHyprland = () => {
     });
   const run = async (code: string) => (await ask(`/eval ${code}`)).trim() === "ok";
 
+  const names = async () => (JSON.parse(await ask("j/globalshortcuts")) as ReadonlyArray<{ readonly name: string }>).map(({ name }) => name);
+  let before: ReadonlyArray<string> = [];
+
   /** The portal answers in its own time, and at login it may still have to start. */
   const findName = async () => {
     for (let tries = 0; tries < 50; tries += 1) {
-      const shortcuts = JSON.parse(await ask("j/globalshortcuts")) as ReadonlyArray<{ readonly name: string }>;
-      // Hyprland keeps names of hubs that are gone, so the last one is ours.
-      const found = shortcuts.findLast(({ name }) => /^hub:\w+-Ctrl\+Shift\+Space$/.test(name));
-      if (found !== undefined) return found.name;
+      const found = findPortalName(await names(), before, savedPortalName(profile));
+      if (found !== undefined) return found;
       await sleep(100);
     }
-    return undefined;
+    return guessPortalName(await names(), before);
   };
 
   return {
@@ -49,6 +51,10 @@ export const connectHyprland = () => {
      * A second one in the same run doesn't get a name that works.
      */
     registers: "Control+Shift+Space",
+    /** Call it before registering, to know afterwards which name is new. */
+    prepare: async () => {
+      before = await names().catch(() => []);
+    },
     /** Gives the key of this shortcut to the hub, instead of the one before. False if something else has it. */
     bind: async (shortcut: string): Promise<boolean> => {
       await run(unbindOurs);

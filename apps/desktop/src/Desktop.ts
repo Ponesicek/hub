@@ -70,8 +70,11 @@ export const layer = Layer.effectDiscard(
       }
     };
     // Only for the installed app, or a development copy would take the key from it.
-    const hyprland = ownAppImage() === undefined ? undefined : connectHyprland();
-    if (hyprland !== undefined) registerWithElectron(hyprland.registers);
+    const hyprland = ownAppImage() === undefined ? undefined : connectHyprland(app.getPath("userData"));
+    if (hyprland !== undefined) {
+      yield* Effect.promise(hyprland.prepare);
+      registerWithElectron(hyprland.registers);
+    }
     const register = (shortcut: string) =>
       hyprland === undefined
         ? Effect.sync(() => registerWithElectron(shortcut))

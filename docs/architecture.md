@@ -64,7 +64,7 @@ The first start (`Onboarding.tsx`, or `setup` in a terminal) sets these things t
 Under Wayland a program has to ask the desktop for a shortcut, through the GlobalShortcuts portal. Electron does that, but says that it worked before it knows.
 
 - The portal refuses programs that it can't look up. `desktopEntry.ts` adds the AppImage to the computer's programs before Electron introduces itself, which it does once per start.
-- Hyprland's portal gives the shortcut a name and leaves the key to the user. `hyprland.ts` binds the key to that name over Hyprland's socket, again after its configuration reloads, and takes it back on quit. So the hub registers once per start, and another key only needs another bind. This needs a Hyprland with Lua configuration (`eval`).
+- Hyprland's portal gives the shortcut a name and leaves the key to the user. `hyprland.ts` binds the key to that name over Hyprland's socket, again after its configuration reloads, and takes it back on quit. So the hub registers once per start, and another key only needs another bind. Hyprland keeps the names of copies that are gone, so the hub works out its own one from its profile (`portalName.ts`). This needs a Hyprland with Lua configuration (`eval`).
 - A checkout does neither, so it can't take the key from the installed app.
 
 ## Updates
