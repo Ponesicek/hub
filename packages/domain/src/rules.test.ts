@@ -2,7 +2,7 @@ import type { Change, TaskSort } from "@hub/contracts/model";
 import { describe, expect, it } from "vite-plus/test";
 
 import { tasksByColumn } from "./board.ts";
-import { parseCapture, suggestProject } from "./capture.ts";
+import { parseCapture, parsePrompt, suggestProject } from "./capture.ts";
 import { makeClock } from "./clock.ts";
 import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
@@ -54,6 +54,11 @@ describe("capture", () => {
     ["   ", { title: "", projectId: null, links: [] }],
   ])("reads %j", (text, expected) => {
     expect(parseCapture(state, text)).toEqual(expected);
+  });
+
+  it("leaves a prompt as you wrote it, without the project", () => {
+    expect(parsePrompt(state, "#cave merge all open PRs,\n  but not #42")).toEqual({ prompt: "merge all open PRs,\n  but not #42", projectId: "cave" });
+    expect(parsePrompt(state, "merge #42")).toEqual({ prompt: "merge #42", projectId: null });
   });
 
   it("suggests the project a task mentions", () => {

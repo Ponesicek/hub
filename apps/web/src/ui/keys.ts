@@ -67,6 +67,7 @@ export const keys = define({
 
   search: { hotkey: hotkey({ default: "/", alternates: [":", "Mod+K"] }), name: "Search and commands" },
   capture: { hotkey: hotkey({ default: "C", alternates: ["Mod+Shift+Space"] }), name: "Add from anywhere" },
+  prompt: { hotkey: "Q", name: "Quick prompt to T3 Code" },
   undo: { hotkey: hotkey({ default: "U", alternates: ["Mod+Z"] }), name: "Undo", notInFields: true },
   help: { hotkey: "?", name: "Show these keys" },
 

@@ -127,6 +127,8 @@ The first message (`domain/handoff.ts`) starts with the task, because T3 Code ta
 
 While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 seconds and reads the pull requests from it. Merged finishes the task; closed without merging returns it to Next.
 
+A quick prompt (`Q`) isn't a hand-over. It calls `SendPrompt`, which runs `t3 thread start` with only your text and answers with the thread's address. Nothing about it is stored, so there's nothing to sync or to follow: if it fails, you still have the text in front of you. That's also why it only works in the hub of a computer, and only in folders of that computer.
+
 On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can start and which misread special characters. That's why folders are always passed as the working directory and messages through standard input, never as arguments.
 
 ## Pull requests

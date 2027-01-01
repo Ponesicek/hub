@@ -2,7 +2,7 @@ import type { Place } from "@hub/contracts/model";
 import { bigOf } from "@hub/domain/tasks";
 import { search, visibleProjects, type SearchResult } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Moon, Play, Plus, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
+import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Moon, Play, Plus, Send, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -10,7 +10,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { placeNames } from "~/components/status-icon.tsx";
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "~/components/ui/command.tsx";
 
-import { carryOn, dialog, drop, newDocument, openProjectFolder, resume } from "../actions.ts";
+import { carryOn, dialog, drop, newDocument, openProjectFolder, openPrompt, resume } from "../actions.ts";
 import { useHubState, useServer } from "../hub.ts";
 import { currentId } from "../ui/cursor.ts";
 import { useKeys, type KeyId } from "../ui/keys.ts";
@@ -47,6 +47,7 @@ const useCommands = (): ReadonlyArray<Entry> => {
     });
     return [
       command("Add something", <SquarePen />, () => dialog.set({ type: "capture" }), "capture"),
+      ...(server?.kind === "device" ? [command("Quick prompt to T3 Code", <Send />, openPrompt, "prompt")] : []),
       command("New project", <Plus />, () => dialog.set({ type: "new-project" })),
       command("Go to Today", <CircleDot />, () => void navigate({ to: "/" }), "goToday"),
       command("Go to Inbox", <Inbox />, () => void navigate({ to: "/inbox" }), "goInbox"),
@@ -97,7 +98,7 @@ const PaletteContent = () => {
         ? []
         : actionsFor(task).map(({ title, icon, run, shortcut }): Entry => ({ id: `task:${title}`, title, icon, run, hint: shortcut !== undefined && <KeyHint of={shortcut} /> }));
     if (terms.length === 0) {
-      return [...(onTask.length === 0 ? [] : [{ heading: task?.title ?? "", entries: onTask }]), { heading: "Commands", entries: commands.slice(0, 11) }];
+      return [...(onTask.length === 0 ? [] : [{ heading: task?.title ?? "", entries: onTask }]), { heading: "Commands", entries: commands.slice(0, 12) }];
     }
     const matching = [...onTask, ...commands].filter((item) => terms.every((term) => item.title.toLowerCase().includes(term)));
     const open = (result: SearchResult) => {

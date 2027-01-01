@@ -11,7 +11,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog, finish, handOver, moveTask, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
@@ -198,6 +198,7 @@ const useHubKeys = () => {
 
     ["search", () => openPalette()],
     ["capture", () => dialog.set({ type: "capture" })],
+    ["prompt", openPrompt],
     ["undo", undoLast],
     ["help", () => dialog.set({ type: "keys" })],
   ]);

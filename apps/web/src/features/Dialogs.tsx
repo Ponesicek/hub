@@ -26,6 +26,7 @@ import { AddDocumentDialog, LinkDialog, MoveDocumentDialog } from "./DocumentDia
 import { IntoDialog } from "./IntoDialog.tsx";
 import { LabelDialog, LabelsDialog } from "./Labels.tsx";
 import { PriorityDialog } from "./Priority.tsx";
+import { PromptDialog } from "./PromptDialog.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
 const close = () => {
@@ -163,7 +164,7 @@ const NewProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type
   );
 };
 
-const FolderDialog = ({ projectId, handOver: taskId, wishes }: Extract<DialogState, { type: "folder" }>) => {
+const FolderDialog = ({ projectId, handOver: taskId, wishes, prompt }: Extract<DialogState, { type: "folder" }>) => {
   const state = useHubState();
   const server = useServer();
   const [folder, setFolder] = useState("");
@@ -172,7 +173,8 @@ const FolderDialog = ({ projectId, handOver: taskId, wishes }: Extract<DialogSta
     if (server?.deviceId == null || folder.trim() === "" || !(await saveFolder(projectId, server.deviceId, folder.trim()))) return;
     close();
     const task = taskId === undefined ? undefined : hub.store.state.task.get(taskId);
-    if (task !== undefined) handOver(task, wishes, projectId);
+    if (prompt === true) dialog.set({ type: "prompt", projectId });
+    else if (task !== undefined) handOver(task, wishes, projectId);
     else await hub.call((rpc) => rpc.OpenProject({ projectId }));
   };
   return (
@@ -181,7 +183,7 @@ const FolderDialog = ({ projectId, handOver: taskId, wishes }: Extract<DialogSta
         <FolderField value={folder} onChange={setFolder} />
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={close}>Cancel</Button>
-          <Button type="submit">{taskId === undefined ? "Save and open" : "Save and give to T3 Code"}</Button>
+          <Button type="submit">{prompt === true ? "Save" : taskId === undefined ? "Save and open" : "Save and give to T3 Code"}</Button>
         </div>
       </form>
     </Modal>
@@ -324,6 +326,8 @@ export const Dialogs = () => {
   switch (current?.type) {
     case "capture":
       return <CaptureDialog open onDone={(message) => { close(); if (message !== undefined) say(message); }} />;
+    case "prompt":
+      return <PromptDialog {...current} onClose={close} />;
     case "keys":
       return <Modal onClose={close} title="Keyboard" className="max-w-3xl"><KeyList /></Modal>;
     case "swap":

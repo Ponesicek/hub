@@ -68,6 +68,7 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       OpenProject: refuse("OpenProject"),
       CheckFolder: refuse("CheckFolder"),
       LastCommit: refuse("LastCommit"),
+      SendPrompt: refuse("SendPrompt"),
       GetDeviceSettings: refuse("GetDeviceSettings"),
       SaveDeviceSettings: refuse("SaveDeviceSettings"),
       CheckT3: refuse("CheckT3"),
