@@ -1,5 +1,6 @@
 import { suggestProject } from "@hub/domain/capture";
 import { newId } from "@hub/domain/ids";
+import { readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { asTemplate, noteBody, titleOf } from "@hub/domain/notes";
 import type { HubState, Rec } from "@hub/domain/state";
@@ -30,6 +31,7 @@ export type DialogState =
   | { readonly type: "pause"; readonly projectId: string }
   | { readonly type: "move-document"; readonly noteId: string }
   | { readonly type: "add-document"; readonly taskId: string }
+  | { readonly type: "pull-request"; readonly taskId: string }
   | { readonly type: "link"; readonly projectId: string; readonly linkId?: string };
 
 export const dialog = makeCell<DialogState | null>(null);
@@ -145,6 +147,23 @@ export const start = (task: TaskRec, projectId = task.projectId): void => {
   const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
   hub.act([...move, ...Rules.start(state(), task.id)], `Started ${task.title}`);
   sayDone("In progress");
+};
+
+/** Links the pull request at an address. Says so when there is none. */
+export const linkPullRequest = (task: TaskRec, address: string): boolean => {
+  const found = readPullRequest(address);
+  if (found === undefined) {
+    sayProblem("That isn’t the address of a pull request on GitHub.");
+    return false;
+  }
+  hub.act(Rules.linkPullRequest(state(), task.id, found), `Linked #${found.number}`);
+  sayDone(`Linked #${found.number}`);
+  return true;
+};
+
+export const unlinkPullRequest = (task: TaskRec): void => {
+  hub.act(Rules.linkPullRequest(state(), task.id, null), "Took a pull request off a task");
+  sayDone("Took it off the task");
 };
 
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */

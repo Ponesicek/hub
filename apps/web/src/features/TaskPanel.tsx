@@ -20,7 +20,7 @@ import { startAdding } from "./AddLine.tsx";
 import { Backlinks } from "./Backlinks.tsx";
 import { Plan, SubTasks } from "./BigTask.tsx";
 import { TaskLabels } from "./Labels.tsx";
-import { Property, T3Properties, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
+import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
@@ -136,6 +136,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
             </Button>
           </Property>
           <T3Properties task={task} />
+          <TaskPullRequest task={task} />
           <WrittenIn task={task} />
           <TaskDocuments task={task} />
           {!isPlanned && big === undefined && task.projectId !== null && task.place !== "done" && <AddSubTask task={task} />}

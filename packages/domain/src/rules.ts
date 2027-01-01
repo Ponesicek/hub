@@ -282,6 +282,13 @@ export const updateHandoff = (
   fields: Partial<Omit<Handoff, "deviceId" | "requestedAt">>,
 ): Changes => (item.handoff === null ? [] : [task(item.id, { handoff: { ...item.handoff, ...fields } })]);
 
+/** Links a pull request to a task, or none. It counts as open until a computer has looked. */
+export const linkPullRequest = (state: HubState, id: string, found: Omit<PullRequest, "state"> | null): Changes => {
+  const item = state.task.get(id);
+  if (item === undefined || item.pullRequest?.url === found?.url) return [];
+  return [task(id, { pullRequest: found === null ? null : { ...found, state: "open" } })];
+};
+
 /** What a pull request's state means for its task: merged finishes it, closed returns it to Next. */
 export const pullRequestSeen = (
   state: HubState,

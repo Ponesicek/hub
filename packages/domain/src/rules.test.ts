@@ -8,6 +8,7 @@ import { exportFiles } from "./export.ts";
 import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
 import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
+import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "./state.ts";
 import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, planOf, progressOf, subTasks } from "./tasks.ts";
@@ -402,6 +403,28 @@ describe("T3 Code", () => {
     hub.act(Rules.complete(hub.state, "a", NOW));
     hub.act(Rules.pullRequestSeen(hub.state, hub.task("a"), pr("closed"), NOW));
     expect(hub.task("a").place).toBe("done");
+  });
+
+  it("reads the address of a pull request, from any of its tabs", () => {
+    const found = { url: "https://github.com/me/cave.js/pull/42", repository: "me/cave.js", number: 42 };
+    for (const text of [found.url, `${found.url}/files?w=1#diff`, " github.com/me/cave.js/pull/42 ", "http://www.github.com/me/cave.js/pull/42/"]) expect(readPullRequest(text), text).toEqual(found);
+    for (const text of ["", "--help", "https://github.com/me/cave/issues/42", "https://github.com/me/cave/pull/new", "https://evil.test/github.com/me/cave/pull/42", "https://github.com/me/cave/pull/42 --web"]) {
+      expect(readPullRequest(text), text).toBeUndefined();
+    }
+  });
+
+  it("follows a pull request that you linked yourself", () => {
+    const hub = withTasks("a", "b");
+    const { state: _, ...found } = pr("open");
+    hub.act(Rules.start(hub.state, "a"));
+    for (const id of ["a", "b"]) hub.act(Rules.linkPullRequest(hub.state, id, found));
+    expect(Rules.linkPullRequest(hub.state, "a", found)).toEqual([]);
+    for (const id of ["a", "b"]) hub.act(Rules.pullRequestSeen(hub.state, hub.task(id), pr("merged"), NOW));
+    expect(hub.task("a")).toMatchObject({ place: "done", pullRequest: { state: "merged" } });
+    // Nobody works on this one, so that it's merged says nothing about the task.
+    expect(hub.task("b")).toMatchObject({ place: "next", pullRequest: { state: "merged" } });
+    hub.act(Rules.linkPullRequest(hub.state, "b", null));
+    expect(hub.task("b").pullRequest).toBeNull();
   });
 
   it("writes the task, its note and the pull request wish into the message", () => {

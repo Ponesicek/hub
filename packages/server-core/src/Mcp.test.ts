@@ -197,6 +197,22 @@ describe("the hub for agents", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("links a pull request, and only a real one", () =>
+    Effect.gen(function* () {
+      const { use, refusal, act } = yield* makeAgent;
+      const { id: project } = yield* use("create_project", { name: "Cave" });
+      const { id } = yield* use("create_task", { title: "Bats", project });
+      const url = "https://github.com/me/cave/pull/42";
+      assert.include(yield* refusal("update_task", { id, pullRequest: "https://github.com/me/cave/issues/42" }), "isn't a pull request");
+      assert.deepInclude(yield* use("update_task", { id, pullRequest: `${url}/files` }), { pullRequest: { url, state: "open" } });
+      assert.notProperty(yield* use("update_task", { id, pullRequest: null }), "pullRequest");
+      // T3 Code says which one it is, and would put its own back.
+      yield* act((state, now) => [...Rules.handOver(id, "pc", now), ...Rules.linkPullRequest(state, id, { url, repository: "me/cave", number: 42 })]);
+      yield* act((state) => { const task = state.task.get(id); return task === undefined ? [] : Rules.updateHandoff(task, { status: "started", threadId: "x" }); });
+      assert.include(yield* refusal("update_task", { id, pullRequest: null }), url);
+    }).pipe(Effect.scoped),
+  );
+
   it.live("refuses what the hub couldn't store", () =>
     Effect.gen(function* () {
       const { refusal, use } = yield* makeAgent;

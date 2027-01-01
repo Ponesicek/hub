@@ -22,12 +22,14 @@ import * as DeviceHandlers from "./DeviceHandlers.ts";
 import * as DevicePreferences from "./DevicePreferences.ts";
 import * as FileObjectStore from "./FileObjectStore.ts";
 import * as Git from "./Git.ts";
+import * as GitHub from "./GitHub.ts";
 import * as GitWorker from "./GitWorker.ts";
 import * as HandoffWorker from "./HandoffWorker.ts";
 import * as Hosting from "./Hosting.ts";
 import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
+import * as PullRequestWorker from "./PullRequestWorker.ts";
 import * as Sharing from "./Sharing.ts";
 import * as Sync from "./Sync.ts";
 import * as T3Code from "./T3Code.ts";
@@ -41,6 +43,8 @@ export interface Options {
   /** The built worker. It and the web client are what goes to Cloudflare. */
   readonly workerRoot?: string | null;
   readonly cloudflare?: Cloudflare.Endpoints;
+  /** The command of GitHub's program. Tests put their own in its place. */
+  readonly github?: string;
   /** Started at login. It waits while another hub uses the folder. */
   readonly background?: boolean;
 }
@@ -63,9 +67,9 @@ const layerDatabase = Layer.unwrap(
 );
 
 /** Everything below HTTP: storage, the shared backend, and what only a computer can do. */
-const layerServices = (hosting: Hosting.Options) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, Sync.layer).pipe(
+const layerServices = (hosting: Hosting.Options, github: string | undefined) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, PullRequestWorker.layer, Sync.layer).pipe(
   Layer.provideMerge(Hosting.layer(hosting)),
-  Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer)),
+  Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer, GitHub.layer(github))),
   Layer.provideMerge(DevicePreferences.layer),
   Layer.provideMerge(Programs.layer),
   Layer.provideMerge(App.layerServices),
@@ -91,6 +95,7 @@ const layerIntroduce = Layer.effectDiscard(
 const layerWorkers = Layer.mergeAll(
   HandoffWorker.layerBackground,
   GitWorker.layerBackground,
+  PullRequestWorker.layerBackground,
   Sync.layerBackground,
   layerNightly,
   layerIntroduce,
@@ -172,7 +177,7 @@ export const layer = (options: Options) => {
     Layer.provide(
       NodeHttpServer.layer(() => (server = createServer()), { port: options.port, host: options.host }),
     ),
-    Layer.provide(layerServices(hosting)),
+    Layer.provide(layerServices(hosting, options.github)),
     Layer.provide(DeviceConfig.layerLock(background)),
     Layer.provide(DeviceConfig.layer(options.directory)),
   );

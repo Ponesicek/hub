@@ -36,11 +36,11 @@ const temporaryFolder = Effect.acquireRelease(
 );
 
 /** A real hub on its own folder and port, with a client signed in to it. */
-const makeHub = (name: string) =>
+const makeHub = (name: string, github = "no-gh-in-tests") =>
   Effect.gen(function* () {
     const directory = yield* temporaryFolder;
     yield* Layer.build(
-      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null }).pipe(Layer.provide(NodeServices.layer)),
+      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null, github }).pipe(Layer.provide(NodeServices.layer)),
     );
     const read = (file: string) => JSON.parse(NodeFS.readFileSync(NodePath.join(directory, file), "utf8"));
     const { accessKey, deviceId } = read("identity.json") as { accessKey: string; deviceId: string };
@@ -73,6 +73,29 @@ const makeHub = (name: string) =>
       );
     return { directory, deviceId, accessKey, url, client, state, act, until, file };
   });
+
+/** Stands in for GitHub's program: knows the states in a file, and writes down what it was asked. */
+const fakeGh = (folder: string) => {
+  const script = NodePath.join(folder, "gh.mjs");
+  const file = NodePath.join(folder, "gh.json");
+  const log = NodePath.join(folder, "gh.log");
+  NodeFS.writeFileSync(
+    script,
+    `import fs from "node:fs";
+const args = process.argv.slice(2);
+fs.appendFileSync(${JSON.stringify(log)}, args.join(" ") + "\\n");
+if (args[0] === "api") { console.log("me"); process.exit(0); }
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, "utf8"))[args[2]];
+if (state === undefined) { console.error("GraphQL: Could not resolve to a PullRequest"); process.exit(1); }
+console.log(state);
+`,
+  );
+  return {
+    command: `"${process.execPath}" "${script}"`,
+    states: (states: Record<string, string>) => NodeFS.writeFileSync(file, JSON.stringify(states)),
+    asked: () => NodeFS.readFileSync(log, "utf8"),
+  };
+};
 
 /** Stands in for T3 Code: keeps its threads and messages in a file, and knows only added folders. */
 const fakeT3 = (folder: string, needsModel = false) => {
@@ -241,6 +264,42 @@ describe("a hub on a computer", () => {
         assert.deepStrictEqual([...state.commit.values()].map((commit) => commit.subject), ["Add bats"]);
       }).pipe(Effect.scoped),
     30_000,
+  );
+});
+
+describe("pull requests you linked", () => {
+  it.live(
+    "looks at them on GitHub, and does to the task what happened there",
+    () =>
+      Effect.gen(function* () {
+        const gh = fakeGh(yield* temporaryFolder);
+        const url = (number: number) => `https://github.com/me/cave/pull/${number}`;
+        gh.states({ [url(1)]: "MERGED", [url(2)]: "CLOSED", [url(3)]: "OPEN" });
+        const hub = yield* makeHub("pcpc", gh.command);
+        assert.deepStrictEqual(yield* hub.client.CheckGitHub(), { login: "me" });
+        yield* hub.act(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, Date.now(), "cave"));
+        // The last one isn't there, or isn't for you to see.
+        for (const number of [1, 2, 3, 4]) {
+          const id = `task${number}`;
+          yield* hub.act(Rules.createTask(emptyState, { title: id, projectId: "cave" }, Date.now(), id));
+          const state = yield* hub.state;
+          yield* hub.act([...Rules.start(state, id), ...Rules.linkPullRequest(state, id, { url: url(number), repository: "me/cave", number })]);
+        }
+        const state = yield* hub.until("what happened", ({ task }) => task.get("task1")?.place === "done" && task.get("task2")?.place === "next");
+        assert.strictEqual(state.task.get("task1")?.pullRequest?.state, "merged");
+        assert.strictEqual(state.task.get("task2")?.pullRequest?.state, "closed");
+        for (const id of ["task3", "task4"]) assert.deepInclude(state.task.get(id), { place: "t3" });
+        assert.include(gh.asked(), `pr view ${url(1)} --json state`);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live("says what's missing when there's no gh", () =>
+    Effect.gen(function* () {
+      const hub = yield* makeHub("pcpc");
+      const problem = yield* Effect.flip(hub.client.CheckGitHub());
+      assert.include(problem.message, "isn't installed");
+    }).pipe(Effect.scoped),
   );
 });
 

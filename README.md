@@ -79,6 +79,14 @@ Documents hold everything else, in a project or outside one, and can have pages 
 
 A document that belongs to a task goes to T3 Code with it. Everything is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
 
+### Pull requests
+
+Tasks you give to T3 Code show their pull request by themselves. To any other task you can link one: right-click it and choose **Link a pull request**. An agent can do it too.
+
+While the task is in progress, merging the pull request finishes it, and closing it without merging puts it back in Next. A computer of yours looks every two minutes, so you can link one on your phone, but something only happens once the hub runs on a computer.
+
+The hub asks GitHub through its program, [`gh`](https://cli.github.com), so it sees the same private repositories as you do. Install it and run `gh auth login`. **Test GitHub** in Settings says whether it works.
+
 ### Agents
 
 Agents can read and change your tasks, projects and documents over MCP, at `/mcp`. They need the hub's key. For Claude Code, with the hub on this computer:

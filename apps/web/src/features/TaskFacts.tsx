@@ -1,6 +1,7 @@
 /** What is known about a task, one fact on each line. Its panel and its page both show these. */
 import type { Place } from "@hub/contracts/model";
 import { isHome, nameOf, titleOf } from "@hub/domain/notes";
+import { isFromThread } from "@hub/domain/pull-requests";
 import type { Rec } from "@hub/domain/state";
 import { isBig, isHandedOver, placeOf } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
@@ -14,7 +15,7 @@ import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, putBack, reopen, setDocuments, start, toToday } from "../actions.ts";
+import { dialog, finish, handOver, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
 import { useHubState } from "../hub.ts";
 import { PullRequestLink } from "./TaskRow.tsx";
 
@@ -41,28 +42,41 @@ export const value = "-ml-2 max-w-full justify-start px-2 font-normal";
 
 export const T3Properties = ({ task }: { readonly task: TaskRec }) => {
   const state = useHubState();
-  const { handoff, pullRequest } = task;
+  const { handoff } = task;
   if (handoff === null || (task.place !== "t3" && handoff.threadUrl === null)) return null;
   const device = state.device.get(handoff.deviceId)?.name ?? "your computer";
   return (
-    <>
-      <Property label="Thread">
-        {handoff.threadUrl !== null ? (
-          <a href={handoff.threadUrl} target="_blank" rel="noreferrer" className="-ml-2 flex h-7 items-center gap-1 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground">
-            Open thread <ArrowUpRight size={14} />
-          </a>
-        ) : handoff.status === "failed" ? (
-          <span className="py-1.5 text-pretty text-destructive">{handoff.problem ?? "The thread didn’t start."}</span>
-        ) : (
-          <span className="text-fg-2">{handoff.status === "queued" ? `Starts when ${device} is online` : `Starting on ${device}`}</span>
-        )}
-      </Property>
-      {(pullRequest !== null || handoff.status === "started") && (
-        <Property label="Pull request">
-          {pullRequest === null ? <span className="text-fg-4">None yet</span> : <span className="-ml-1.5"><PullRequestLink pullRequest={pullRequest} long /></span>}
-        </Property>
+    <Property label="Thread">
+      {handoff.threadUrl !== null ? (
+        <a href={handoff.threadUrl} target="_blank" rel="noreferrer" className="-ml-2 flex h-7 items-center gap-1 rounded-md px-2 text-fg-2 hover:bg-hover hover:text-foreground">
+          Open thread <ArrowUpRight size={14} />
+        </a>
+      ) : handoff.status === "failed" ? (
+        <span className="py-1.5 text-pretty text-destructive">{handoff.problem ?? "The thread didn’t start."}</span>
+      ) : (
+        <span className="text-fg-2">{handoff.status === "queued" ? `Starts when ${device} is online` : `Starting on ${device}`}</span>
       )}
-    </>
+    </Property>
+  );
+};
+
+/** The pull request with the task's work: the one from its thread, or one that you linked. */
+export const TaskPullRequest = ({ task }: { readonly task: TaskRec }) => {
+  const { pullRequest } = task;
+  if (pullRequest === null && task.place !== "t3") return null;
+  return (
+    <Property label="Pull request">
+      {pullRequest === null ? (
+        <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "pull-request", taskId: task.id })}><span className="text-fg-4">Link one</span></Button>
+      ) : (
+        <span className="group flex items-center">
+          <span className="-ml-1.5"><PullRequestLink pullRequest={pullRequest} long /></span>
+          {!isFromThread(task) && (
+            <IconButton label="Take the pull request off the task" size="icon-sm" className="hidden reveal:inline-flex" onClick={() => unlinkPullRequest(task)}><X /></IconButton>
+          )}
+        </span>
+      )}
+    </Property>
   );
 };
 

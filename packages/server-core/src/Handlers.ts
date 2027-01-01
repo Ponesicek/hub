@@ -61,6 +61,7 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       GetDeviceSettings: refuse("GetDeviceSettings"),
       SaveDeviceSettings: refuse("SaveDeviceSettings"),
       CheckT3: refuse("CheckT3"),
+      CheckGitHub: refuse("CheckGitHub"),
       GetSyncStatus: refuse("GetSyncStatus"),
       ConnectSync: refuse("ConnectSync"),
       DisconnectSync: refuse("DisconnectSync"),

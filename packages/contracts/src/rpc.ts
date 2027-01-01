@@ -165,6 +165,7 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("GetDeviceSettings", { success: DeviceSettings, error: deviceError }),
   Rpc.make("SaveDeviceSettings", { payload: DeviceSettings.fields, error: deviceError }),
   Rpc.make("CheckT3", { success: Schema.Struct({ version: Schema.String }), error: deviceError }),
+  Rpc.make("CheckGitHub", { success: Schema.Struct({ login: Schema.String }), error: deviceError }),
   Rpc.make("GetSyncStatus", { success: SyncStatus, error: deviceError }),
   Rpc.make("ConnectSync", { payload: { url: Schema.String, key: Schema.String }, error: deviceError }),
   Rpc.make("DisconnectSync", { error: deviceError }),

@@ -1,5 +1,5 @@
 /** What an agent can do with the hub: the tools' names, what goes in and what comes out. */
-import { Day, Note, Project, ProjectStatus, Task } from "@hub/contracts/model";
+import { Day, Note, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
 import { ServerProblem } from "@hub/contracts/rpc";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
@@ -31,7 +31,7 @@ const taskFields = {
   subTasks: maybe(Schema.Struct({ done: Schema.Int, all: Schema.Int })),
   /** How far its hand-over to T3 Code is. */
   t3Code: maybe(Schema.String),
-  pullRequest: maybe(Schema.String),
+  pullRequest: maybe(Schema.Struct({ url: PullRequest.fields.url, state: PullRequest.fields.state })),
 };
 export const TaskLine = Schema.Struct(taskFields);
 export type TaskLine = typeof TaskLine.Type;
@@ -177,6 +177,12 @@ export const tools = Toolkit.make(
         date: maybe(about(Schema.NullOr(Day), `${DateNote} Null removes it.`)),
         project: maybe(ProjectRef),
         partOf: maybe(about(Schema.NullOr(Schema.String), "The id of the bigger task it becomes a part of. Null makes it stand on its own.")),
+        pullRequest: maybe(
+          about(
+            Schema.NullOr(Schema.String),
+            "The address of the pull request on GitHub with the work for this task. If the task is in progress, merging finishes it, and closing without merging puts it back in Next. Null removes it.",
+          ),
+        ),
       }),
       success: TaskLine,
       failure,

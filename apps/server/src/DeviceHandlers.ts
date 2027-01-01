@@ -9,6 +9,7 @@ import { Background } from "./Background.ts";
 import { DeviceConfig } from "./DeviceConfig.ts";
 import { DevicePreferences } from "./DevicePreferences.ts";
 import { Git } from "./Git.ts";
+import { GitHub } from "./GitHub.ts";
 import { GitWorker } from "./GitWorker.ts";
 import { Hosting } from "./Hosting.ts";
 import { Programs } from "./Programs.ts";
@@ -27,6 +28,7 @@ export const layer = DeviceRpcs.toLayer(
     const t3 = yield* T3Code;
     const sync = yield* Sync;
     const hosting = yield* Hosting;
+    const github = yield* GitHub;
     const background = yield* Background;
     const sharing = yield* Sharing;
     const fs = yield* FileSystem.FileSystem;
@@ -81,6 +83,7 @@ export const layer = DeviceRpcs.toLayer(
       GetDeviceSettings: () => storage(preferences.get),
       SaveDeviceSettings: (settings) => storage(preferences.save(settings)),
       CheckT3: () => Effect.map(t3.version, (version) => ({ version })),
+      CheckGitHub: () => Effect.map(github.login, (login) => ({ login })),
       GetSyncStatus: () => storage(sync.status),
       ConnectSync: ({ url, key }) =>
         sync.connect(url, key).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),

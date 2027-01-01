@@ -1,5 +1,5 @@
 /** Uses the built hub the way a person does, in a real Chrome. Run `pnpm e2e` after `pnpm build`. */
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -31,9 +31,18 @@ let page: Page;
 let key = "";
 const problems: Array<string> = [];
 
+const ghFile = join(root, "gh.json");
+/** GitHub's program, before the real one in the PATH. */
+const fakeGh = `#!${process.execPath}
+const states = JSON.parse(require("node:fs").readFileSync(${JSON.stringify(ghFile)}, "utf8"));
+const state = process.argv[2] === "api" ? "me" : states[process.argv[4]];
+if (state === undefined) process.exit(1);
+console.log(state);
+`;
+
 const startServer = async () => {
   // Once open, pages expect the server to come back on the same port.
-  server = await serveHub(data, server?.port);
+  server = await serveHub(data, server?.port, { env: { PATH: `${join(root, "bin")}:${process.env["PATH"] ?? ""}` } });
   ({ base, key } = server);
 };
 const stopServer = () => server.stop();
@@ -63,6 +72,9 @@ const openTab = (name: string, on = page) => on.getByRole("navigation", { name: 
 
 beforeAll(async () => {
   writeFileSync(join(root, "t3.mjs"), fakeT3);
+  mkdirSync(join(root, "bin"));
+  writeFileSync(join(root, "bin/gh"), fakeGh, { mode: 0o755 });
+  writeFileSync(ghFile, "{}");
   await startServer();
   browser = await chromium.launch({ channel: "chrome" });
   page = await openHub();
@@ -220,6 +232,40 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.getByRole("link", { name: "Cave game" }).click();
     await openTab("History");
     await page.getByText("Bats follow the lantern (#42)").waitFor();
+  });
+
+  it("follows a pull request that you link yourself", async () => {
+    await openTab("Tasks");
+    await page.keyboard.press("c");
+    await page.getByLabel("What do you want to remember?").fill("Owls #cave");
+    await page.keyboard.press("Enter");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    const url = "https://github.com/me/cave/pull/7";
+    writeFileSync(ghFile, JSON.stringify({ [url]: "OPEN" }));
+    const link = async (address: string) => {
+      await row("Owls").click({ button: "right" });
+      await page.getByRole("menuitem", { name: "Link a pull request" }).click();
+      await page.getByLabel("Address on GitHub").fill(address);
+      await page.keyboard.press("Enter");
+    };
+    await link("https://github.com/me/cave/issues/7");
+    await toast("isn’t the address of a pull request").waitFor();
+    await page.getByLabel("Address on GitHub").fill(`${url}/files`);
+    await page.keyboard.press("Enter");
+    await row("Owls").getByRole("link", { name: "Pull request #7, open" }).waitFor();
+    await page.keyboard.press("Control+z");
+    await row("Owls").getByRole("link", { name: "Pull request #7" }).waitFor({ state: "detached" });
+
+    await row("Owls").focus();
+    await page.keyboard.press("w");
+    writeFileSync(ghFile, JSON.stringify({ [url]: "MERGED" }));
+    // It knows this one already, so it would look again in two minutes. After a restart it looks now.
+    await link(url);
+    await stopServer();
+    await startServer();
+    await row("Owls").waitFor({ state: "detached", timeout: 15_000 });
+    await openTab("History");
+    await page.getByText("Owls (#7)").waitFor();
   });
 
   it("turns a line of a document into a task that ticks itself", async () => {

@@ -113,6 +113,16 @@ While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 sec
 
 On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can start and which misread special characters. That's why folders are always passed as the working directory and messages through standard input, never as arguments.
 
+## Pull requests
+
+`PullRequestWorker.ts` follows every open pull request on a task, whoever linked it, through `gh` (`GitHub.ts`). That way the hub stores no token for GitHub. It only reads the state; `pullRequestSeen` in `domain` decides what that means for the task, as for T3 Code's.
+
+- A new link counts as open until a computer has looked, which takes about a second when one is running. After that it looks every two minutes.
+- Several computers may look at the same one. They see the same, so the later one changes nothing.
+- On Cloudflare nobody looks, because `gh` needs a computer.
+- An address goes to `gh` as an argument, so it always has to come from `readPullRequest`.
+- While a task is in T3 Code, its thread says which pull request it has (`isFromThread`), and you can't link another.
+
 ## Agents
 
 `/mcp` is the hub for agents, on a computer and on Cloudflare alike. `McpTools.ts` in `server-core` says what the tools are called, take and answer; `Mcp.ts` does the work, on Effect's MCP server.
