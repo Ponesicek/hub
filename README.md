@@ -124,7 +124,9 @@ git tag v0.2.0
 git push origin v0.2.0
 ```
 
-GitHub then builds the installers, makes the release, and every installed app finds it. The same workflow (`.github/workflows/desktop.yml`) builds both installers for pull requests; you find them at the bottom of its run.
+GitHub then builds the installers, makes the release, and every installed app finds it.
+
+To try the installers without a release, give a pull request the label `build`, or run it by hand with `gh workflow run desktop.yml --ref <branch>`. You find them at the bottom of the run. The same workflow (`.github/workflows/desktop.yml`) does all of this.
 
 ### Several worktrees at once
 

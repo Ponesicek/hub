@@ -1,9 +1,13 @@
-# Builds the desktop app for every pull request and every change on main. A tag such as v0.2.0 also
-# makes a release, and that's where installed apps find their updates.
+# Checks every pull request and every change on main. The installers take longer, so they're only built
+# when you start this by hand, for a pull request with the label "build", and for a tag such as v0.2.0.
+# The tag also makes a release, and that's where installed apps find their updates.
 name: Desktop app
 
 on:
+  workflow_dispatch:
   pull_request:
+    # The first three are the default. The last one starts the build when the label is added.
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [main]
     # No tags such as v0.2.0-beta: the app only looks for finished versions.
@@ -13,7 +17,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.ref }}
+  group: desktop-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -39,7 +43,7 @@ jobs:
       - run: pnpm check
 
   build:
-    name: build (${{ matrix.name }})
+    if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || contains(github.event.pull_request.labels.*.name, 'build')
     strategy:
       fail-fast: false
       matrix:
@@ -68,7 +72,7 @@ jobs:
             apps/desktop/release/latest*.yml
 
   release:
-    if: github.ref_type == 'tag'
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     needs: [check, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
