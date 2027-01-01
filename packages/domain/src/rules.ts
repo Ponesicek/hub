@@ -22,7 +22,7 @@ const project = (id: string, fields: Partial<Project>): Change => ({ kind: "proj
 // ---- Lists --------------------------------------------------------------------------------------
 
 export const settingsOf = (state: HubState): Settings =>
-  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged" };
+  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged", profiles: [] };
 
 export const liveTasks = (state: HubState): ReadonlyArray<Rec<"task">> => {
   const known = live.get(state.task);
@@ -408,8 +408,10 @@ export const chooseFolder = (projectId: string, deviceId: string, path: string, 
 ];
 
 export const editSettings = (state: HubState, fields: Partial<Settings>): Changes => {
+  // The first time it needs all of them. After that the others stay out of it, or this would undo what another device just changed.
   const { todayLimit, asksAboutQuietProjects, goesUntil } = settingsOf(state);
-  return [{ kind: "settings", id: SETTINGS_ID, fields: { todayLimit, asksAboutQuietProjects, goesUntil, ...fields } }];
+  const first = state.settings.has(SETTINGS_ID) ? {} : { todayLimit, asksAboutQuietProjects, goesUntil };
+  return [{ kind: "settings", id: SETTINGS_ID, fields: { ...first, ...fields } }];
 };
 
 export const createLink = (
@@ -584,7 +586,8 @@ export const markReminded = (items: ReadonlyArray<Rec<"task">>): Changes =>
 /** Changes that put everything back. New records go to the bin, because others may have seen them. */
 export const inverse = (state: HubState, changes: Changes, now: number): Changes =>
   changes.flatMap((change): Changes => {
-    const before = state[change.kind].get(change.id) as Record<string, unknown> | undefined;
+    // Settings that nobody changed yet aren't stored, but they do have values.
+    const before = (change.kind === "settings" ? settingsOf(state) : state[change.kind].get(change.id)) as Record<string, unknown> | undefined;
     if (before !== undefined) {
       const fields = Object.fromEntries(Object.keys(change.fields).map((name) => [name, before[name]]));
       return [{ ...change, fields } as Change];

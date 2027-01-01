@@ -82,6 +82,14 @@ When a task turns out too big for one go, open it and add a sub-task. It then ha
 
 T3 Code gets the plan along with a sub-task. Give it the big task, and it gets everything that's left.
 
+### Profiles
+
+To keep your job and your side projects apart, make a profile for each. Press the name at the top of the sidebar, or `g f`, and choose **New profile**. Give it a name and its projects; a project can be in several profiles, or in none.
+
+The sidebar, Today, search and everything else then show only that profile's projects. Today has room for three tasks in each. The Inbox, and documents without a project, are the same everywhere, and **All projects** shows all of it again. A new project goes into the profile you're looking at, and its settings say which ones it's in.
+
+Your profiles are the same on all your devices, but each device remembers which one it shows.
+
 ### Labels
 
 A label is for tasks of one project that have something in common, such as "Art" or "Demo for friends". Press `Shift L` on a task to give it one. Give the label a date if it has to be finished by a day.

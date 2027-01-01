@@ -15,6 +15,7 @@ import { dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen
 import { useUpdate } from "../desktop.ts";
 import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { useFreshMachines } from "../machines.ts";
+import { useShownState } from "../profile.ts";
 import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { isInOrder } from "../ui/arrange.ts";
 import { useKeys, type Binding } from "../ui/keys.ts";
@@ -23,6 +24,7 @@ import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
 import { preloadEditor } from "./DocumentBody.tsx";
 import { openPalette, Palette } from "./Palette.tsx";
+import { SidebarProfile } from "./Profiles.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
 import { toggleFold } from "./TaskList.tsx";
@@ -89,7 +91,7 @@ const UpdateNote = () => {
 };
 
 const Sidebar = () => {
-  const state = useHubState();
+  const state = useShownState();
   const today = useToday();
   const inbox = useMemo(() => inboxView(state, today).tasks.length, [state, today]);
   const projects = useMemo(() => activeProjects(state, today), [state, today]);
@@ -97,8 +99,7 @@ const Sidebar = () => {
   return (
     <nav aria-label="Main" className="hidden w-61 shrink-0 flex-col px-3 pt-2.5 pb-2 md:flex">
       <div className="mb-3 flex h-7 items-center gap-0.5 pl-1.5">
-        <img src="/icon.svg" alt="" className="mr-2 size-5" />
-        <span className="flex-1 font-semibold">Hub</span>
+        <SidebarProfile />
         <IconButton label="Search" shortcut="search" onClick={() => openPalette()}><Search /></IconButton>
         <IconButton label="Add" shortcut="capture" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
       </div>
@@ -226,6 +227,7 @@ const useHubKeys = () => {
     ["goProjects", () => void navigate({ to: "/projects" })],
     ["goDocuments", () => void navigate({ to: "/documents" })],
     ["goSettings", () => void navigate({ to: "/settings" })],
+    ["goProfile", () => dialog.set({ type: "profiles" })],
     ["back", () => window.history.back()],
     ["forward", () => window.history.forward()],
 

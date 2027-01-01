@@ -26,6 +26,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 
 import { newDocument } from "../../actions.ts";
 import { hub, useHubState } from "../../hub.ts";
+import { useShownState } from "../../profile.ts";
 import { say } from "../../ui/toast.ts";
 import { TaskIcon } from "../TaskIcon.tsx";
 import { useEditorActions } from "./context.ts";
@@ -120,19 +121,20 @@ export const LinkMenu = (props: EditableSiblingProps) => {
   const state = useHubState();
   const newPage = useNewPage();
   const { noteId } = useEditorActions();
+  const own = isHome(noteId) || isPlan(noteId) ? noteId.slice(noteId.indexOf(":") + 1) : noteId;
+  const here = isHome(noteId) ? own : isPlan(noteId) ? state.task.get(own)?.projectId : state.note.get(noteId)?.projectId;
+  const shown = useShownState(here);
   const insert = (ref: string, alias: string) => (tx: Transaction) => {
     referenceInsert(tx, { ref, alias: alias.replace(/[[\]|\n]/g, " ").trim() || "Untitled" });
     textInsert(tx, " ");
   };
   const choices = (query: string): ReadonlyArray<Choice> => {
     const typed = query.trim();
-    const own = isHome(noteId) || isPlan(noteId) ? noteId.slice(noteId.indexOf(":") + 1) : noteId;
-    const here = isHome(noteId) ? own : isPlan(noteId) ? state.task.get(own)?.projectId : state.note.get(noteId)?.projectId;
     // Before you type: what you wrote last, and what there is to do in this project.
     const results: ReadonlyArray<SearchResult & { readonly group?: string }> =
       typed === ""
         ? [
-            ...[...documentsOf(state).byId.values()]
+            ...[...documentsOf(shown).byId.values()]
               .filter(({ note }) => note.id !== own)
               .sort((a, b) => b.editedAt - a.editedAt)
               .slice(0, 4)
@@ -142,7 +144,7 @@ export const LinkMenu = (props: EditableSiblingProps) => {
               .slice(0, 6)
               .map((task) => ({ kind: "task" as const, id: task.id, title: task.title, projectId: task.projectId, place: task.place, group: "Tasks" })),
           ]
-        : search(state, typed, 12).filter((item) => item.id !== own).slice(0, 8);
+        : search(shown, typed, 12).filter((item) => item.id !== own).slice(0, 8);
     const found = results.map((item): Choice => {
       const task = item.kind === "task" ? state.task.get(item.id) : undefined;
       const project = state.project.get(item.projectId ?? "");

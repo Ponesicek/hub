@@ -110,6 +110,13 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.
 
+**Profiles** are a choice of projects to look at together. Their names are in the settings, and a project keeps the ids of its own in `profileIds`. They aren't a kind of record, because older versions would refuse one.
+
+- Which profile you see is a choice of the device (`profile.ts` in `apps/web`), and isn't synced.
+- `shownIn` (`domain/profiles.ts`) is the state without what the profile hides. Lists, counts and choices use it, through `useShownState`. What you open by its address or a link uses the whole state, so a link into a hidden project works.
+- Today's limit counts what the profile shows. Agents have no profile, so for them it counts everything.
+- Reminders and the bin ignore the profile.
+
 **Order.** A task has an `order` in its project or big task, and a `todayOrder` in Today. They're apart because positions of different projects can't be compared. A project's `sort` says what its Next list goes by. Ask `nextUp` or `sortTasks` (`domain/sorts.ts`) and not `order` for what comes first; your own order is kept and decides between equals. A sub-task goes by its big task, so sorting never changes the steps of a plan.
 
 **What Markdown stores for the hub's own things.** A line that is a task ends in its id (`- [ ] Text ^id`). The box is drawn from the task's state, so finishing a task never edits the document. A link is `[[id|Title]]`, `[[task:id|Title]]` or `[[project:id|Name]]`: the id finds it, and the hub shows today's name. `plainMarkdown` replaces all of this for export and for T3 Code. Backlinks are read from the texts and stored nowhere.
