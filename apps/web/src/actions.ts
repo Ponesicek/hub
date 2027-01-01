@@ -132,7 +132,7 @@ export const newDocument = (projectId: string | null, parentId: string | null = 
 
 /** A document's name and text as a new template, without its tasks. */
 export const saveAsTemplate = (note: Rec<"note">): void => {
-  hub.act(Rules.createNote(null, titleOf(note), asTemplate(noteBody(state(), note.id)), authorName(), now(), newId(), { template: true }), "Saved a template");
+  hub.act(Rules.createNote(null, titleOf(note), asTemplate(note, noteBody(state(), note.id)), authorName(), now(), newId(), { template: true, format: note.format }), "Saved a template");
   sayDone("Saved as a template");
 };
 

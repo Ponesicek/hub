@@ -87,6 +87,17 @@ describe("a shared document", () => {
       }
       for (const path of ["/api/export", `/api/files/${SHOWN}`]) assert.strictEqual((yield* get(path)).status, 401, path);
 
+      yield* push(Rules.createNote("cave", "Map & <b>", "<html lang=cs><h1 onclick=go()>Hi</h1><script>go()</script>", "PC", now, "map", { format: "html" }));
+      const map = yield* get(`/s/${(yield* run(Effect.flatMap(Home.Home, (home) => home.share("map")))).token}`);
+      assert.strictEqual(
+        map.text,
+        '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><title>Map &#38; &#60;b&#62;</title><html lang=cs><h1 onclick=go()>Hi</h1><script>go()</script>',
+      );
+      // Its scripts run, but never as the hub, and they reach nothing.
+      const policy = map.headers.get("content-security-policy") ?? "";
+      assert.match(policy, /^sandbox allow-scripts (?!.*allow-same-origin).*default-src 'none'/);
+      for (const source of ["'self'", "connect-src", "http", "*"]) assert.notInclude(policy, source);
+
       yield* push([{ kind: "note", id: "plan", fields: { deletedAt: now } }]);
       assert.strictEqual((yield* get(link)).status, 404);
       yield* push([{ kind: "note", id: "plan", fields: { deletedAt: null } }]);

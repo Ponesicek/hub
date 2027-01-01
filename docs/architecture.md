@@ -100,6 +100,7 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 - A page inside a document has its `parentId`. Two devices can each move a page into the other's; `parentOf` (`domain/notes.ts`) then breaks the circle at the same place everywhere.
 - A project's own page is the document `home:<project id>`, so that two devices can't each start one. It's in no list.
 - A document with `template` set is a text to start others from.
+- Its `format` says whether the text is Markdown or a whole HTML page. It's chosen when the document is made, because nothing turns one into the other. HTML has none of the hub's own marks in it, so use `plainText` and not `plainMarkdown` for a text that could be either.
 
 **Big tasks.** A task with a `parentId` is part of that task, and a task with parts is a big one. Nothing else marks it, so it stops being one when its last part leaves. There is one level. `domain/tasks.ts` answers every question about them, also when two devices put two tasks into each other.
 
@@ -207,6 +208,16 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 - `features/SourceEditor.tsx` edits the same text as plain Markdown, with CodeMirror. It's the way out if Plate fails on some device, and keeps nothing of its own.
 - The editor is large, so it loads when the hub is idle. Nothing outside `DocumentBody.tsx` may import it.
 
+### HTML documents
+
+An agent may have written an HTML document, or copied it from somewhere. So its scripts run, but in a site of its own that reaches nothing (`features/HtmlPage.tsx`).
+
+- The hub's own rules (`index.html`) forbid scripts in a page, and a page made from text in the hub would inherit them. So the frame is a file with rules of its own, `public/page.html`, which gets the text in a message and writes it into itself.
+- `sandbox="allow-scripts"` without `allow-same-origin` keeps it from your sign-in, and `default-src 'none'` from loading or sending anything. Never add either. `page.html` checks that it's kept apart before it takes a text.
+- Everything else may not be shown in a frame. `HubServer.ts` makes an exception for this one file.
+- A link in it asks the hub to open it. The frame can't open windows by itself, because Electron would open them without a click.
+- Without a connection there's no frame, since browsers don't ask a service worker for one like this. The page then shows without its scripts.
+
 ### Keys
 
 The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
@@ -225,6 +236,6 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 - A route that needs the key gets `needsKey` from `Http.ts`. Only `/mcp` has `needsAgent` instead, which also takes an agent's token. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
-- **A shared document** (`Share.ts`) is a page at the hub's own address, where you're signed in. So it has no scripts, all HTML in it is shown as text, and `Content-Security-Policy: sandbox` makes it a site of its own. What it shows is worked out again for every request: the current text and the pictures in it. The service worker leaves `/s/` alone, or a shared page would become what the app starts with.
+- **A shared document** (`Share.ts`) is a page at the hub's own address, where you're signed in. So `Content-Security-Policy: sandbox` makes it a site of its own. A Markdown one has no scripts, and all HTML in it is shown as text. In an HTML one scripts run, under the same rules as in the hub (`page.html`): it can't load or send anything. What it shows is worked out again for every request: the current text and the pictures in it. The service worker leaves `/s/` alone, or a shared page would become what the app starts with.
 - A computer never sends the key to an address it was told about before the server there has proved that it has it. The proof names the address. On Cloudflare that's the one in the URL, so a stranger's server can't pass on ours. A hub on a computer goes by the `Host` it's sent, and a proxy in front of it has to leave that as it is.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

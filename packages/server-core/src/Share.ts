@@ -27,6 +27,17 @@ const headers = {
   "x-robots-tag": "noindex",
 };
 
+/**
+ * For an HTML document. Its scripts run, because without them it's often empty. They're in a site of
+ * their own, as above, so they can't use your sign-in, and nothing can be loaded or sent.
+ * `page.html` in the web client has the same rules for the same page inside the hub.
+ */
+const pageHeaders = {
+  ...headers,
+  "content-security-policy":
+    "sandbox allow-scripts allow-popups allow-popups-to-escape-sandbox; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+};
+
 const STYLE = `
 :root{color-scheme:light dark;--fg:light-dark(#1b1c1f,#e8e9ec);--mid:light-dark(#5c5f66,#a3a6ae);--line:light-dark(#e3e4e8,#2c2e33);--bg:light-dark(#fff,#111214)}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.65 Inter,system-ui,sans-serif}
@@ -62,6 +73,15 @@ const page = (title: string, body: string, status = 200) =>
     `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><base target="_blank"><title>${escape(title)}</title><style>${STYLE}</style></head><body><main><h1>${escape(title)}</h1>${body}</main></body></html>`,
     { status, contentType: "text/html; charset=utf-8", headers },
   );
+/**
+ * An HTML document as its author wrote it, with what it may have left out. The browser puts these
+ * in its head, wherever that starts, and skips a second doctype.
+ */
+const wholePage = (title: string, html: string) =>
+  HttpServerResponse.text(
+    `<!doctype html>${/<meta[^>]+viewport/i.test(html) ? "" : '<meta name="viewport" content="width=device-width,initial-scale=1">'}${/<title[\s>]/i.test(html) ? "" : `<title>${escape(title)}</title>`}${html}`,
+    { contentType: "text/html; charset=utf-8", headers: pageHeaders },
+  );
 const gone = page("This link doesn’t work any more", "<p>Whoever gave it to you may have turned it off.</p>", 404);
 const noPicture = HttpServerResponse.empty({ status: 404, headers });
 
@@ -81,7 +101,7 @@ export const layer = HttpRouter.use(
       if (note === undefined || note.deletedAt !== null) return undefined;
       if (note.projectId !== null && (state.project.get(note.projectId)?.deletedAt ?? null) !== null) return undefined;
       const [newest] = currentVersions([...state.noteVersion.values()].filter((version) => version.noteId === noteId));
-      return { token, state, title: titleOf(note), body: newest?.body ?? "" };
+      return { token, state, title: titleOf(note), format: note.format, body: newest?.body ?? "" };
     });
 
     yield* router.add(
@@ -90,6 +110,7 @@ export const layer = HttpRouter.use(
       Effect.gen(function* () {
         const found = yield* shared;
         if (found === undefined) return gone;
+        if (found.format === "html") return wholePage(found.title, found.body);
         return page(found.title, toHtml(sharedMarkdown(found.state, found.body, (hash) => `/s/${found.token}/${hash}`)));
       }).pipe(Effect.catchTags({ SqlError: () => Effect.succeed(gone) })),
     );

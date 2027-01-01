@@ -1,4 +1,4 @@
-import type { Change, Handoff, Label, Models, Priority, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
+import type { Change, Handoff, Label, Models, NoteFormat, Priority, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
 import { SETTINGS_ID } from "@hub/contracts/model";
 
 import { parseCapture } from "./capture.ts";
@@ -450,9 +450,9 @@ export const createNote = (
   author: string,
   now: number,
   id = newId(),
-  { parentId = null, template = false }: { readonly parentId?: string | null; readonly template?: boolean } = {},
+  { parentId = null, template = false, format = "markdown" }: { readonly parentId?: string | null; readonly template?: boolean; readonly format?: NoteFormat } = {},
 ): Changes => [
-  { kind: "note", id, fields: { projectId, parentId, taskId: null, title, template, createdAt: now, deletedAt: null } },
+  { kind: "note", id, fields: { projectId, parentId, taskId: null, title, template, format, createdAt: now, deletedAt: null } },
   version({ noteId: id, parents: [], body, createdAt: now, author, superseded: false }),
 ];
 
@@ -466,6 +466,9 @@ export const saveNote = (
 ): Changes => [version({ noteId, parents, body, createdAt: now, author, superseded: false })];
 
 export const renameNote = (id: string, title: string): Changes => [{ kind: "note", id, fields: { title } }];
+
+/** For a document that has no text yet: nothing turns one kind of text into the other. */
+export const setNoteFormat = (id: string, format: NoteFormat): Changes => [{ kind: "note", id, fields: { format } }];
 
 const withPages = (state: HubState, id: string): ReadonlyArray<string> => [id, ...pagesInside(state, id).map((page) => page.id)];
 
@@ -515,7 +518,7 @@ const saveOwned = (
   const save = saveNote(id, parents, body, author, now);
   if (state.note.get(id)?.deletedAt === null) return save;
   return [
-    { kind: "note", id, fields: { ...owner, parentId: null, title: "", template: false, createdAt: now, deletedAt: null } },
+    { kind: "note", id, fields: { ...owner, parentId: null, title: "", template: false, format: "markdown", createdAt: now, deletedAt: null } },
     ...save,
   ];
 };

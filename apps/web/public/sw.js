@@ -52,6 +52,8 @@ self.addEventListener("fetch", (event) => {
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
   // A shared document isn't the app. Kept as a page, it would be what the app starts with.
   if (url.pathname.startsWith("/s/")) return;
+  // Nor is the frame around an HTML document.
+  if (request.destination === "iframe") return;
   if (request.method === "POST" && url.pathname === "/share") event.respondWith(receiveShare(request));
   else if (request.method !== "GET") return;
   else if (request.mode === "navigate") event.respondWith(fresh(request));

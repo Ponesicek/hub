@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { desktopPort } from "../scripts/dev-ports.ts";
 import * as Endpoint from "../apps/server/src/Endpoint.ts";
-import { createTask } from "../packages/domain/src/rules.ts";
+import { createNote, createTask } from "../packages/domain/src/rules.ts";
 import { makeClock } from "../packages/domain/src/clock.ts";
 import { emptyState, stamp } from "../packages/domain/src/state.ts";
 import { serveHub } from "./server.ts";
@@ -83,6 +83,17 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     expect(await ask("")).toBe(401);
     expect(await ask("https://evil.test/")).toBe(401);
     expect(await main.evaluate(async (url) => (await fetch(url, { method: "POST", body: "[]", headers: { "content-type": "application/json" } })).status, address)).toBe(200);
+  });
+
+  it("shows an HTML document, whose scripts run but can't ask the hub for anything", async () => {
+    const { accessKey } = JSON.parse(readFileSync(join(root, "data/identity.json"), "utf8")) as { accessKey: string };
+    const html = `<p id="found"></p><script>fetch("/api/whoami").then(() => "open", () => "closed").then((api) => (found.textContent = origin + " " + api))</script>`;
+    const records = stamp(createNote(null, "Map", html, "test", Date.now(), "map", { format: "html" }), makeClock("test"), Date.now());
+    await Endpoint.call(Endpoint.endpointOf(service())!, accessKey, "Push", { records });
+    await main.getByRole("link", { name: "Documents" }).first().click();
+    await main.locator("main [data-row]").filter({ hasText: "Map" }).click();
+    await expect.poll(() => main.frameLocator('iframe[title="Map"]').locator("#found").textContent()).toBe("null closed");
+    await main.getByRole("link", { name: "Inbox" }).first().click();
   });
 
   it("captures from the small window and hides it again", async () => {

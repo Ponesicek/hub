@@ -1,6 +1,6 @@
 import type { GoesUntil } from "@hub/contracts/model";
 
-import { nameOf, noteBody, plainMarkdown } from "./notes.ts";
+import { nameOf, noteBody, plainText } from "./notes.ts";
 import type { HubState, Rec } from "./state.ts";
 import { bigOf, openSubTasks, plainPlan, planOf } from "./tasks.ts";
 
@@ -30,6 +30,12 @@ export const documentsFor = (state: HubState, task: Rec<"task">): ReadonlyArray<
 export const textsFor = (state: HubState, task: Rec<"task">): ReadonlyArray<string> => {
   const big = bigOf(state, task);
   return [planOf(state, task), ...(big === undefined ? [] : [planOf(state, big)]), ...documentsFor(state, task).map((note) => noteBody(state, note.id))];
+};
+
+/** HTML goes between fences, which have to be longer than any in the text, so that it's clear where it ends. */
+const fenced = (html: string): string => {
+  const fence = "`".repeat(Math.max(2, ...[...html.matchAll(/`{3,}/g)].map(([run]) => run.length)) + 1);
+  return `${fence}html\n${html}\n${fence}`;
 };
 
 /** What the rest of a big task is about, for someone who does only one part. */
@@ -76,9 +82,9 @@ export const handoffMessage = (
     list("Pictures (local files):", pictures),
     big === undefined ? "" : around(big, plan(big)),
     ...documentsFor(state, task).map((note) => {
-      const text = plainMarkdown(state, noteBody(state, note.id), (hash) => documentPictures.get(hash)).trim();
+      const text = plainText(state, note, noteBody(state, note.id), (hash) => documentPictures.get(hash)).trim();
       const opening = note.id === task.noteId ? `This task comes from my document "${nameOf(state, note)}":` : `A document that belongs to this task, "${nameOf(state, note)}":`;
-      return text === "" ? "" : `${opening}\n\n${text}`;
+      return text === "" ? "" : `${opening}\n\n${note.format === "html" ? fenced(text) : text}`;
     }),
     background(project),
     ending(task, project),

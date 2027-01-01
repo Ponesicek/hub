@@ -1,7 +1,7 @@
 import { dayOf } from "@hub/domain/days";
 import { titleOf, type DocumentNode } from "@hub/domain/notes";
 import { useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Ellipsis, FileText, Files, Plus } from "lucide-react";
+import { ChevronRight, Ellipsis, FileCode, FileText, Files, Plus } from "lucide-react";
 import type { ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -89,6 +89,7 @@ export const DocumentTree = ({ nodes, depth = 0, readOnly = false }: TreeProps) 
   return nodes.map((node) => {
     const { note, pages, editedAt } = node;
     const title = titleOf(note);
+    const Icon = pages.length > 0 ? Files : note.format === "html" ? FileCode : FileText;
     const isFolded = closed.has(note.id);
     const toggle = () => {
       const next = new Set(closed);
@@ -102,7 +103,7 @@ export const DocumentTree = ({ nodes, depth = 0, readOnly = false }: TreeProps) 
           title={title}
           depth={depth}
           at={editedAt}
-          icon={pages.length === 0 ? <FileText size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" /> : <Files size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />}
+          icon={<Icon size={14} strokeWidth={1.75} className="shrink-0 text-fg-3" />}
           fold={
             pages.length > 0 && (
               <IconButton label={isFolded ? `Show the pages in ${title}` : `Hide the pages in ${title}`} size="icon-sm" aria-expanded={!isFolded} className="relative z-10 text-fg-4 aria-expanded:bg-transparent aria-expanded:text-fg-4" onClick={toggle}>

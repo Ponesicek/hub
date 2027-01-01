@@ -216,6 +216,23 @@ describe("the hub for agents", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("writes HTML documents, and keeps them HTML", () =>
+    Effect.gen(function* () {
+      const { use, refusal, state } = yield* makeAgent;
+      interface Doc { readonly id: string; readonly version: string; readonly text: string; readonly format: string }
+      const { id: project } = yield* use("create_project", { name: "Cave" });
+      const map = yield* use<Doc>("create_document", { title: "Map", format: "html", text: "<h1>Map</h1>", project });
+      assert.strictEqual(map.format, "html");
+      assert.include(yield* refusal("update_document", { id: map.id, append: "<p>More</p>" }), "HTML page");
+      yield* use("update_document", { id: map.id, text: "<h1>Bigger map</h1>", version: map.version });
+      assert.deepInclude(yield* use<Doc>("get_document", { id: map.id }), { format: "html", text: "<h1>Bigger map</h1>" });
+      assert.strictEqual((yield* state).note.get(map.id)?.format, "html");
+      assert.deepStrictEqual((yield* use<{ documents: Array<unknown> }>("get_project", { project })).documents, [{ id: map.id, title: "Map", format: "html" }]);
+      assert.strictEqual((yield* use<Doc>("create_document", { title: "Ideas", text: "Bats" })).format, "markdown");
+      yield* refusal("create_document", { title: "x", text: "x", format: "pdf" });
+    }).pipe(Effect.scoped),
+  );
+
   it.live("links a pull request, and only a real one", () =>
     Effect.gen(function* () {
       const { use, refusal, act } = yield* makeAgent;
