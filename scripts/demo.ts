@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { Change, Delta } from "../packages/contracts/src/model.ts";
 import { makeClock } from "../packages/domain/src/clock.ts";
 import { DAY_MS, dayOf } from "../packages/domain/src/days.ts";
+import { saveProfile } from "../packages/domain/src/profiles.ts";
 import * as Rules from "../packages/domain/src/rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "../packages/domain/src/state.ts";
 
@@ -156,6 +157,8 @@ label("art", "Art", "gold", null, ["torch", "done1"]);
 act(Rules.createLink(state(), "cave", { url: "https://freesound.org", title: "Sounds we may use" }, now));
 act(Rules.createLink(state(), "cave", { url: "https://www.redblobgames.com/articles/visibility/", title: "" }, now));
 act(Rules.editTask("torch", { documentIds: ["lantern"] }));
+act(saveProfile(state(), { id: "main", name: "Main" }, ["cave", "email", "server"]));
+act(saveProfile(state(), { id: "job", name: "Job" }, ["email", "server"]));
 
 const response = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
   method: "POST",

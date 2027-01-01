@@ -193,8 +193,9 @@ const countRequests = (to: string, asked: Array<string>, { asHost, keys = [] }: 
       }),
   ).pipe(Effect.map((server) => `http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`));
 
-/** Passes everything on to a hub, except for the question whether a task may start. */
-const refuseClaims = (to: string) =>
+type Trouble = "refuses" | "loses the answer" | undefined;
+/** Passes everything on to a hub, except for what it has trouble with. */
+const troubled = (to: string, troubleWith: (path: string, body: Buffer) => Trouble) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const { port } = new URL(to);
@@ -203,8 +204,10 @@ const refuseClaims = (to: string) =>
         request.on("data", (chunk: Buffer) => chunks.push(chunk));
         request.on("end", () => {
           const body = Buffer.concat(chunks);
-          if (body.includes("ClaimHandoff")) return response.writeHead(503).end();
+          const trouble = troubleWith(request.url ?? "", body);
+          if (trouble === "refuses") return response.writeHead(503).end();
           NodeHttp.request({ host: "127.0.0.1", port, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+            if (trouble === "loses the answer") return void answer.resume().on("end", () => response.destroy());
             response.writeHead(answer.statusCode ?? 502, answer.headers);
             answer.pipe(response);
           }).end(body);
@@ -763,7 +766,7 @@ describe("the first start", () => {
         const [pc, home] = yield* Effect.all([makeHub("pcpc"), makeHub("home")]);
         yield* pc.client.SaveDeviceSettings({ name: "PC", editorCommand: "", t3Command: t3.command, t3Model: "" });
         // Everything works there, except that it never says whether a task may start.
-        const url = yield* refuseClaims(home.url);
+        const url = yield* troubled(home.url, (_path, body) => (body.includes("ClaimHandoff") ? "refuses" : undefined));
         yield* pc.client.ConnectSync({ url, key: home.accessKey });
         const give = (hub: typeof pc, id: string, from: string | null) =>
           Effect.suspend(() => hub.act([...Rules.createTask(emptyState, { title: id, projectId: "cave" }, Date.now(), id), ...Rules.handOver(id, pc.deviceId, Date.now(), {}, from)]));
@@ -783,6 +786,64 @@ describe("the first start", () => {
         yield* home.act(Rules.createTask(emptyState, { title: "news", projectId: null }, Date.now(), "news"));
         yield* pc.until("its thread", (state) => state.task.get("waits")?.handoff?.status === "started");
         assert.strictEqual(t3.threads().length, 2);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "gives its home hub a new key, and the other computers go on once they have it",
+    () =>
+      Effect.gen(function* () {
+        const [pc, laptop, home] = yield* Effect.all([makeHub("pcpc"), makeHub("laptop"), makeHub("home")]);
+        let trouble: Trouble = "refuses";
+        const url = yield* troubled(home.url, (path) => (path === "/api/rotate-key" ? trouble : undefined));
+        yield* pc.client.ConnectSync({ url, key: home.accessKey });
+        yield* laptop.client.ConnectSync({ url: home.url, key: home.accessKey });
+        // The client that each hub came with stops working along with its first key.
+        const keyOf = (hub: typeof pc) => (JSON.parse(NodeFS.readFileSync(NodePath.join(hub.directory, "identity.json"), "utf8")) as { accessKey: string }).accessKey;
+        const at = (hub: typeof pc) => ({ port: Number(new URL(hub.url).port) });
+        const ask = <A>(hub: typeof pc, tag: string, payload: unknown = null) => Effect.promise(() => Endpoint.call<A>(at(hub), keyOf(hub), tag, payload));
+        const rotate = (key: string, hub = pc) =>
+          Effect.promise(() =>
+            Endpoint.ask(at(hub), { path: "/api/rotate-key", method: "POST", headers: { authorization: `Bearer ${keyOf(hub)}`, "content-type": "application/json" }, body: JSON.stringify({ key }) }),
+          );
+        interface Status { readonly state: string; readonly asksForKey: boolean }
+        const waitFor = (hub: typeof pc, test: (status: Status) => boolean) =>
+          Effect.suspend(() => ask<Status>(hub, "GetSyncStatus")).pipe(
+            Effect.filterOrFail(test, (status) => new Error(JSON.stringify(status))),
+            Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 80 }),
+          );
+
+        // When the home hub can't be asked, nothing changes anywhere.
+        const refused = yield* rotate("x".repeat(43));
+        assert.strictEqual(refused.status, 502);
+        assert.include((JSON.parse(refused.text) as { message: string }).message, "Couldn't reach your hub");
+        assert.deepStrictEqual([keyOf(pc), keyOf(home)], [pc.accessKey, home.accessKey]);
+
+        // It did change, and only its answer got lost.
+        trouble = "loses the answer";
+        assert.strictEqual((yield* rotate("x".repeat(43))).status, 204);
+        assert.strictEqual(keyOf(pc), "x".repeat(43));
+        assert.notStrictEqual(keyOf(home), home.accessKey);
+        assert.strictEqual(yield* ask(pc, "GetPhoneLink"), `${url}/#key=${keyOf(home)}`);
+        yield* ask(pc, "Push", { records: stamp(Rules.createTask(emptyState, { title: "Bats", projectId: null }, Date.now(), "bats"), makeClock("test"), Date.now()) });
+        yield* Effect.suspend(() => ask(home, "Pull", { since: 0, withHistory: false })).pipe(
+          Effect.filterOrFail((page) => JSON.stringify(page).includes("Bats")),
+          Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 80 }),
+        );
+
+        // Saving something makes the laptop look, and it isn't let in any more.
+        yield* laptop.act(Rules.createTask(emptyState, { title: "Waits", projectId: null }, Date.now(), "waits"));
+        yield* waitFor(laptop, ({ asksForKey }) => asksForKey);
+        assert.isFalse((yield* laptop.state).task.has("bats"));
+        const signedOut = yield* rotate("y".repeat(43), laptop);
+        assert.include((JSON.parse(signedOut.text) as { message: string }).message, "has another key by now");
+        assert.strictEqual(keyOf(laptop), laptop.accessKey);
+        assert.strictEqual((yield* Effect.flip(laptop.client.EnterKey({ key: home.accessKey }))).message, "Your hub didn't accept this key.");
+        yield* laptop.client.EnterKey({ key: ` ${keyOf(home)} ` });
+        yield* laptop.until("what it missed", (state) => state.task.has("bats"));
+        yield* waitFor(laptop, ({ state, asksForKey }) => state === "synced" && !asksForKey);
+        assert.include(JSON.stringify(yield* ask(home, "Pull", { since: 0, withHistory: false })), "Waits");
       }).pipe(Effect.scoped),
     30_000,
   );

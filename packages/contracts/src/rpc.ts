@@ -105,6 +105,8 @@ export const SyncStatus = Schema.Struct({
   updates: Schema.Boolean,
   /** That hub has other data than this computer, and someone has to say what should happen. */
   asksAboutData: Schema.Boolean,
+  /** That hub doesn't accept the key that this computer has, and someone has to enter its new one. */
+  asksForKey: Schema.Boolean,
   /** It's on Cloudflare, so a computer with its token puts new versions there. */
   onCloudflare: Schema.Boolean,
   /** It has an address of its own choosing, such as your domain, and `url` is that one. */
@@ -308,6 +310,8 @@ export const DeviceRpcs = RpcGroup.make(
   }),
   /** Answers `asksAboutData` for the hub that is connected already. */
   Rpc.make("ChooseData", { payload: { choice: DataChoice }, error: deviceError }),
+  /** The home hub has a new key. Nothing else about the connection changes. */
+  Rpc.make("EnterKey", { payload: { key: Schema.String }, error: deviceError }),
   Rpc.make("DisconnectSync", { error: deviceError }),
   Rpc.make("ListCloudflareAccounts", {
     payload: { token: Schema.String },

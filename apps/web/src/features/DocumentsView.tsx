@@ -10,7 +10,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { newDocument, removeDocument } from "../actions.ts";
-import { useHubState } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
 import { useKeys } from "../ui/keys.ts";
 import { DocumentRow, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
@@ -18,7 +18,7 @@ import { Empty, Group, Page, PageTitle } from "./Page.tsx";
 
 /** Every document in the hub: first those outside a project, then project by project. */
 export const DocumentsView = () => {
-  const state = useHubState();
+  const state = useShownState();
   const open = useOpenDocument();
   const { byProject, byId } = useMemo(() => documentsOf(state), [state]);
   const templates = useMemo(() => templatesOf(state), [state]);

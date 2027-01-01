@@ -23,7 +23,7 @@ const WITHOUT_BODY = new Set([204, 205, 304]);
  * frame of another site may send any. Only the page it comes from is known, and a site can't claim to
  * be another one there. So only our own page gets the cookie, and an origin for the service to check.
  */
-export const answerFrom = (url: string, target: () => Target) => {
+export const answerFrom = (url: string, target: () => Target, signInAgain: (refused: string) => Promise<boolean>) => {
   const own = new URL(url);
   return async (request: Request): Promise<Response> => {
     const asked = new URL(request.url);
@@ -38,8 +38,10 @@ export const answerFrom = (url: string, target: () => Target) => {
     }
     const hasBody = request.method !== "GET" && request.method !== "HEAD";
     const body = hasBody ? new Uint8Array(await request.arrayBuffer()) : undefined;
+    let session = "";
     const ask = () => {
-      const { endpoint, session } = target();
+      const { endpoint } = target();
+      ({ session } = target());
       const cookie = isOwnPage ? { cookie: `hub_session=${session}` } : {};
       return Endpoint.open(endpoint, { path: asked.pathname + asked.search, method: request.method, headers: { ...headers, ...cookie }, body });
     };
@@ -54,7 +56,12 @@ export const answerFrom = (url: string, target: () => Target) => {
       }
     };
     try {
-      const answer = await askAgain(Date.now() + PATIENCE_MS);
+      let answer = await askAgain(Date.now() + PATIENCE_MS);
+      // It was refused before anything happened, so asking again is safe for writing too.
+      if (answer.statusCode === 401 && isOwnPage && (await signInAgain(session))) {
+        answer.resume();
+        answer = await askAgain(Date.now() + PATIENCE_MS);
+      }
       const status = answer.statusCode ?? 502;
       const given = new Headers();
       for (const [name, value] of Object.entries(answer.headers)) {

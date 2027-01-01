@@ -22,6 +22,7 @@ import { Page, PageTitle } from "./Page.tsx";
 import { Domain } from "./Domain.tsx";
 import { Machines } from "./Machines.tsx";
 import { Phone } from "./Phone.tsx";
+import { EnterKey, RotateKey } from "./RotateKey.tsx";
 import { Row } from "./SettingsRow.tsx";
 import { Shared } from "./ShareDialog.tsx";
 
@@ -207,6 +208,7 @@ const HomeHub = ({ onAddress }: { readonly onAddress: (url: string | null) => vo
   const [connects, setConnects] = useState(false);
   const [asksToken, setAsksToken] = useState(false);
   const [asksDomain, setAsksDomain] = useState(false);
+  const [asksKey, setAsksKey] = useState(false);
   const refresh = useCallback(() => hub.call((rpc) => rpc.GetSyncStatus()).then((found) => {
     setStatus(found);
     onAddress(found.url);
@@ -275,6 +277,21 @@ const HomeHub = ({ onAddress }: { readonly onAddress: (url: string | null) => vo
         <div className="px-4 py-3.5">
           <ChooseData choose={(choice) => hub.call((rpc) => rpc.ChooseData({ choice }))} onDone={() => void refresh().catch(sayProblem)} />
         </div>
+      )}
+      {status.asksForKey && (
+        <Row label="Does your hub have a new key?" hint="The device that made it shows it once. A computer that’s still connected copies it for you, here in Settings.">
+          <Button variant="outline" onClick={() => setAsksKey(true)}>Enter the new key</Button>
+          {asksKey && (
+            <EnterKey
+              onClose={() => setAsksKey(false)}
+              onDone={() => {
+                setAsksKey(false);
+                say("Connected again");
+                refresh().then(() => hub.call((rpc) => rpc.GetPhoneLink())).then(setLink).catch(sayProblem);
+              }}
+            />
+          )}
+        </Row>
       )}
       <Row label="Your phone" hint="Shows a code to scan.">
         {/* Asks again, because the hub looks who is at your domain now before it makes a link there. */}
@@ -516,6 +533,8 @@ export const SettingsView = () => {
   // Both change here, and the parts below show addresses that depend on them.
   const [setup, setSetup] = useState<Setup | null>(null);
   const [home, setHome] = useState<string | null | undefined>(undefined);
+  // What shows the key or who has it has to ask again after a new one.
+  const [keys, setKeys] = useState(0);
   return (
     <Page title={<PageTitle>Settings</PageTitle>}>
       <div className="mx-auto max-w-160 px-6 pt-8 pb-16 max-md:px-4 max-md:pt-5">
@@ -536,13 +555,13 @@ export const SettingsView = () => {
         {connection === "online" && <Group title="Machines" hint="The computers that run your hub. T3 Code can work on each of them."><Machines /></Group>}
         {server?.kind === "device" && connection === "online" && (
           <>
-            <Group {...(isHere ? { title: "This computer" } : { title: server.name, hint: "You’re looking at the hub on that computer, so these settings are about it." })}><ThisComputer /><Reach setup={setup} setSetup={setSetup} /></Group>
-            <Group title="Your home hub" hint="Your phone and all your computers sync with it. It can be on Cloudflare, or on a computer of yours that stays on."><HomeHub onAddress={setHome} /></Group>
+            <Group {...(isHere ? { title: "This computer" } : { title: server.name, hint: "You’re looking at the hub on that computer, so these settings are about it." })}><ThisComputer /><Reach key={keys} setup={setup} setSetup={setSetup} /></Group>
+            <Group title="Your home hub" hint="Your phone and all your computers sync with it. It can be on Cloudflare, or on a computer of yours that stays on."><HomeHub key={keys} onAddress={setHome} /></Group>
           </>
         )}
         {connection === "online" && (
           <Group title="Agents" hint="Claude, Codex and others can use your tasks, projects and documents over MCP. Give them this address; the hub then asks you.">
-            {server?.kind === "cloud" ? <CloudAgents /> : <Agents addresses={setup === null || home === undefined ? null : agentAddresses(setup, home)} />}
+            {server?.kind === "cloud" ? <CloudAgents key={keys} /> : <Agents key={keys} addresses={setup === null || home === undefined ? null : agentAddresses(setup, home)} />}
           </Group>
         )}
         {connection === "online" && <Group title="Shared documents"><Shared key={home ?? ""} /></Group>}
@@ -552,6 +571,7 @@ export const SettingsView = () => {
         </Group>
         <Group title="More">
           <Row label="Bin" hint="What you deleted in the last 30 days."><Link to="/bin" className={buttonVariants({ variant: "outline" })}>Open</Link></Row>
+          {connection === "online" && <RotateKey server={server} onDone={() => setKeys((count) => count + 1)} />}
           {desktop === undefined && (
             <Row label="Sign out" hint="Removes the hub’s copy from this browser.">
               <Button variant="outline" onClick={() => void hub.signOut().then(() => window.location.replace("/"))}>Sign out</Button>

@@ -62,6 +62,7 @@ export const keys = define({
   goProjects: { hotkey: hotkey(["G", "P"]), name: "Projects" },
   goDocuments: { hotkey: hotkey(["G", "D"]), name: "Documents" },
   goSettings: { hotkey: hotkey(["G", "S"]), name: "Settings" },
+  goProfile: { hotkey: hotkey(["G", "F"]), name: "Another profile" },
   goQuestion: { hotkey: hotkey(["G", "Q"]), name: "Where did you stop?" },
   back: { hotkey: "Control+O", name: "Back", notInFields: true },
   forward: { hotkey: "Control+I", name: "Forward", notInFields: true },

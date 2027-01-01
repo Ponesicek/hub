@@ -1,7 +1,8 @@
+import { profilesOf } from "@hub/domain/profiles";
 import { bigOf, type Status } from "@hub/domain/tasks";
 import { search, visibleProjects, type SearchResult } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Moon, Play, Plus, Send, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
+import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Layers, Moon, Play, Plus, Send, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -11,10 +12,12 @@ import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, Comma
 
 import { carryOn, dialog, drop, newDocument, openProjectFolder, openPrompt, resume } from "../actions.ts";
 import { useHubState, useServer } from "../hub.ts";
+import { useProfile, useShownState } from "../profile.ts";
 import { currentId } from "../ui/cursor.ts";
 import { useKeys, type KeyId } from "../ui/keys.ts";
 import { makeCell } from "../ui/store.ts";
 import { undoLast } from "../ui/toast.ts";
+import { useShowProfile } from "./Profiles.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
 import { useTaskActions } from "./TaskMenu.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
@@ -33,7 +36,9 @@ interface Entry {
 }
 
 const useCommands = (): ReadonlyArray<Entry> => {
-  const state = useHubState();
+  const state = useShownState();
+  const profile = useProfile();
+  const showProfile = useShowProfile();
   const server = useServer();
   const navigate = useNavigate();
   return useMemo(() => {
@@ -57,6 +62,10 @@ const useCommands = (): ReadonlyArray<Entry> => {
       command("Bin", <Trash2 />, () => void navigate({ to: "/bin" })),
       command("Undo", <Undo2 />, undoLast, "undo"),
       command("Keyboard", <Keyboard />, () => dialog.set({ type: "keys" }), "help"),
+      ...(profile === undefined ? [] : [command("Show all projects", <Layers />, () => showProfile(null), "goProfile")]),
+      ...profilesOf(state).filter(({ id }) => id !== profile?.id).map(({ id, name }) => command(`Show profile ${name}`, <Layers />, () => showProfile(id))),
+      ...(profile === undefined ? [] : [command(`Edit profile ${profile.name}`, <Layers />, () => dialog.set({ type: "profile", profileId: profile.id }))]),
+      command("New profile", <Layers />, () => dialog.set({ type: "profile" })),
       ...visibleProjects(state).flatMap((project) => [
         ...(project.status === "dropped"
           ? []
@@ -71,11 +80,12 @@ const useCommands = (): ReadonlyArray<Entry> => {
           : command(`Start again ${project.name}`, <Play />, () => resume(project)),
       ]),
     ];
-  }, [state, navigate, server]);
+  }, [state, profile, showProfile, navigate, server]);
 };
 
 const PaletteContent = () => {
   const state = useHubState();
+  const shown = useShownState();
   const navigate = useNavigate();
   const openTask = useOpenTask();
   const commands = useCommands();
@@ -105,7 +115,7 @@ const PaletteContent = () => {
       else if (result.kind === "project") void navigate({ to: "/projects/$projectId", params: { projectId: result.id } });
       else void navigate({ to: "/documents/$noteId", params: { noteId: result.id } });
     };
-    const matches = search(state, query).map((result): Entry => {
+    const matches = search(shown, query).map((result): Entry => {
       const project = state.project.get(result.projectId ?? "");
       const place = result.place as Status;
       const found = result.kind === "task" ? state.task.get(result.id) : undefined;
@@ -124,7 +134,7 @@ const PaletteContent = () => {
     return (isCommand ? [{ heading: "Commands", entries: matching.slice(0, 6) }, results] : [results, { heading: "Commands", entries: matching.slice(0, 4) }]).filter(
       (group) => group.entries.length > 0,
     );
-  }, [query, commands, state, navigate, openTask, actionsFor, task]);
+  }, [query, commands, state, shown, navigate, openTask, actionsFor, task]);
 
   return (
     // Our own search already ranks across names, details and documents, so the list keeps its order.

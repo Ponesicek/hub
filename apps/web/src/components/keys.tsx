@@ -32,7 +32,7 @@ const groups: ReadonlyArray<readonly [title: string, ids: ReadonlyArray<KeyId>]>
   ["Tasks", ["done", "cancel", "today", "start", "t3", "t3Worktree", "t3Full", "t3FullWorktree", "putBack", "project", "into", "fold", "moveDown", "moveUp", "labels", "priority", "date", "edit", "remove", "newTask"]],
   ["Inbox", ["accept", "note"]],
   ["Documents and projects", ["newDocument", "switchTab", "board", "nextLabel", "lineToTask"]],
-  ["Go to", ["goToday", "goInbox", "goProjects", "goDocuments", "goSettings", "goQuestion", "back", "forward"]],
+  ["Go to", ["goToday", "goInbox", "goProjects", "goDocuments", "goSettings", "goProfile", "goQuestion", "back", "forward"]],
   ["Everywhere", ["search", "resultDown", "resultUp", "capture", "prompt", "undo", "help"]],
 ];
 

@@ -1,5 +1,7 @@
+import { suggestProject } from "@hub/domain/capture";
 import { dayOf } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
+import type { HubState } from "@hub/domain/state";
 import { inboxView, isOldInboxTask, taskAttachments, visibleProjects, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { Bot, Calendar, FileText, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -11,8 +13,9 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { cancel, dialog, finish, handOver, remove, start, suggestionFor, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
+import { cancel, dialog, finish, handOver, remove, start, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
 import { keysAreTaken, useKeys, useNumbers, type Binding } from "../ui/keys.ts";
@@ -50,8 +53,8 @@ const List = ({ tasks, current, onPick }: ListProps) => {
 };
 
 /** Decides about one task. The keys do the same as the buttons. */
-const useDecisions = (task: TaskRec | undefined) => {
-  const suggested = useMemo(() => (task === undefined ? undefined : suggestionFor(task)), [task]);
+const useDecisions = (task: TaskRec | undefined, shown: HubState) => {
+  const suggested = useMemo(() => (task === undefined ? undefined : suggestProject(shown, `${task.title} ${task.details}`)), [task, shown]);
   if (task === undefined) return undefined;
   return {
     suggested,
@@ -141,9 +144,10 @@ const Triage = ({ task, projects, decide }: TriageProps) => {
 /** A queue on the left and one task at a time on the right. Whatever you decide brings up the next one. */
 export const InboxView = () => {
   const state = useHubState();
+  const shown = useShownState();
   const today = useToday();
   const { tasks, hidden } = useMemo(() => inboxView(state, today), [state, today]);
-  const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
+  const projects = useMemo(() => visibleProjects(shown).filter((project) => project.status !== "dropped"), [shown]);
   const all = [...tasks, ...hidden];
   // The place in the list is kept too: once you've decided about a task, the one after it takes its place.
   const [picked, setPicked] = useState({ id: "", index: 0, isHidden: false });
@@ -157,7 +161,7 @@ export const InboxView = () => {
     document.querySelector(`[data-pick="${task.id}"]`)?.scrollIntoView({ block: "nearest" });
   };
   const index = all.findIndex((task) => task.id === current?.id);
-  const decide = useDecisions(current);
+  const decide = useDecisions(current, shown);
 
   const decisions: ReadonlyArray<Binding> =
     decide === undefined

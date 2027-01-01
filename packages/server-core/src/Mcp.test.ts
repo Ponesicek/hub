@@ -41,7 +41,7 @@ interface Line {
 const makeAgent = Effect.gen(function* () {
   const host = Layer.mergeAll(
     Layer.succeed(Server, { kind: "cloud", deviceId: null, name: Effect.succeed("Test"), accessKey: Redacted.make(KEY) }),
-    Layer.succeed(Announcer, { announce: () => Effect.void }),
+    Layer.succeed(Announcer, { announce: () => Effect.void, hangUp: Effect.void }),
     SqliteClient.layer({ filename: ":memory:" }),
     ObjectStore.layerMemory,
     FetchHttpClient.layer,

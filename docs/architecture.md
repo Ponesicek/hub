@@ -75,6 +75,7 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 - An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login.
 - The updater starts the new version before the old one has closed. So `main.ts` closes the app's side first, and on Windows the service too, whose files couldn't be replaced, and `Updates.quit` gives up the lock that allows only one app.
 - The background hub isn't updated by itself. The new app replaces it when it starts, as above.
+- A hub from `install.sh` has no app, so it updates itself (`SelfUpdate.ts`). It follows the home hub's version (`Sync.homeVersions`): an older one would drop new fields, and a newer one couldn't sync. Each version has a folder in `~/.local/share/hub/versions`, and `current` leads to the one that's used. The service downloads the new one, waits until no task is being started, and runs `hub update`, which ends it. If the new one doesn't start, that goes back, and `skipped` keeps the service from trying it again.
 - The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
 - Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
 
@@ -110,6 +111,13 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 **Canceled tasks.** A canceled task has the place `done`, and a `canceledAt` that equals its `doneAt`. A place of its own would be a new value, which versions before 9 refuse; they show it as done instead. It also means that everything that asks whether a task is still open needs nothing extra. Ask `isCanceled` (`domain/state.ts`) or `statusOf` where the difference matters: it's no work that was done, so history, labels and big tasks don't count it.
 
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.
+
+**Profiles** are a choice of projects to look at together. Their names are in the settings, and a project keeps the ids of its own in `profileIds`. They aren't a kind of record, because older versions would refuse one.
+
+- Which profile you see is a choice of the device (`profile.ts` in `apps/web`), and isn't synced.
+- `shownIn` (`domain/profiles.ts`) is the state without what the profile hides. Lists, counts and choices use it, through `useShownState`. What you open by its address or a link uses the whole state, so a link into a hidden project works.
+- Today's limit counts what the profile shows. Agents have no profile, so for them it counts everything.
+- Reminders and the bin ignore the profile.
 
 **Order.** A task has an `order` in its project or big task, and a `todayOrder` in Today. They're apart because positions of different projects can't be compared. A project's `sort` says what its Next list goes by. Ask `nextUp` or `sortTasks` (`domain/sorts.ts`) and not `order` for what comes first; your own order is kept and decides between equals. A sub-task goes by its big task, so sorting never changes the steps of a plan.
 
@@ -224,6 +232,11 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`). Its name has the port in it, because browsers share cookies between the ports of a host and several hubs may run on one.
+- **A new key** (`/api/rotate-key`) signs out everyone but the one who asks, because cookies and agents' tokens are made with the key. The answer has the new cookie. `Auth` knows the key that counts now; `accessKey` in `Server` and `DeviceConfig` is only the one from the start.
+  - A computer writes it to `identity.json`. A Worker can't change its own secret, so there it's in the database, together with a fingerprint of the `HUB_KEY` it replaced. Once `HUB_KEY` is another one, that counts again.
+  - Whoever asks chooses the key. If the answer gets lost, they can still find out whether the key counts, and get in with it. A computer keeps the one for its home hub in `sync.nextKey` until it knows.
+  - A connected computer changes its home hub's key first and its own after that. Without an answer from there, nothing changes.
+  - The server then ends every live connection, so the others notice at once. The desktop app reads `identity.json` again when its cookie is refused.
 - A route that needs the key gets `needsKey` from `Http.ts`. Only `/mcp` has `needsAgent` instead, which also takes an agent's token. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
