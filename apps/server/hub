@@ -1,0 +1,12 @@
+#!/bin/sh
+# Starts the hub that this file belongs to. `install.sh` links to it as `hub`.
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+# Asked from the home folder, because version managers give a project's folder another Node. Its real
+# place is used, and not the version manager's, so that systemd sees the hub's own process.
+node=$(cd && node -p 'Number.parseInt(process.versions.node) >= 24 ? process.execPath : ""' 2>/dev/null) || node=
+if [ -z "$node" ]; then
+  echo "Hub needs Node 24 or newer, and \`node\` isn't that here. See https://nodejs.org" >&2
+  exit 1
+fi
+exec "$node" "$here/server/bin.mjs" "$@"

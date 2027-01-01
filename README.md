@@ -20,6 +20,23 @@ The app looks for a new version when it starts and every six hours, and download
 
 If your hub is on Cloudflare, the new version goes there by itself after the restart.
 
+### On a server, without the app
+
+A Linux computer without a screen can be one of your machines too, so that tasks go to T3 Code there. It needs [Node](https://nodejs.org) 24 or newer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Ponesicek/hub/main/install.sh | sh
+hub up https://<your hub>
+```
+
+`hub up` asks for the hub's key, which **Copy key** in Settings gives you on a computer that's connected. The hub then runs in the background, from login on. Run `loginctl enable-linger` once, so that it also runs while nobody is logged in.
+
+It opens port 4790 for that computer only, and prints a link to it. To choose the folders of your projects there, open that link through SSH: `ssh -L 4790:127.0.0.1:4790 <the server>`.
+
+It updates itself to the version of the hub that it's connected to. `hub update` installs the newest one now, and `hub update 0.5.0` a certain one. If a version doesn't start, the one before it comes back. `hub --help` lists the rest.
+
+To remove it, run `systemctl --user disable --now hub-background`, and delete `~/.local/share/hub`, `~/.local/bin/hub` and `~/.config/systemd/user/hub-background.service`. Your data stays in `~/.hub`.
+
 ## Run it from the source
 
 You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io).
@@ -34,6 +51,7 @@ Installers end up in `apps/desktop/release`:
 ```sh
 pnpm dist:linux   # an AppImage
 pnpm dist:win     # a Windows installer (on Linux this needs Wine)
+pnpm dist:service # the service alone, in apps/server/release
 ```
 
 The first time, the hub asks where it should be: only on this computer, on Cloudflare, connected to one you already have, or hosted here for your other devices. Settings has the same choices later.
@@ -48,12 +66,7 @@ The service opens no port. Your browser and agents need one, so **Browser and ag
 
 On Linux, in the background, this is a systemd user service, `hub-background`; `journalctl --user -u hub-background` shows its log. Otherwise the log is `service.log` in the data folder. On Windows, running in the background needs the installed app.
 
-Without the desktop app, answer the same questions in a terminal:
-
-```sh
-pnpm build
-node apps/server/dist/bin.mjs setup     # start, stop and status are there too
-```
+Without the desktop app, `hub setup` asks the same questions in a terminal ([install it](#on-a-server-without-the-app) first). `hub start`, `hub stop` and `hub status` are there too. From the source that's `pnpm build`, and then `node apps/server/dist/bin.mjs setup`.
 
 ### If Ctrl Shift Space does nothing
 
@@ -170,7 +183,7 @@ Cloudflare's free plan holds 5 GB, with your pictures and backups.
 
 ### Or on a computer of your own
 
-This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
+This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `hub setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
 
 The hub then has an address with HTTPS that only your tailnet can open. Whoever has the key can also run programs on that computer, because the key opens Settings.
 
@@ -186,6 +199,7 @@ node scripts/demo.ts .data   # example projects
 pnpm check        # types, lint and tests
 pnpm build && pnpm e2e           # a day of use in a real Chrome
 pnpm build && pnpm e2e:service   # the service; also works on Windows
+pnpm dist:service && pnpm e2e:install   # install.sh and its updates, on Linux
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
 pnpm cloud:dev    # the hub in Cloudflare's runtime, on this computer
 ```
