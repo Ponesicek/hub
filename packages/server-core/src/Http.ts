@@ -26,9 +26,26 @@ export const credentialsOf = (request: HttpServerRequest.HttpServerRequest): Cre
   cookie: sessionFrom(request.cookies, request.headers["host"]),
 });
 
+const signedOut = HttpServerResponse.jsonUnsafe({ error: "signed-out" }, { status: 401 });
+
+/**
+ * For routes that need the key or the cookie. It belongs to the route and doesn't look at the
+ * address: the router also finds `/API/export` and `/%61pi/export`, so comparing text lets those in.
+ */
+export const needsKey = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const auth = yield* Auth;
+    return (handler) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        return (yield* auth.isAllowed(credentialsOf(request))) ? yield* handler : signedOut;
+      });
+  }),
+).layer;
+
 const openPaths = new Set(["/api/health", "/api/session"]);
 
-/** Every `/api` path needs the key or the cookie, including ones added later. */
+/** A second check, for a route under `/api` that someone adds without `needsKey`. */
 const guard = HttpRouter.middleware(
   Effect.gen(function* () {
     const auth = yield* Auth;
@@ -37,7 +54,7 @@ const guard = HttpRouter.middleware(
         const request = yield* HttpServerRequest.HttpServerRequest;
         const path = request.url.split("?")[0] ?? "/";
         if (path.startsWith("/api/") && !openPaths.has(path) && !(yield* auth.isAllowed(credentialsOf(request)))) {
-          return HttpServerResponse.jsonUnsafe({ error: "signed-out" }, { status: 401 });
+          return signedOut;
         }
         if (Number(request.headers["content-length"] ?? 0) > MAX_BODY_BYTES) {
           return HttpServerResponse.jsonUnsafe({ error: "too-large" }, { status: 413 });
@@ -201,4 +218,8 @@ const rpc = RpcServer.layerHttp({
 }).pipe(Layer.provide(RpcSerialization.layerJson));
 
 /** All of the hub's HTTP routes except the live socket, which each host opens in its own way. */
-export const layer = Layer.mergeAll(rpc, session, files, exporting, health, whoami).pipe(Layer.provide(guard));
+export const layer = Layer.mergeAll(
+  Layer.mergeAll(rpc, files, exporting, whoami).pipe(Layer.provide(needsKey)),
+  session,
+  health,
+).pipe(Layer.provide(guard));

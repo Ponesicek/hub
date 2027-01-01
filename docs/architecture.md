@@ -145,6 +145,6 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`). Its name has the port in it, because browsers share cookies between the ports of a host and several hubs may run on one.
-- `Http.ts` guards every path under `/api`, so a new route is closed until someone opens it.
+- A route that needs the key gets `needsKey` from `Http.ts`. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - Pictures are recognised by their content and served in a sandbox.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

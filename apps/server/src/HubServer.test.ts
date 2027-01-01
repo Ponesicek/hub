@@ -244,6 +244,19 @@ describe("a hub on a computer", () => {
   );
 });
 
+describe("letting someone in", () => {
+  it.live("needs the key, however the address is written", () =>
+    Effect.gen(function* () {
+      const { url, accessKey } = yield* makeHub("pcpc");
+      const status = (path: string, headers: Record<string, string> = {}) => Effect.promise(async () => (await fetch(url + path, { headers })).status);
+      for (const path of ["/api/live", "/API/live", "/%61pi/live", "/API/export"]) {
+        assert.strictEqual(yield* status(path), 401, path);
+      }
+      assert.strictEqual(yield* status("/API/export", { authorization: `Bearer ${accessKey}` }), 200);
+    }).pipe(Effect.scoped),
+  );
+});
+
 describe("starting on one data folder", () => {
   it.live("refuses a second hub, but not a lock left by a killed one", () =>
     Effect.gen(function* () {

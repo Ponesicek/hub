@@ -1,3 +1,4 @@
+import { needsKey } from "@hub/server-core/Http";
 import { Announcer } from "@hub/server-core/Server";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -38,4 +39,4 @@ export const layerRoute = HttpRouter.use(
       }).pipe(Effect.scoped, Effect.catchTags({ HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })), SocketError: () => Effect.succeed(HttpServerResponse.empty()) })),
     );
   }),
-);
+).pipe(Layer.provide(needsKey));
