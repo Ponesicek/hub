@@ -1,9 +1,10 @@
 import { Delta, kinds, type Change, type Kind } from "@hub/contracts/model";
-import type { Backup } from "@hub/contracts/rpc";
+import { OtherHub, type Backup } from "@hub/contracts/rpc";
 import { DAY_MS } from "@hub/domain/days";
 import { currentVersions, noteVersions } from "@hub/domain/notes";
 import { saveNote } from "@hub/domain/rules";
 import { applyDeltas, emptyReplica, type HubState } from "@hub/domain/state";
+import { keptPictures } from "@hub/domain/views";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -13,6 +14,7 @@ import * as Schema from "effect/Schema";
 import type { SqlError } from "effect/sql/SqlError";
 import { gunzipSync, gzipSync, strFromU8, strToU8 } from "fflate";
 
+import { Identity } from "./Identity.ts";
 import { ObjectStore, type ObjectStoreError } from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
 import { Server } from "./Server.ts";
@@ -30,7 +32,7 @@ export class BackupUnreadable extends Schema.TaggedError<BackupUnreadable>()("Ba
 }
 
 const BackupFile = Schema.fromJsonString(
-  Schema.Struct({ version: Schema.Literal(1), records: Schema.Array(Delta) }),
+  Schema.Struct({ version: Schema.Literal(1), hubId: Schema.optionalKey(Schema.NullOr(Schema.String)), records: Schema.Array(Delta) }),
 );
 
 /** What a backup brings back as it was. Every kind is here, so that a new one can't be forgotten. */
@@ -57,8 +59,9 @@ export class Maintenance extends Context.Service<
   {
     readonly listBackups: Effect.Effect<ReadonlyArray<Backup>, Failure>;
     readonly backUp: Effect.Effect<Backup, Failure>;
-    /** Brings back everything the backup has. Things added since then stay. */
-    readonly restore: (name: string) => Effect.Effect<number, Failure | BackupUnreadable>;
+    /** Brings back everything the backup has. Things added since then stay, so it has to be of this hub. */
+    readonly restore: (name: string) => Effect.Effect<number, Failure | BackupUnreadable | OtherHub>;
+    readonly removeBackups: Effect.Effect<void, Failure>;
     /** Backs up and cleans up, unless that already happened in the last day. */
     readonly nightly: Effect.Effect<void, Failure>;
   }
@@ -103,6 +106,7 @@ export const restoreChanges = (
 const make = Effect.gen(function* () {
   const records = yield* Records;
   const objects = yield* ObjectStore;
+  const identity = yield* Identity;
   const server = yield* Server;
 
   const listBackups = objects.list(PREFIX).pipe(
@@ -125,7 +129,7 @@ const make = Effect.gen(function* () {
       ({ cursor, more } = page);
     }
     const name = `${new Date(at).toISOString().slice(0, 19).replaceAll(":", "-")}.json.gz`;
-    const bytes = gzipSync(strToU8(JSON.stringify({ version: 1, records: all })));
+    const bytes = gzipSync(strToU8(JSON.stringify({ version: 1, hubId: yield* identity.current, records: all })));
     yield* objects.put(PREFIX + name, new Uint8Array(bytes));
     const old = (yield* listBackups).slice(KEPT_BACKUPS);
     yield* Effect.forEach(old, (backup) => objects.remove(PREFIX + backup.name), { discard: true });
@@ -142,6 +146,7 @@ const make = Effect.gen(function* () {
     const file = yield* Schema.decodeEffect(BackupFile)(text).pipe(
       Effect.mapError(() => new BackupUnreadable({ name })),
     );
+    yield* identity.check(file.hubId ?? undefined);
     const saved = applyDeltas(emptyReplica, file.records as ReadonlyArray<Delta>).state;
     const author = yield* server.name;
     let restored = 0;
@@ -155,7 +160,7 @@ const make = Effect.gen(function* () {
 
   const removeUnusedFiles = Effect.gen(function* () {
     const now = yield* Clock.currentTimeMillis;
-    const used = new Set([...(yield* records.load(["attachment"])).attachment.values()].map((item) => item.hash));
+    const used = keptPictures(yield* records.load(["attachment", "task", "note", "project"]), now);
     const unused = (yield* objects.list("files/")).filter(
       // A picture is uploaded just before its record is saved, so leave recent ones alone.
       ({ key, modifiedAt }) => !used.has(key.slice("files/".length)) && modifiedAt < now - DAY_MS,
@@ -179,7 +184,9 @@ const make = Effect.gen(function* () {
     yield* Effect.logInfo("Nightly maintenance finished").pipe(Effect.annotateLogs({ removed }));
   }).pipe(Effect.withSpan("Maintenance.nightly"));
 
-  return Maintenance.of({ listBackups, backUp, restore, nightly });
+  const removeBackups = Effect.flatMap(listBackups, Effect.forEach((backup) => objects.remove(PREFIX + backup.name), { discard: true }));
+
+  return Maintenance.of({ listBackups, backUp, restore, removeBackups, nightly });
 });
 
 export const layer = Layer.effect(Maintenance, make);

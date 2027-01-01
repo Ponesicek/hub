@@ -19,7 +19,7 @@ const heading = (name: string) => page.getByRole("heading", { level: 1, name });
 const choose = (name: string) => page.getByRole("button", { name }).click();
 
 beforeAll(async () => {
-  fresh = await serveHub(join(root, "fresh"), 0, { isNew: true });
+  fresh = await serveHub(join(root, "fresh"), 0, { isNew: true, env: { HUB_TAILSCALE: "no-tailscale-in-tests" } });
   other = await serveHub(join(root, "other"));
   browser = await chromium.launch({ channel: "chrome" });
   const context = await browser.newContext({ viewport: { width: 1280, height: 860 }, serviceWorkers: "block" });
@@ -36,11 +36,11 @@ afterAll(async () => {
 
 // Each step continues where the one before it stopped.
 describe("the first start", { timeout: 40_000 }, () => {
-  it("closes the hub to other devices again when you choose something else", async () => {
+  it("says what hosting needs, and lets you choose something else", async () => {
     await heading("Where should your hub be?").waitFor();
     await choose("Host it here for my other devices");
     await choose("Let my devices in");
-    await page.getByRole("button", { name: "Continue" }).waitFor();
+    await page.getByRole("alert").getByText("This needs Tailscale.").waitFor();
     await choose("Back");
     await heading("Where should your hub be?").waitFor();
   });
@@ -50,7 +50,7 @@ describe("the first start", { timeout: 40_000 }, () => {
     await page.getByLabel("Address").fill(other.base);
     await page.getByLabel("Key", { exact: true }).fill("not the key");
     await choose("Connect");
-    await page.getByRole("alert").getByText("The cloud didn't accept this key.").waitFor();
+    await page.getByRole("alert").getByText("Your hub didn't accept this key.").waitFor();
     await page.getByLabel("Key", { exact: true }).fill(other.key);
     await choose("Connect");
     // Only a computer that can start it at login asks about that. The test must not turn it on there.
@@ -65,7 +65,7 @@ describe("the first start", { timeout: 40_000 }, () => {
     await heading("Today").waitFor();
     await page.goto(`${fresh.base}/settings`);
     await page.getByText("Up to date").waitFor();
-    expect(await page.getByRole("switch", { name: "Let my other devices in" }).isChecked()).toBe(false);
+    expect(await page.getByRole("switch", { name: "Host it for my other devices" }).isChecked()).toBe(false);
     expect(problems).toEqual([]);
   });
 });

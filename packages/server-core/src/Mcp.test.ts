@@ -12,6 +12,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 
 import * as App from "./App.ts";
+import * as Home from "./Home.ts";
 import * as Handlers from "./Handlers.ts";
 import * as ObjectStore from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
@@ -45,7 +46,7 @@ const makeAgent = Effect.gen(function* () {
     ObjectStore.layerMemory,
     FetchHttpClient.layer,
   );
-  const services = App.layerServices.pipe(Layer.provideMerge(host));
+  const services = Home.layerItself.pipe(Layer.provideMerge(App.layerServices), Layer.provideMerge(host));
   const memoMap = Layer.makeMemoMapUnsafe();
   const runtime = ManagedRuntime.make(services, { memoMap });
   const routes = App.layerRoutes.pipe(Layer.provide(Handlers.layerNoDevice), Layer.provide(services), Layer.provideMerge(HttpServer.layerServices));

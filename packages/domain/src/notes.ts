@@ -246,5 +246,23 @@ export const plainMarkdown = (state: HubState, body: string, picture?: (hash: st
     .replace(/&#x20;$/gm, "")
     .replace(picturePattern, (address: string, hash: string) => picture?.(hash) ?? address);
 
+/**
+ * A document for someone who can read only this one. What it links to appears under the name that is
+ * written in the text: today's name could say more than you meant to share.
+ */
+export const sharedMarkdown = (state: HubState, body: string, picture: (hash: string) => string): string =>
+  body
+    .split("\n")
+    .map((line) => {
+      const match = taskLine.exec(line);
+      if (match === null) return line;
+      const [, bullet, text, id = ""] = match;
+      return `${bullet}[${state.task.get(id)?.place === "done" ? "x" : " "}] ${text}`;
+    })
+    .join("\n")
+    .replace(linkPattern, (_link, _kind, _id, title: string | undefined) => title ?? "…")
+    .replace(/&#x20;$/gm, "")
+    .replace(picturePattern, (_address, hash: string) => picture(hash));
+
 /** A text to start another document from: the tasks in it become plain checkboxes. */
 export const asTemplate = (body: string): string => body.replace(new RegExp(taskLine, "gm"), "$1[ ] $2");

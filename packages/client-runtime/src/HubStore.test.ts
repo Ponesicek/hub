@@ -1,7 +1,7 @@
 import type { Delta } from "@hub/contracts/model";
 import { makeClock } from "@hub/domain/clock";
 import * as Rules from "@hub/domain/rules";
-import { stamp } from "@hub/domain/state";
+import { emptyState, stamp } from "@hub/domain/state";
 import { describe, expect, it } from "vite-plus/test";
 
 import { HubStore } from "./HubStore.ts";
@@ -45,6 +45,21 @@ describe("the browser's store", () => {
     expect(store.cursor).toBe(7);
     expect(store.state.task.get("saved")?.title).toBe("Saved");
     expect(store.getSnapshot()).toMatchObject({ unsent: 1, loaded: true });
+  });
+
+  it("still knows that a project is gone after it left the bin, because its tasks aren't marked", () => {
+    const store = new HubStore("webweb", () => NOW + 45 * 86_400_000);
+    store.receive(
+      fromElsewhere([
+        ...Rules.createProject(emptyState, { name: "Cave", color: "coral" }, NOW, "cave"),
+        ...Rules.createTask(emptyState, { title: "Bats", projectId: "cave" }, NOW, "bats"),
+        { kind: "task", id: "bats", fields: { place: "today" } },
+        { kind: "project", id: "cave", fields: { deletedAt: NOW } },
+      ]),
+      1,
+    );
+    expect(store.state.task.has("bats")).toBe(true);
+    expect(Rules.todayTasks(store.state)).toEqual([]);
   });
 
   it("doesn't tell React when nothing changed", () => {

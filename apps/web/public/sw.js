@@ -50,6 +50,8 @@ self.addEventListener("fetch", (event) => {
   const { request } = event;
   const url = new URL(request.url);
   if (url.origin !== self.location.origin || url.pathname.startsWith("/api/")) return;
+  // A shared document isn't the app. Kept as a page, it would be what the app starts with.
+  if (url.pathname.startsWith("/s/")) return;
   if (request.method === "POST" && url.pathname === "/share") event.respondWith(receiveShare(request));
   else if (request.method !== "GET") return;
   else if (request.mode === "navigate") event.respondWith(fresh(request));

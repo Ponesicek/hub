@@ -15,6 +15,18 @@ export const toBase64Url = (bytes: ArrayBuffer): string =>
     .replaceAll("/", "_")
     .replaceAll("=", "");
 
+/** What a server signs with the key to show that it has it. The name in it is the one it was asked under. */
+export const proofText = (host: string, nonce: string): string => `hub-proof-v1\n${host}\n${nonce}`;
+
+export const signWith = async (key: string, text: string): Promise<string> => {
+  const secret = await crypto.subtle.importKey("raw", encoder.encode(key), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return toBase64Url(await crypto.subtle.sign("HMAC", secret, encoder.encode(text)));
+};
+
+/** Whether a server's answer to `/api/prove` shows that it has this key, under the name we asked for. */
+export const isProof = async (key: string, host: string, nonce: string, proof: unknown): Promise<boolean> =>
+  typeof proof === "string" && sameText(proof, await signWith(key, proofText(host, nonce)));
+
 /** Compares without stopping at the first difference, so timing doesn't reveal a correct start. */
 export const sameText = (a: string, b: string): boolean => {
   let difference = a.length ^ b.length;
@@ -69,11 +81,7 @@ export class Auth extends Context.Service<
 const make = Effect.gen(function* () {
   const server = yield* Server;
   const digest = (text: string) =>
-    Effect.promise(async () => {
-      const secret = encoder.encode(Redacted.value(server.accessKey));
-      const key = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
-      return toBase64Url(await crypto.subtle.sign("HMAC", key, encoder.encode(text)));
-    });
+    Effect.promise(() => signWith(Redacted.value(server.accessKey), text));
   const session = yield* digest("hub-session-v1");
   const keyDigest = yield* digest(Redacted.value(server.accessKey));
 

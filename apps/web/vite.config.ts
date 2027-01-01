@@ -21,5 +21,5 @@ export default defineConfig({
     },
   ]),
   build: { target: "es2024", chunkSizeWarningLimit: 900 },
-  server: { port: ports.web, strictPort: true, proxy: { "/api": { target: `http://127.0.0.1:${ports.server}`, ws: true }, ...Object.fromEntries(["/mcp", "/oauth", "/.well-known"].map((path) => [path, `http://127.0.0.1:${ports.server}`])) } },
+  server: { port: ports.web, strictPort: true, proxy: { "/api": { target: `http://127.0.0.1:${ports.server}`, ws: true }, ...Object.fromEntries(["/mcp", "/s/", "/oauth", "/.well-known"].map((path) => [path, `http://127.0.0.1:${ports.server}`])) } },
 });

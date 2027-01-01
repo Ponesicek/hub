@@ -460,6 +460,17 @@ describe("T3 Code", () => {
     hub.act(Rules.chooseFolder("cave", "pc", "/cave", NOW));
     expect(Rules.deviceFor(hub.state, "cave", "pc")).toBe("pc");
     expect(Rules.deviceFor(hub.state, "cave", null)).toBe("laptop");
+
+    // The usual one comes first, unless it's known to be off. Nobody knows that of an older hub.
+    hub.act(Rules.chooseFolder("cave", "server", "/cave", NOW - 1));
+    hub.act(Rules.editProject("cave", { usualDeviceId: "server" }));
+    const isOff = (...ids: ReadonlyArray<string>) => (id: string) => (ids.includes(id) ? false : undefined);
+    expect(Rules.deviceFor(hub.state, "cave", "pc")).toBe("server");
+    expect(Rules.deviceFor(hub.state, "cave", "pc", isOff("server", "pc"))).toBe("pc");
+    expect(Rules.deviceFor(hub.state, "cave", null, isOff("server", "laptop"))).toBe("pc");
+    expect(Rules.deviceFor(hub.state, "cave", null, isOff("server", "laptop", "pc"))).toBe("server");
+    hub.act([{ kind: "device", id: "server", fields: { name: "Server", lastSeenAt: NOW } }, ...Rules.hideDevice("server", NOW)]);
+    expect(Rules.deviceFor(hub.state, "cave", null)).toBe("laptop");
   });
 
   it("follows the pull request: merged is done, closed goes back to Next", () => {

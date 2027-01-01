@@ -3,6 +3,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 
 import { desktop } from "./desktop.ts";
+import { OtherHub } from "./features/OtherHub.tsx";
 import { SignIn, takeKeyFromLink } from "./features/SignIn.tsx";
 import { hub, useSnapshot } from "./hub.ts";
 import "./index.css";
@@ -10,6 +11,7 @@ import { router } from "./router.tsx";
 
 const App = () => {
   const { connection } = useSnapshot();
+  if (connection === "other-hub") return <OtherHub />;
   return connection === "signed-out" ? <SignIn /> : <RouterProvider router={router} />;
 };
 

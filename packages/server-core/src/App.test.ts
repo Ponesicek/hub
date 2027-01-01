@@ -21,7 +21,9 @@ import * as TestClock from "effect/testing/TestClock";
 import { strFromU8, unzipSync } from "fflate";
 
 import * as App from "./App.ts";
+import * as Home from "./Home.ts";
 import * as Handlers from "./Handlers.ts";
+import * as Identity from "./Identity.ts";
 import { titleFromHtml } from "./Links.ts";
 import * as Maintenance from "./Maintenance.ts";
 import * as ObjectStore from "./ObjectStore.ts";
@@ -56,7 +58,7 @@ const host = Layer.mergeAll(
   ObjectStore.layerMemory,
   pages,
 );
-const services = App.layerServices.pipe(Layer.provideMerge(host));
+const services = Home.layerItself.pipe(Layer.provideMerge(App.layerServices), Layer.provideMerge(host));
 
 const makeWriter = (node: string) => {
   const clock = makeClock(node);
@@ -157,7 +159,7 @@ describe("records", () => {
     ),
   );
 
-  it.effect("empties the bin after 30 days, with everything that belonged to it", () =>
+  it.effect("removes texts after 30 days, and remembers for a year what was deleted", () =>
     withServices(
       Effect.gen(function* () {
         const records = yield* Records.Records;
@@ -174,9 +176,126 @@ describe("records", () => {
         assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 0);
         yield* TestClock.setTime(NOW + 31 * DAY_MS);
         assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: true }), 0);
-        assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 5);
-        const { records: left } = yield* records.pull({ since: 0, withHistory: true });
-        assert.deepStrictEqual(left.map((item) => item.id), ["b"]);
+        assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 1);
+        const ids = Effect.map(records.pull({ since: 0, withHistory: true }), (page) => page.records.map((item) => item.id).sort());
+        assert.deepStrictEqual(yield* ids, ["a", "art", "b", "cave", "note"]);
+        yield* TestClock.setTime(NOW + 366 * DAY_MS);
+        assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 4);
+        assert.deepStrictEqual(yield* ids, ["b"]);
+      }),
+    ),
+  );
+
+  it.effect("doesn't bring a deleted task back when a computer returns after 45 days", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const [home, laptop] = [makeWriter("home"), makeWriter("laptop")];
+        const created = home(Rules.createTask(emptyState, { title: "a" }, NOW, "a"));
+        yield* records.push(created);
+        yield* records.push(home([{ kind: "task", id: "a", fields: { deletedAt: NOW } }], NOW + 1));
+        const later = NOW + 45 * DAY_MS;
+        yield* TestClock.setTime(later);
+        yield* records.collectGarbage({ keepUnsynced: false });
+        // A computer sends the whole record, and here it changed the title while it was away.
+        const edited = laptop(Rules.editTask("a", { title: "b" }), later);
+        yield* records.push(applyDeltas(applyDeltas(emptyReplica, created), edited).entries.values().map((entry) => ({ kind: "task", id: "a", ...entry }) as Delta).toArray());
+        const { task } = yield* records.load(["task"]);
+        assert.strictEqual(task.get("a")?.title, "b");
+        assert.strictEqual(task.get("a")?.deletedAt, NOW);
+        // A browser that starts new hears of it too, because parts of it may still be there.
+        assert.strictEqual((yield* records.pull({ since: 0, withHistory: false })).records.length, 1);
+        assert.strictEqual((yield* records.pull({ since: 1, withHistory: false })).records.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("keeps what belonged to a deleted project away from a browser that starts new", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const write = makeWriter("pcpc");
+        yield* records.push([
+          ...write(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, NOW, "cave")),
+          ...write(Rules.createTask(emptyState, { title: "Bats", projectId: "cave" }, NOW, "bats")),
+          ...write([{ kind: "task", id: "bats", fields: { place: "today" } }]),
+          ...write(Rules.createNote("cave", "Ideas", "text", "PC", NOW, "ideas")),
+          ...write(Rules.createLabel("cave", { name: "Demo", color: "violet", date: null }, NOW, "demo")),
+          ...write([{ kind: "project", id: "cave", fields: { deletedAt: NOW } }, { kind: "label", id: "demo", fields: { deletedAt: NOW } }], NOW + 1),
+        ]);
+        const later = NOW + 45 * DAY_MS;
+        yield* TestClock.setTime(later);
+        yield* records.collectGarbage({ keepUnsynced: false });
+        const pulled = yield* records.pull({ since: 0, withHistory: false });
+        const { state } = applyDeltas(emptyReplica, pulled.records);
+        assert.isTrue(state.task.has("bats"));
+        assert.deepStrictEqual(Rules.todayTasks(state), []);
+        // Nothing belongs to a label, so only a browser with an old copy has to hear of it.
+        assert.isFalse(pulled.records.some(({ kind }) => kind === "label"));
+        assert.isTrue((yield* records.pull({ since: 0, withHistory: false, withDeleted: true })).records.some(({ kind }) => kind === "label"));
+      }),
+    ),
+  );
+
+  it.effect("has an id once it has data, and lets nobody with another hub's copy in", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const identity = yield* Identity.Identity;
+        const maintenance = yield* Maintenance.Maintenance;
+        assert.isNull(yield* identity.current);
+        yield* identity.check(undefined);
+        assert.isNull(yield* identity.current);
+        yield* records.push(makeWriter("pcpc")(Rules.createTask(emptyState, { title: "a" }, NOW, "a")));
+        const id = yield* identity.current;
+        assert.isString(id);
+        assert.strictEqual(yield* identity.current, id);
+        yield* identity.check(id ?? "");
+        yield* identity.check(undefined);
+        assert.strictEqual((yield* Effect.flip(identity.check("another"))).message, "Another hub answers at this address now.");
+
+        // A backup from before this became another hub would mix the two.
+        const { name } = yield* maintenance.backUp;
+        yield* records.startOver({ empty: true, meta: { [Identity.HUB_ID]: "another" } });
+        assert.strictEqual((yield* Effect.flip(maintenance.restore(name)))._tag, "OtherHub");
+        assert.isFalse(yield* records.hasContent);
+        yield* records.startOver({ empty: false, meta: { [Identity.FORMER_IDS]: JSON.stringify([id]) } });
+        assert.strictEqual(yield* maintenance.restore(name), 1);
+      }),
+    ),
+  );
+
+  it.effect("replaces nothing that changed since it was set aside, and lets in nobody who can't say what they have", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const identity = yield* Identity.Identity;
+        const write = makeWriter("pcpc");
+        const task = (id: string) => write(Rules.createTask(emptyState, { title: id }, NOW, id));
+        yield* records.push(task("a"));
+        const ifHead = yield* records.head;
+        yield* records.push(task("b"));
+        const meta = { [Identity.HUB_ID]: "another", [Identity.REPLACED]: "1" };
+        assert.isFalse(yield* records.startOver({ empty: true, meta, ifHead }));
+        assert.strictEqual((yield* records.load(["task"])).task.size, 2);
+        assert.isFalse(yield* identity.replaced);
+        assert.isTrue(yield* records.startOver({ empty: true, meta, ifHead: yield* records.head }));
+        const refused = yield* Effect.flip(records.push(task("c"), { guard: identity.check(undefined) }));
+        assert.strictEqual(refused._tag, "OtherHub");
+        assert.isFalse(yield* records.hasContent);
+        yield* records.push(task("c"), { guard: identity.check("another") });
+        assert.isTrue(yield* records.hasContent);
+      }),
+    ),
+  );
+
+  it.effect("takes the id of the first computer that connects to it while it's empty", () =>
+    withServices(
+      Effect.gen(function* () {
+        const identity = yield* Identity.Identity;
+        yield* identity.check("first");
+        assert.strictEqual(yield* identity.current, "first");
+        assert.strictEqual((yield* Effect.flip(identity.check("second")))._tag, "OtherHub");
       }),
     ),
   );

@@ -7,7 +7,7 @@ import { applyDeltas, emptyReplica, entryKey, stamp, type HubState, type Replica
 
 const MAX_UNDO = 50;
 
-export type Connection = "starting" | "online" | "offline" | "signed-out";
+export type Connection = "starting" | "online" | "offline" | "signed-out" | "other-hub";
 
 export interface Snapshot {
   readonly state: HubState;
@@ -22,6 +22,8 @@ export interface Saved {
   readonly records: ReadonlyArray<Delta>;
   readonly outbox: ReadonlyArray<Delta>;
   readonly cursor: number;
+  /** The hub that this is a copy of. Undefined in a copy from before hubs had an id. */
+  readonly hubId?: string | undefined;
 }
 
 interface UndoStep {
@@ -53,6 +55,9 @@ export class HubStore {
   #undo: Array<UndoStep> = [];
   #snapshot: Snapshot;
   #cursor = 0;
+  hubId: string | undefined;
+  /** Whether it started from a copy that was saved before, and not from nothing. */
+  hadCopy = false;
   /** Called with what changed, so it can be saved and sent. */
   onChange: (change: { readonly records: ReadonlyArray<Delta>; readonly local: boolean }) => void = () => undefined;
 
@@ -89,6 +94,8 @@ export class HubStore {
     this.#merge(saved.outbox);
     for (const delta of saved.outbox) this.#enqueue(delta);
     this.#cursor = saved.cursor;
+    this.hubId = saved.hubId;
+    this.hadCopy = saved.records.length > 0 || saved.outbox.length > 0;
     this.#publish({ loaded: this.#snapshot.loaded || saved.cursor > 0 || saved.records.length > 0 });
   }
 
@@ -201,13 +208,16 @@ export class HubStore {
   }
 }
 
+/** Without the record that says it's gone, what belongs to it would look as if it weren't. */
+const owns: ReadonlySet<Kind> = new Set(["project", "note", "task"]);
+
 /** Drops replaced note texts and things long gone from the bin; the server does the same. */
 const forgetOld = (replica: Replica, touched: ReadonlyArray<Delta>, before: number): Replica => {
   const old = touched.filter(({ kind, id }) => {
     const fields = replica.entries.get(entryKey(kind, id))?.fields;
     if (fields === undefined) return false;
     if (kind === "noteVersion") return fields["superseded"] === true;
-    return typeof fields["deletedAt"] === "number" && fields["deletedAt"] < before;
+    return !owns.has(kind) && typeof fields["deletedAt"] === "number" && fields["deletedAt"] < before;
   });
   if (old.length === 0) return replica;
   const entries = new Map(replica.entries);

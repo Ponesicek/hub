@@ -3,6 +3,7 @@ import { ClockAhead } from "@hub/contracts/rpc";
 import { clockMs, makeClock } from "@hub/domain/clock";
 import { DAY_MS, dayOf } from "@hub/domain/days";
 import { isComplete, mergeEntry, sameClocks, type Entry } from "@hub/domain/merge";
+import { newId } from "@hub/domain/ids";
 import { BIN_DAYS, type Changes } from "@hub/domain/rules";
 import { applyDeltas, emptyReplica, stamp, type HubState } from "@hub/domain/state";
 import * as Clock from "effect/Clock";
@@ -17,6 +18,11 @@ import { Announcer } from "./Server.ts";
 
 const PAGE_ROWS = 500;
 const PAGE_BYTES = 2_000_000;
+/**
+ * How long a deleted record is still known. A computer that was away for longer than that brings back
+ * what it has of it, so this is a long time. Its texts and pictures go after `BIN_DAYS`.
+ */
+export const REMEMBER_DAYS = 365;
 /** Longer than any time zone mistake, short enough to stop a clock set to the wrong year. */
 const MAX_AHEAD_MS = 26 * 60 * 60 * 1000;
 
@@ -32,6 +38,10 @@ export interface PushOptions {
   /** The rows come from the cloud, so rows that end up equal to them need no upload. */
   readonly fromCloud?: boolean;
 }
+/** Runs first, in the same transaction, and stops it all by failing. */
+export interface Guarded<E> {
+  readonly guard?: Effect.Effect<void, E>;
+}
 
 export interface Page {
   readonly records: ReadonlyArray<Delta>;
@@ -42,13 +52,15 @@ export interface Page {
 export class Records extends Context.Service<
   Records,
   {
+    /** Another database has another one, also when it has the same data. */
+    readonly database: string;
     readonly head: Effect.Effect<number, SqlError>;
-    readonly pull: (options: { since: number; withHistory: boolean }) => Effect.Effect<Page, SqlError>;
+    readonly pull: (options: { since: number; withHistory: boolean; withDeleted?: boolean }) => Effect.Effect<Page, SqlError>;
     /** Merges the records in one transaction and returns the new head. */
-    readonly push: (
+    readonly push: <E = never>(
       records: ReadonlyArray<Delta>,
-      options?: PushOptions,
-    ) => Effect.Effect<number, SqlError | ClockAhead>;
+      options?: PushOptions & Guarded<E>,
+    ) => Effect.Effect<{ readonly before: number; readonly head: number }, SqlError | ClockAhead | E>;
     /** Runs a domain rule on the current state and saves what it changes. */
     readonly act: (
       kinds: ReadonlyArray<Kind>,
@@ -61,8 +73,19 @@ export class Records extends Context.Service<
     readonly unsynced: Effect.Effect<Page & { readonly seqs: ReadonlyArray<number> }, SqlError>;
     readonly countUnsynced: Effect.Effect<number, SqlError>;
     readonly markSynced: (seqs: ReadonlyArray<number>) => Effect.Effect<void, SqlError>;
-    readonly markAllUnsynced: Effect.Effect<void, SqlError>;
-    /** Removes what has been in the bin for 30 days, and old texts of notes. */
+    /** Whether anything was ever made here. A computer's own name and the settings don't count. */
+    readonly hasContent: Effect.Effect<boolean, SqlError>;
+    /**
+     * For another server to sync with, all in one step: it may have none of what the last one had, so
+     * everything counts as unsent. With `empty`, nothing of what was here stays. With `ifHead`, it does
+     * nothing and returns false when something changed since then.
+     */
+    readonly startOver: (options: {
+      empty: boolean;
+      meta: Readonly<Record<string, string>>;
+      ifHead?: number;
+    }) => Effect.Effect<boolean, SqlError>;
+    /** Removes old texts of notes, and what was deleted so long ago that no device can still have it. */
     readonly collectGarbage: (options: { keepUnsynced: boolean }) => Effect.Effect<number, SqlError>;
     readonly getMeta: (key: string) => Effect.Effect<Option.Option<string>, SqlError>;
     readonly setMeta: (key: string, value: string) => Effect.Effect<void, SqlError>;
@@ -82,6 +105,9 @@ const make = Effect.gen(function* () {
       ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
   });
   const head = getMeta("head").pipe(Effect.map((value) => Number(Option.getOrElse(value, () => "0"))));
+
+  yield* sql`INSERT INTO meta (key, value) VALUES ('database.id', ${newId()}) ON CONFLICT (key) DO NOTHING`;
+  const database = Option.getOrElse(yield* getMeta("database.id"), () => "");
 
   const node = `srv${crypto.randomUUID().replaceAll("-", "").slice(0, 12)}`;
   const clock = makeClock(node);
@@ -117,7 +143,7 @@ const make = Effect.gen(function* () {
     } satisfies Entry;
   });
 
-  const push = Effect.fn("Records.push")(function* (records: ReadonlyArray<Delta>, options: PushOptions = {}) {
+  const push = Effect.fn("Records.push")(function* <E = never>(records: ReadonlyArray<Delta>, options: PushOptions & Guarded<E> = {}) {
     yield* Effect.annotateCurrentSpan({ count: records.length });
     const now = yield* Clock.currentTimeMillis;
     let newest = "";
@@ -130,6 +156,7 @@ const make = Effect.gen(function* () {
       clock.observe(newest);
     }
     const [before, after] = yield* Effect.gen(function* () {
+      if (options.guard !== undefined) yield* options.guard;
       const start = yield* head;
       let seq = start;
       for (const record of records) {
@@ -159,7 +186,7 @@ const make = Effect.gen(function* () {
       return [start, seq] as const;
     }).pipe(sql.withTransaction);
     if (after !== before) yield* announcer.announce(after);
-    return after;
+    return { before, head: after };
   });
 
   const load = Effect.fn("Records.load")(function* (wanted: ReadonlyArray<Kind>) {
@@ -192,15 +219,19 @@ const make = Effect.gen(function* () {
     return rows.slice(0, count);
   };
 
-  const pull = Effect.fn("Records.pull")(function* (options: { since: number; withHistory: boolean }) {
+  const pull = Effect.fn("Records.pull")(function* (options: { since: number; withHistory: boolean; withDeleted?: boolean }) {
     // Read the head first: a change that lands in between is then pulled again instead of missed.
     const current = yield* head;
     // A cursor from before the database was replaced means nothing here, so start over.
     const since = options.since > current ? 0 : options.since;
     const skipOld = since === 0 && !options.withHistory ? 1 : 0;
+    // What belongs to a deleted project isn't deleted itself, so a client has to know of the project.
+    const skipDeleted = skipOld === 1 && options.withDeleted !== true ? 1 : 0;
+    const longGone = (yield* Clock.currentTimeMillis) - (BIN_DAYS + 1) * DAY_MS;
     const rows = yield* sql<Row>`
       SELECT * FROM records WHERE seq > ${since}
         AND NOT (${skipOld} = 1 AND kind = 'noteVersion' AND json_extract(fields, '$.superseded') = 1)
+        AND NOT (${skipDeleted} = 1 AND kind NOT IN ('project', 'note', 'task') AND coalesce(json_extract(fields, '$.deletedAt'), ${longGone}) < ${longGone})
       ORDER BY seq LIMIT ${PAGE_ROWS}`;
     const page = takePage(rows);
     const more = page.length < rows.length || rows.length === PAGE_ROWS;
@@ -240,15 +271,39 @@ const make = Effect.gen(function* () {
     }).pipe(sql.withTransaction);
   });
 
+  const hasContent = sql`SELECT 1 FROM records WHERE kind NOT IN ('device', 'settings') LIMIT 1`.pipe(Effect.map((rows) => rows.length > 0));
+
+  const startOver = Effect.fn("Records.startOver")(function* (options: Parameters<Records["Service"]["startOver"]>[0]) {
+    const after = yield* Effect.gen(function* () {
+      if (options.ifHead !== undefined && options.ifHead !== (yield* head)) return undefined;
+      if (options.empty) {
+        yield* sql`DELETE FROM records`;
+        // Further than any client is, so that each of them asks, and hears that this is another hub.
+        yield* setMeta("head", String((yield* head) + 1));
+      } else yield* sql`UPDATE records SET synced = 0`;
+      for (const [key, value] of Object.entries(options.meta)) yield* setMeta(key, value);
+      return yield* head;
+    }).pipe(sql.withTransaction);
+    if (after === undefined) return false;
+    if (options.empty) yield* announcer.announce(after);
+    return true;
+  });
+
   const collectGarbage = Effect.fn("Records.collectGarbage")(function* (options: { keepUnsynced: boolean }) {
     const now = yield* Clock.currentTimeMillis;
     const cutoff = now - BIN_DAYS * DAY_MS;
     const old = yield* sql<Row & { synced: number }>`
       SELECT * FROM records WHERE kind NOT IN ('device', 'settings')`;
     const parsed = old.map((row) => ({ row, fields: JSON.parse(row.fields) as Record<string, unknown> }));
+    const forgotten = now - REMEMBER_DAYS * DAY_MS;
     const gone = new Set<string>();
+    /** Gone from the bin, but other devices may not have heard of it yet. */
+    const remembered = new Set<string>();
     for (const { row, fields } of parsed) {
-      if (typeof fields["deletedAt"] === "number" && fields["deletedAt"] < cutoff) gone.add(`${row.kind}:${row.id}`);
+      const { deletedAt } = fields;
+      if (typeof deletedAt !== "number" || deletedAt >= cutoff) continue;
+      gone.add(`${row.kind}:${row.id}`);
+      if (deletedAt >= forgotten) remembered.add(`${row.kind}:${row.id}`);
     }
     // What belongs to something removed goes with it. Two rounds: project → note → version.
     const owners = [["projectId", "project"], ["noteId", "note"], ["taskId", "task"]] as const;
@@ -258,7 +313,10 @@ const make = Effect.gen(function* () {
         const owned = owners.some(
           ([field, kind]) => !(row.kind === "task" && field === "noteId") && gone.has(`${kind}:${String(fields[field])}`),
         );
-        if (owned) gone.add(`${row.kind}:${row.id}`);
+        if (!owned) continue;
+        gone.add(`${row.kind}:${row.id}`);
+        const isRemembered = owners.some(([field, kind]) => remembered.has(`${kind}:${String(fields[field])}`));
+        if (isRemembered && row.kind !== "noteVersion") remembered.add(`${row.kind}:${row.id}`);
       }
     }
     // Old texts: all from two days, then one per day for 30 days.
@@ -272,7 +330,7 @@ const make = Effect.gen(function* () {
       seenDays.add(day);
     }
     const removable = parsed.filter(
-      ({ row }) => gone.has(`${row.kind}:${row.id}`) && !(options.keepUnsynced && row.synced === 0),
+      ({ row }) => gone.has(`${row.kind}:${row.id}`) && !remembered.has(`${row.kind}:${row.id}`) && !(options.keepUnsynced && row.synced === 0),
     );
     yield* Effect.forEach(
       removable,
@@ -283,6 +341,7 @@ const make = Effect.gen(function* () {
   });
 
   return Records.of({
+    database,
     head,
     pull,
     push,
@@ -292,7 +351,8 @@ const make = Effect.gen(function* () {
     unsynced,
     countUnsynced,
     markSynced,
-    markAllUnsynced: Effect.asVoid(sql`UPDATE records SET synced = 0`),
+    hasContent,
+    startOver,
     collectGarbage,
     getMeta,
     setMeta,

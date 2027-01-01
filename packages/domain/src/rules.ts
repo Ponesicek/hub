@@ -282,37 +282,49 @@ export const splitTask = (state: HubState, id: string, titles: ReadonlyArray<str
 
 // ---- T3 Code ------------------------------------------------------------------------------------
 
-/** Which device starts the thread: this one if it has the project's folder, else the latest that does. */
+/** The devices that have the project's folder, the one where it was chosen last first. Hidden ones aren't among them. */
+export const devicesFor = (state: HubState, projectId: string | null): ReadonlyArray<string> =>
+  [...state.checkout.values()]
+    .filter((item) => item.projectId === projectId && item.path !== "" && (state.device.get(item.deviceId)?.hiddenAt ?? null) === null)
+    .sort((a, b) => b.chosenAt - a.chosenAt)
+    .map((item) => item.deviceId);
+
+/**
+ * Which device starts the thread: the project's usual one, else this one, else the latest that has
+ * the folder. One that's known to be off comes last. Undefined stands for a device that can't say.
+ */
 export const deviceFor = (
   state: HubState,
   projectId: string | null,
   thisDevice: string | null,
+  isOn: (deviceId: string) => boolean | undefined = () => undefined,
 ): string | undefined => {
-  const checkouts = [...state.checkout.values()].filter(
-    (item) => item.projectId === projectId && item.path !== "",
-  );
-  return (
-    checkouts.find((item) => item.deviceId === thisDevice) ??
-    checkouts.sort((a, b) => b.chosenAt - a.chosenAt)[0]
-  )?.deviceId;
+  const usual = projectId === null ? null : (state.project.get(projectId)?.usualDeviceId ?? null);
+  const devices = devicesFor(state, projectId);
+  const inOrder = [...devices.filter((id) => id === usual), ...devices.filter((id) => id === thisDevice), ...devices];
+  // You're at this one, so it's on, whatever the home hub heard last.
+  return inOrder.find((id) => id === thisDevice || isOn(id) !== false) ?? inOrder[0];
 };
+
+export const hideDevice = (id: string, hiddenAt: number | null): Changes => [{ kind: "device", id, fields: { hiddenAt } }];
 
 /** What you can ask for when you give a task to T3 Code. */
 export type HandoffWishes = Pick<Handoff, "worktree" | "until">;
 
-export const handOver = (id: string, deviceId: string, now: number, { worktree = false, until }: HandoffWishes = {}): Changes => [
+/** `from` is the device whose own hub this is pressed on. */
+export const handOver = (id: string, deviceId: string, now: number, { worktree = false, until }: HandoffWishes = {}, from: string | null = null): Changes => [
   task(id, {
     place: "t3",
     todaySince: null,
     doneAt: null,
     pullRequest: null,
-    handoff: { deviceId, status: "queued", requestedAt: now, threadId: null, threadUrl: null, problem: null, worktree, ...(until === undefined ? {} : { until }) },
+    handoff: { deviceId, status: "queued", requestedAt: now, threadId: null, threadUrl: null, problem: null, worktree, ...(from === null ? {} : { from }), ...(until === undefined ? {} : { until }) },
   }),
 ];
 
 export const updateHandoff = (
   item: Rec<"task">,
-  fields: Partial<Omit<Handoff, "deviceId" | "requestedAt">>,
+  fields: Partial<Handoff>,
 ): Changes => (item.handoff === null ? [] : [task(item.id, { handoff: { ...item.handoff, ...fields } })]);
 
 /** Links a pull request to a task, or none. It counts as open until a computer has looked. */

@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
-import { playCloudflare, TOKEN } from "./cloudflare.ts";
+import { DOMAIN_TOKEN, playCloudflare, TOKEN } from "./cloudflare.ts";
 import { serveHub, type RunningHub } from "./server.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hub-cloudflare-"));
@@ -119,6 +119,87 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     expect(await call("Pull", { since: 0, withHistory: false })).toContain("rom the computer");
   });
 
+  it("moves to a domain of yours, and asks for a token that can do that", async () => {
+    const own = `http://hub.localhost:${new URL(cloudflare.origin).port}`;
+    await page.getByText("Find the hub at a name like hub.example.com.").waitFor();
+    await choose("Use a domain");
+    await page.getByLabel("Token").fill(TOKEN);
+    await choose("Use this token");
+    await page.getByRole("alert").getByText("This token sees no domain.").waitFor();
+    await page.getByLabel("Token").fill(DOMAIN_TOKEN);
+    await choose("Use this token");
+    await page.getByRole("dialog").getByLabel("Name").fill("taken");
+    await choose("Use this name");
+    await page.getByRole("alert").getByText("already has externally managed DNS records").waitFor();
+    await page.getByRole("dialog").getByLabel("Name").fill("Hub");
+    await choose("Use this name");
+    await page.getByText("Your hub has a new address").first().waitFor({ timeout: 15_000 });
+    await page.getByText(`They ask for the address, ${own}`).waitFor();
+    await page.reload();
+    await page.getByText(`${own}/mcp`).waitFor();
+    // What the computer syncs through, and the address that always works.
+    expect(saved()).toMatchObject({ token: DOMAIN_TOKEN, url: cloudflare.origin });
+    expect(await call("ServerInfo")).toContain(`"address":"${own}","fallback":"${cloudflare.origin}"`);
+
+    // Cloudflare loses the name. Everything goes on through the other address, and Settings says why.
+    const lost = [...cloudflare.domains];
+    cloudflare.domains.clear();
+    await hub.stop();
+    hub = await start();
+    await page.reload();
+    await page.getByText("doesn’t lead to your hub now").waitFor({ timeout: 15_000 });
+    await page.getByText("Up to date", { exact: true }).waitFor();
+    for (const [id, domain] of lost) cloudflare.domains.set(id, domain);
+    await hub.stop();
+    hub = await start();
+    await page.reload();
+    await page.getByText("Your computers, phones and agents find the hub there.").waitFor({ timeout: 15_000 });
+  });
+
+  it("shares a document with someone who isn't signed in", async () => {
+    await page.goto(`${hub.base}/documents`);
+    await page.getByRole("heading", { level: 1, name: "Documents" }).waitFor();
+    await page.keyboard.press("n");
+    await page.getByLabel("Document name").fill("For a friend");
+    const text = page.getByRole("textbox", { name: "Document", exact: true });
+    await text.click();
+    await page.keyboard.type("Have a look at this.");
+    await expect.poll(() => call("Pull", { since: 0, withHistory: false }), { timeout: 15_000 }).toContain("Have a look at this.");
+    await page.getByRole("button", { name: "Document options" }).click();
+    await page.getByRole("menuitem", { name: "Share" }).click();
+    await choose("Make a link");
+    const link = await page.getByRole("link", { name: /\/s\// }).getAttribute("href");
+    expect(link).toMatch(/^http:\/\/hub\.localhost:\d+\/s\/[0-9a-z]{32}$/);
+    const friend = await (await browser.newContext()).newPage();
+    await friend.goto(link ?? "");
+    await friend.getByRole("heading", { name: "For a friend" }).waitFor();
+    await friend.getByText("Have a look at this.").waitFor();
+    await choose("Turn the link off");
+    await page.getByRole("button", { name: "Make a link" }).waitFor();
+    await friend.reload();
+    await friend.getByRole("heading", { name: "This link doesn’t work any more" }).waitFor();
+    await friend.context().close();
+    await page.goto(`${hub.base}/settings`);
+    await page.getByText("Nothing is shared").waitFor();
+  });
+
+  it("goes back to its first address when you don't want the domain any more", async () => {
+    cloudflare.trouble.detaching = true;
+    await choose("Stop using it");
+    await page.getByText("Your devices don't use it any more, but Cloudflare still has it").first().waitFor();
+    await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
+    await page.getByText(`They ask for the address, ${cloudflare.origin}`).waitFor();
+    expect(cloudflare.domains.size).toBe(1);
+    // It remembers that, also when it closes in between.
+    cloudflare.trouble.detaching = false;
+    await hub.stop();
+    hub = await start();
+    await expect.poll(() => cloudflare.domains.size, { timeout: 15_000 }).toBe(0);
+    await page.reload();
+    await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
+  });
+
+  // The worker there is this one under an old number. A real 0.3.4 was tried by hand.
   it("puts a new version there by itself after an update", async () => {
     await cloudflare.pretendVersion("0.0.1");
     expect(await call("ServerInfo")).toContain('"0.0.1"');

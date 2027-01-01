@@ -1,12 +1,15 @@
 import type { Delta } from "@hub/contracts/model";
-import { HubRpcs, LiveMessage } from "@hub/contracts/rpc";
+import { HubRpcs, LiveMessage, OtherHub } from "@hub/contracts/rpc";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
@@ -29,6 +32,8 @@ export interface HubSyncOptions {
   readonly persistence: Persistence;
   /** The server's origin, such as `http://localhost:4790`. */
   readonly origin: string;
+  /** How to hear of changes. The desktop app's window has no port to connect a socket to, so it reads a stream. */
+  readonly live?: "socket" | "stream";
 }
 
 /** Moves changes between the browser's store and the server. */
@@ -44,15 +49,22 @@ export class HubSync extends Context.Service<
 
 const decodeLive = Schema.decodeUnknownResult(Schema.fromJsonString(LiveMessage));
 
-const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyncOptions) {
+const make = Effect.fnUntraced(function* ({ store, persistence, origin, live = "socket" }: HubSyncOptions) {
   const rpc = yield* RpcClient.make(HubRpcs);
   const http = yield* HttpClient.HttpClient;
   const webSocket = yield* Socket.WebSocketConstructor;
   const wakes = yield* Queue.sliding<void>(1);
   const wake = Effect.asVoid(Queue.offer(wakes, undefined));
 
+  const expected = () => (store.hubId === undefined ? {} : { hubId: store.hubId });
+
   const sendFiles = Effect.gen(function* () {
-    for (const [hash, file] of yield* Effect.promise(() => persistence.files())) {
+    const files = yield* Effect.promise(() => persistence.files());
+    if (files.length === 0) return;
+    // A picture can't say which hub it's for, so ask before sending any.
+    const { hubId, formerHubIds = [] } = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+    if (store.hubId !== undefined && hubId != null && hubId !== store.hubId && !formerHubIds.includes(store.hubId)) return yield* new OtherHub();
+    for (const [hash, file] of files) {
       const bytes = yield* Effect.promise(async () => new Uint8Array(await file.arrayBuffer()));
       const response = yield* http
         .put(`${origin}/api/files/${hash}`, { body: HttpBody.uint8Array(bytes) })
@@ -65,7 +77,7 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     for (;;) {
       const batch = store.unsent(BATCH);
       if (batch.length === 0) return;
-      yield* rpc.Push({ records: batch }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      yield* rpc.Push({ records: batch, ...expected() }).pipe(Effect.timeout(REQUEST_TIMEOUT));
       store.confirm(batch);
       yield* Effect.promise(() => persistence.saveOutbox(store.unsent(Number.POSITIVE_INFINITY)));
     }
@@ -74,8 +86,13 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
   const receive = Effect.gen(function* () {
     for (let more = true; more; ) {
       const page = yield* rpc
-        .Pull({ since: store.cursor, withHistory: false })
+        .Pull({ since: store.cursor, withHistory: false, withDeleted: store.hadCopy, ...expected() })
         .pipe(Effect.timeout(REQUEST_TIMEOUT));
+      if (page.hubId != null && page.hubId !== store.hubId) {
+        const { hubId } = page;
+        store.hubId = hubId;
+        yield* Effect.promise(() => persistence.saveHubId(hubId));
+      }
       store.receive(page.records as ReadonlyArray<Delta>, page.cursor);
       yield* Effect.promise(() => persistence.save(page.records as ReadonlyArray<Delta>, page.cursor));
       more = page.more;
@@ -89,7 +106,17 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     Effect.orElseSucceed(() => "offline" as const),
   );
 
+  /** A copy from before hubs had an id, or none at all. So hear first whose data is here, and send then. */
+  const meet = Effect.gen(function* () {
+    if (store.hadCopy) {
+      const { replaced } = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+      if (replaced === true) return yield* new OtherHub();
+    }
+    yield* receive;
+  });
+
   const round = Effect.gen(function* () {
+    if (store.hubId === undefined) yield* meet;
     yield* sendFiles;
     yield* send;
     yield* receive;
@@ -99,26 +126,33 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
         yield* Effect.logDebug("Syncing with the server failed", cause);
-        const connection = yield* diagnose;
+        const isOther = Option.exists(Cause.findErrorOption(cause), (error) => error instanceof OtherHub);
+        const connection = isOther ? ("other-hub" as const) : yield* diagnose;
         store.setConnection(connection);
         return connection;
       }),
     ),
   );
 
-  const listen = Effect.gen(function* () {
+  const hear = (message: string | Uint8Array) => {
+    const heard = decodeLive(message);
+    return Result.isSuccess(heard) && heard.success.head !== store.cursor ? wake : Effect.void;
+  };
+  const listenToStream = Effect.gen(function* () {
+    const response = yield* http.get(`${origin}/api/live-stream`);
+    yield* wake;
+    yield* response.stream.pipe(Stream.decodeText(), Stream.splitLines, Stream.runForEach(hear));
+  }).pipe(Effect.ignore);
+  const listenToSocket = Effect.gen(function* () {
     const socket = yield* Socket.makeWebSocket(`${origin.replace(/^http/, "ws")}/api/live`);
     const { pull } = yield* socket.reader;
     yield* wake;
     for (;;) {
-      for (const message of yield* pull) {
-        const live = decodeLive(message);
-        if (Result.isSuccess(live) && live.success.head !== store.cursor) yield* wake;
-      }
+      for (const message of yield* pull) yield* hear(message);
     }
-  }).pipe(
+  }).pipe(Effect.ignore);
+  const listen: Effect.Effect<never> = (live === "stream" ? listenToStream : listenToSocket).pipe(
     Effect.scoped,
-    Effect.ignore,
     // A closed socket often means the server went away, so check the connection too.
     Effect.andThen(wake),
     Effect.andThen(Effect.sleep("3 seconds")),
@@ -132,8 +166,8 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     for (;;) {
       yield* Queue.take(wakes);
       const connection = yield* round;
-      // Signed out: nothing works until the page signs in and starts over.
-      if (connection === "signed-out") return yield* Effect.never;
+      // Signed out, or a copy of another hub: nothing works until the page signs in or starts over.
+      if (connection === "signed-out" || connection === "other-hub") return yield* Effect.never;
       if (connection === "offline") {
         yield* Effect.race(Queue.take(wakes), Effect.sleep("4 seconds"));
         yield* wake;

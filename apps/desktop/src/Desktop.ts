@@ -17,6 +17,14 @@ import { Preferences } from "./Preferences.ts";
 import { Updates } from "./Updates.ts";
 import { Windows } from "./Windows.ts";
 
+/** Your browser needs a port, and opening one can fail. */
+const openInBrowser = (browserLink: Backend["Service"]["browserLink"]) =>
+  browserLink.pipe(
+    Effect.flatMap((link) => Effect.promise(() => shell.openExternal(link))),
+    Effect.catch((error) => Effect.sync(() => dialog.showErrorBox("The hub couldn't open in your browser", error.message))),
+    Effect.ignoreCause,
+  );
+
 const isText = Schema.is(Schema.String.check(Schema.isMaxLength(2000)));
 
 /** Linux has no setting for this in Electron; desktops read this folder instead. */
@@ -127,7 +135,7 @@ export const layer = Layer.effectDiscard(
         ? autostart.set(value === true)
         : Effect.sync(() => app.setLoginItemSettings({ openAtLogin: value === true, args: ["--hidden"] })),
     );
-    listen(channels.openInBrowser, () => Effect.promise(() => shell.openExternal(browserLink)).pipe(Effect.ignoreCause));
+    listen(channels.openInBrowser, () => openInBrowser(browserLink));
     answer(channels.getUpdate, () => updates.get);
     listen(channels.checkForUpdate, () => updates.check);
     listen(channels.installUpdate, () => updates.install);
@@ -153,7 +161,7 @@ export const layer = Layer.effectDiscard(
     tray.setContextMenu(
       Menu.buildFromTemplate([
         { label: "Open Hub", click: () => runFork(windows.showMain) },
-        { label: "Open in your browser", click: () => void shell.openExternal(browserLink) },
+        { label: "Open in your browser", click: () => runFork(openInBrowser(browserLink)) },
         { label: "Add something", click: () => runFork(windows.toggleCapture) },
         { type: "separator" },
         { label: "Quit", click: () => app.quit() },

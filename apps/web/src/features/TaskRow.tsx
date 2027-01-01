@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button.tsx";
 
 import { finish, handOver, putBack, reopen, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
+import { useMachines } from "../machines.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
 import { TaskMenuArea } from "./TaskMenu.tsx";
@@ -79,13 +80,14 @@ export const PullRequestLink = ({ pullRequest, long = false }: { readonly pullRe
 /** How far the hand-over to T3 Code is, or the way to its thread. */
 export const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
   const devices = useHubState().device;
+  const machines = useMachines();
   const { handoff } = task;
   if (handoff === null) return null;
   if (handoff.status === "failed") return <span className="shrink-0 text-xs text-destructive">Didn’t start</span>;
   if (handoff.status !== "started") {
     return (
       <span className="shrink-0 text-xs text-fg-3">
-        {handoff.status === "queued" ? `Waiting for ${devices.get(handoff.deviceId)?.name ?? "your computer"}` : "Starting"}
+        {handoff.status === "queued" ? `Waiting for ${devices.get(handoff.deviceId)?.name ?? "your computer"}${machines?.get(handoff.deviceId)?.isOn === false ? ", which is off" : ""}` : "Starting"}
       </span>
     );
   }

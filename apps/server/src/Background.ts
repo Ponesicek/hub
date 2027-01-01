@@ -3,7 +3,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schedule from "effect/Schedule";
-import * as HttpServer from "effect/http/HttpServer";
 import * as NodeChildProcess from "node:child_process";
 import { createHash } from "node:crypto";
 import * as NodeFS from "node:fs";
@@ -15,8 +14,8 @@ import * as Program from "./Program.ts";
 import { Programs } from "./Programs.ts";
 
 /**
- * Keeps the hub running from login on. What starts at login runs with `--background`: it waits while
- * another hub, such as the desktop app's own, uses the data, and takes over when that one closes.
+ * Keeps the service running from login on. Without this it only runs while the desktop app does.
+ * Either way it's the same program with `--background`; see `Service.ts`.
  */
 export class Background extends Context.Service<
   Background,
@@ -25,6 +24,8 @@ export class Background extends Context.Service<
     readonly set: (on: boolean) => Effect.Effect<void, DeviceProblem>;
     /** Points what starts at login to this program, which may be a newer one or have moved. */
     readonly refresh: Effect.Effect<void, DeviceProblem>;
+    /** Starts what starts at login. False when nothing does, so someone else has to start the service. */
+    readonly start: Effect.Effect<boolean, DeviceProblem>;
   }
 >()("@hub/server/Background") {}
 
@@ -35,6 +36,15 @@ export const nameFor = (directory: string): string => {
     ? "hub-background"
     : `hub-background-${createHash("sha256").update(folder).digest("hex").slice(0, 8)}`;
 };
+
+/** What the service is started with, whoever starts it. */
+export const serviceArgs = (directory: string, usualPort: number): ReadonlyArray<string> => [
+  "--data",
+  NodePath.resolve(directory),
+  "--usual-port",
+  String(usualPort),
+  "--background",
+];
 
 const quote = (text: string) => `"${text.replace(/["\\]/g, "\\$&").replaceAll("%", "%%")}"`;
 
@@ -61,7 +71,10 @@ export const unitFor = ({ command, env }: Program.Launch): string =>
 
 const pidFile = (directory: string) => NodePath.join(directory, "background.pid");
 
-/** Ends a background hub once a newer one has started, or once it was turned off while it waited. */
+/** Asks the service to close. 0.3.4 and older listen to this too. */
+export const endBackground = (directory: string): void => NodeFS.writeFileSync(pidFile(directory), "");
+
+/** Ends the service once another one has started, or once someone asked it to. */
 export const untilReplaced = (directory: string) =>
   Effect.sync(() => {
     NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });
@@ -74,18 +87,22 @@ export const untilReplaced = (directory: string) =>
         } catch {
           return true;
         }
-      }).pipe(Effect.repeat({ schedule: Schedule.spaced("1 second"), until: (replaced) => replaced })),
+      }).pipe(Effect.repeat({ schedule: Schedule.spaced("300 millis"), until: (replaced) => replaced })),
     ),
     Effect.asVoid,
   );
 
 const RUN_KEY = String.raw`HKCU\Software\Microsoft\Windows\CurrentVersion\Run`;
 
-const make = Effect.fnUntraced(function* ({ isBackground }: { readonly isBackground: boolean }) {
+interface Options {
+  /** Whether this process is the service itself. */
+  readonly isBackground: boolean;
+  readonly usualPort: number;
+}
+
+const make = Effect.fnUntraced(function* ({ isBackground, usualPort }: Options) {
   const { directory } = yield* DeviceConfig;
   const programs = yield* Programs;
-  const { address } = yield* HttpServer.HttpServer;
-  const port = address._tag === "UnixPathAddress" ? 0 : address.port;
   const name = nameFor(directory);
   const program = Program.launch();
 
@@ -100,8 +117,7 @@ const make = Effect.fnUntraced(function* ({ isBackground }: { readonly isBackgro
     });
   });
   const forget = Effect.sync(() => NodeFS.rmSync(pidFile(directory), { force: true }));
-  // The browser keeps its copy of the data per address, so it's the same port as now.
-  const args = ["--data", NodePath.resolve(directory), "--port", String(port), "--background"];
+  const args = serviceArgs(directory, usualPort);
 
   const linux = (from: Program.Launch): Background["Service"] => {
     const folder = NodePath.join(process.env["XDG_CONFIG_HOME"] ?? NodePath.join(NodeOS.homedir(), ".config"), "systemd/user");
@@ -119,15 +135,12 @@ const make = Effect.fnUntraced(function* ({ isBackground }: { readonly isBackgro
       NodeFS.writeFileSync(file, unitFor({ command: [...from.command, ...args], env: { ...from.env, PATH: path } }));
     });
     const start = isBackground ? Effect.void : Effect.asVoid(systemctl("restart", name));
-    const enable = write.pipe(
-      Effect.andThen(systemctl("daemon-reload")),
-      Effect.andThen(systemctl("enable", name)),
-      Effect.andThen(start),
-    );
+    const renew = write.pipe(Effect.andThen(systemctl("daemon-reload")), Effect.andThen(systemctl("enable", name)));
+    const enable = Effect.andThen(renew, start);
     const disable = systemctl("disable", ...(isBackground ? [] : ["--now"]), name).pipe(
       Effect.andThen(Effect.sync(() => NodeFS.rmSync(file, { force: true }))),
       Effect.andThen(systemctl("daemon-reload")),
-      // Stopping this very process would close the hub you're looking at. It ends when you log out.
+      // Stopping this very process would close the hub you're looking at. It ends with the app, or when you log out.
       Effect.andThen(isBackground ? Effect.void : forget),
     );
     return {
@@ -136,7 +149,11 @@ const make = Effect.fnUntraced(function* ({ isBackground }: { readonly isBackgro
         on: isOn,
       }),
       set: (on) => (on ? enable : Effect.asVoid(disable)),
-      refresh: Effect.flatMap(isOn, (on) => (on ? enable : Effect.void)),
+      refresh: Effect.flatMap(isOn, (on) => (on ? Effect.asVoid(renew) : Effect.void)),
+      start: Effect.flatMap(isOn, (on) => (on ? renew.pipe(Effect.andThen(systemctl("restart", name)), Effect.as(true)) : Effect.succeed(false))).pipe(
+        // Without systemd it can still run by itself.
+        Effect.catch((error) => Effect.as(Effect.logWarning("systemd didn't start the hub", error), false)),
+      ),
     };
   };
 
@@ -156,14 +173,14 @@ const make = Effect.fnUntraced(function* ({ isBackground }: { readonly isBackgro
         windowsHide: true,
       }).unref();
     });
-    const enable = call("reg.exe", "add", RUN_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f").pipe(
-      Effect.andThen(isBackground ? Effect.void : start),
-    );
+    const renew = call("reg.exe", "add", RUN_KEY, "/v", name, "/t", "REG_SZ", "/d", value, "/f");
+    const enable = Effect.andThen(renew, isBackground ? Effect.void : start);
     return {
       status: Effect.map(isOn, (on) => ({ supported: true, on })),
       set: (on) =>
         on ? enable : call("reg.exe", "delete", RUN_KEY, "/v", name, "/f").pipe(Effect.andThen(isBackground ? Effect.void : forget)),
-      refresh: Effect.flatMap(isOn, (on) => (on ? enable : Effect.void)),
+      refresh: Effect.flatMap(isOn, (on) => (on ? Effect.asVoid(renew) : Effect.void)),
+      start: Effect.flatMap(isOn, (on) => (on ? Effect.as(Effect.andThen(renew, start), true) : Effect.succeed(false))),
     };
   };
 
@@ -176,21 +193,8 @@ const make = Effect.fnUntraced(function* ({ isBackground }: { readonly isBackgro
     set: () =>
       Effect.fail(new DeviceProblem({ reason: "command-failed", message: "This hub can't start by itself on this computer." })),
     refresh: Effect.void,
+    start: Effect.succeed(false),
   });
 });
 
-export const layer = (options: { readonly isBackground: boolean }) =>
-  Layer.effect(Background, make(options));
-
-/** A hub that was started by hand or by the app renews what waits behind it. */
-export const layerBackground = (isBackground: boolean) =>
-  isBackground
-    ? Layer.empty
-    : Layer.effectDiscard(
-        Effect.flatMap(Background, (background) =>
-          background.refresh.pipe(
-            Effect.catch((error) => Effect.logWarning("Couldn't renew the hub in the background", error)),
-            Effect.forkScoped,
-          ),
-        ),
-      );
+export const layer = (options: Options) => Layer.effect(Background, make(options));

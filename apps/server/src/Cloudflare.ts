@@ -1,4 +1,4 @@
-import { CloudflareAccount } from "@hub/contracts/rpc";
+import { CloudflareAccount, Zone } from "@hub/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -21,11 +21,14 @@ export class CloudflareError extends Schema.TaggedError<CloudflareError>()("Clou
 export interface Endpoints {
   readonly api: string;
   readonly hubAt: (name: string, subdomain: string) => string;
+  /** The address of a name in one of your domains. */
+  readonly domainAt: (hostname: string) => string;
 }
 
 export const endpoints: Endpoints = {
   api: "https://api.cloudflare.com/client/v4",
   hubAt: (name, subdomain) => `https://${name}.${subdomain}.workers.dev`,
+  domainAt: (hostname) => `https://${hostname}`,
 };
 
 /** Written by `apps/worker/build.ts`, from the worker's `wrangler.jsonc`. */
@@ -57,6 +60,8 @@ const Script = Schema.Struct({ id: Schema.String, migration_tag: Schema.optional
 const Subdomain = Schema.Struct({ subdomain: Schema.String });
 const Session = Schema.Struct({ jwt: Schema.String, buckets: Schema.Array(Schema.Array(Schema.String)) });
 const Uploaded = Schema.Struct({ jwt: Schema.optionalKey(Schema.NullOr(Schema.String)) });
+
+const Domain = Schema.Struct({ id: Schema.String, hostname: Schema.String, service: Schema.optionalKey(Schema.String) });
 
 const NO_SUBDOMAIN = 10007;
 
@@ -206,5 +211,25 @@ export const make = (options: { readonly http: HttpClient.HttpClient; readonly a
     yield* call(Schema.Unknown, json(HttpClientRequest.post(`${script}/subdomain`), { enabled: true, previews_enabled: false }));
   });
 
-  return { accounts, scripts, subdomain, deploy };
+  const zones = (account: string) => call(Schema.Array(Zone), HttpClientRequest.get(`/zones?account.id=${account}&status=active&per_page=50`));
+  const domains = (account: string, hostname: string) =>
+    Effect.map(call(Schema.Array(Domain), HttpClientRequest.get(`/accounts/${account}/workers/domains?hostname=${hostname}`)), (found) =>
+      found.filter((domain) => domain.hostname === hostname),
+    );
+  /** Cloudflare makes the DNS record and the certificate. It refuses a name that has a record already, and we don't ask it to replace one. */
+  const attach = (account: string, name: string, hostname: string, zone: Zone) =>
+    call(
+      Schema.Unknown,
+      json(HttpClientRequest.put(`/accounts/${account}/workers/domains`), {
+        hostname,
+        service: name,
+        zone_id: zone.id,
+        zone_name: zone.name,
+        enabled: true,
+        previews_enabled: false,
+      }),
+    );
+  const detach = (account: string, id: string) => call(Schema.Unknown, HttpClientRequest.delete(`/accounts/${account}/workers/domains/${id}`));
+
+  return { accounts, scripts, subdomain, deploy, zones, domains, attach, detach };
 };

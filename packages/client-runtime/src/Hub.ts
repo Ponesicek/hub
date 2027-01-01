@@ -1,5 +1,8 @@
 import type { ServerInfo } from "@hub/contracts/rpc";
+import type { Delta } from "@hub/contracts/model";
 import { newId } from "@hub/domain/ids";
+import { mergeEntry } from "@hub/domain/merge";
+import { entryKey } from "@hub/domain/state";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -24,6 +27,12 @@ export interface Hub {
   readonly pictureUrl: (hash: string) => string;
   readonly signIn: (key: string) => Promise<"ok" | "wrong-key" | "unreachable">;
   readonly signOut: () => Promise<void>;
+  /** Changes that wait to be sent, of this tab and of every other one in this browser. */
+  readonly unsentChanges: () => Promise<ReadonlyArray<Delta>>;
+  /** Pictures that wait to be sent. */
+  readonly unsentPictures: () => Promise<ReadonlyArray<Blob>>;
+  /** Deletes this browser's copy. The page has to load again after that. */
+  readonly forgetCopy: () => Promise<void>;
   /** Syncs now instead of at the next change, for example after the phone wakes up. */
   readonly wake: () => void;
   readonly start: () => Promise<void>;
@@ -33,6 +42,7 @@ export interface Hub {
 export interface HubOptions {
   readonly origin: string;
   readonly persistence: (tab: string) => Persistence;
+  readonly live?: HubSync.HubSyncOptions["live"];
 }
 
 const messageOf = (cause: Cause.Cause<unknown>): Error => {
@@ -44,11 +54,11 @@ const messageOf = (cause: Cause.Cause<unknown>): Error => {
     : new Error("The hub didn't answer. Check the connection and try again.", { cause: error });
 };
 
-export const makeHub = ({ origin, persistence: makePersistence }: HubOptions): Hub => {
+export const makeHub = ({ origin, persistence: makePersistence, live = "socket" }: HubOptions): Hub => {
   const tab = newId();
   const persistence = makePersistence(tab);
   const store = new HubStore(`web${tab.slice(0, 12)}`);
-  const runtime = ManagedRuntime.make(HubSync.layer({ store, persistence, origin }));
+  const runtime = ManagedRuntime.make(HubSync.layer({ store, persistence, origin, live }));
   const local = new Map<string, string>();
   const wake = () => void runtime.runFork(Effect.flatMap(HubSync.HubSync, (sync) => sync.wake));
 
@@ -97,6 +107,16 @@ export const makeHub = ({ origin, persistence: makePersistence }: HubOptions): H
       await fetch(`${origin}/api/session`, { method: "DELETE" }).catch(() => undefined);
       await persistence.clear();
     },
+    unsentChanges: async () => {
+      const all = new Map<string, Delta>();
+      for (const delta of [...(await persistence.outbox().catch(() => [])), ...store.unsent(Number.POSITIVE_INFINITY)]) {
+        const key = entryKey(delta.kind, delta.id);
+        all.set(key, { kind: delta.kind, id: delta.id, ...mergeEntry(all.get(key), delta) } as Delta);
+      }
+      return [...all.values()];
+    },
+    unsentPictures: async () => (await persistence.files()).map(([, file]) => file),
+    forgetCopy: () => persistence.clear(),
     start: async () => {
       // A browser that can't keep a copy, such as a private window, still works while online.
       const saved = await persistence.load().catch(() => undefined);

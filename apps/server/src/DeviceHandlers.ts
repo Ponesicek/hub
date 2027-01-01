@@ -8,14 +8,15 @@ import * as Option from "effect/Option";
 import { Background } from "./Background.ts";
 import { DeviceConfig } from "./DeviceConfig.ts";
 import { DevicePreferences } from "./DevicePreferences.ts";
+import { Doors } from "./Doors.ts";
 import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitWorker } from "./GitWorker.ts";
 import { Hosting } from "./Hosting.ts";
 import { Programs } from "./Programs.ts";
-import { Sharing } from "./Sharing.ts";
 import { Sync } from "./Sync.ts";
 import { T3Code } from "./T3Code.ts";
+import { Tailnet } from "./Tailnet.ts";
 
 export const layer = DeviceRpcs.toLayer(
   Effect.gen(function* () {
@@ -30,7 +31,8 @@ export const layer = DeviceRpcs.toLayer(
     const hosting = yield* Hosting;
     const github = yield* GitHub;
     const background = yield* Background;
-    const sharing = yield* Sharing;
+    const doors = yield* Doors;
+    const tailnet = yield* Tailnet;
     const fs = yield* FileSystem.FileSystem;
 
     const storage = serverProblem("reading this computer's settings");
@@ -59,7 +61,7 @@ export const layer = DeviceRpcs.toLayer(
       return project.size + task.size + note.size > 0;
     });
     const setup = Effect.gen(function* () {
-      return { done: yield* storage(isSetUp), background: yield* background.status, sharing: yield* storage(sharing.status) };
+      return { done: yield* storage(isSetUp), background: yield* background.status, hosting: yield* storage(tailnet.status), ...(yield* storage(doors.status)) };
     });
 
     return DeviceRpcs.of({
@@ -88,23 +90,37 @@ export const layer = DeviceRpcs.toLayer(
         return { threadUrl: threads.find((thread) => thread.threadId === threadId)?.url ?? null };
       }),
       GetDeviceSettings: () => storage(preferences.get),
-      SaveDeviceSettings: (settings) => storage(preferences.save(settings)),
+      SaveDeviceSettings: (settings) => storage(preferences.save(settings)).pipe(Effect.tap(Effect.forkDetach(sync.lookForT3))),
       CheckT3: () => Effect.map(t3.version, (version) => ({ version })),
       CheckGitHub: () => Effect.map(github.login, (login) => ({ login })),
       GetSyncStatus: () => storage(sync.status),
-      ConnectSync: ({ url, key }) =>
-        sync.connect(url, key).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      ConnectSync: ({ url, key, choice }) =>
+        sync.connect(url, key, choice).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      ChooseData: ({ choice }) => sync.chooseData(choice).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       DisconnectSync: () => storage(sync.disconnect),
       ListCloudflareAccounts: ({ token }) => hosting.accounts(token),
       SetUpCloudflare: ({ token, accountId }) =>
         sync.setUp(token, accountId).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       UpdateCloudflare: () => sync.updateCloud.pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      ListDomains: ({ token }) => sync.domains(token).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      SetDomain: ({ hostname, zone }) => sync.setDomain(hostname, zone).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      RemoveDomain: () => sync.removeDomain.pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       GetPhoneLink: () => storage(sync.phoneLink),
       GetSetup: () => setup,
       FinishSetup: () => storage(records.setMeta("setup.done", "1")),
       SetBackground: ({ on }) => Effect.andThen(background.set(on), setup),
-      SetSharing: ({ on }) =>
-        sharing.set(on).pipe(
+      SetLocalPort: ({ on }) =>
+        doors.setLocal(on).pipe(
+          Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
+          Effect.andThen(setup),
+        ),
+      SetHosting: ({ on }) =>
+        tailnet.set(on).pipe(
+          Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
+          Effect.andThen(setup),
+        ),
+      ClosePlain: () =>
+        doors.closePlain.pipe(
           Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
           Effect.andThen(setup),
         ),

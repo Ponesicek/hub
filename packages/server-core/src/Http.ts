@@ -12,7 +12,7 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import { strToU8, zipSync } from "fflate";
 
 import * as AgentRoutes from "./AgentRoutes.ts";
-import { Auth, sessionCookieName } from "./Auth.ts";
+import { Auth, proofText, sessionCookieName } from "./Auth.ts";
 import * as Mcp from "./Mcp.ts";
 import { ObjectStore } from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
@@ -37,7 +37,7 @@ export const needsKey = HttpRouter.middleware(
   }),
 ).layer;
 
-const openPaths = new Set(["/api/health", "/api/session"]);
+const openPaths = new Set(["/api/health", "/api/session", "/api/prove"]);
 
 /** A second check, for a route under `/api` that someone adds without `needsKey`. */
 const guard = HttpRouter.middleware(
@@ -201,6 +201,27 @@ const exporting = HttpRouter.use(
 
 const health = HttpRouter.add("GET", "/api/health", HttpServerResponse.jsonUnsafe({ app: "hub", ok: true }));
 
+/**
+ * Shows that this server has the key, so that a computer can find out before it sends it. The answer
+ * names the address it was asked under: someone else's server can't pass on ours, which has another.
+ */
+const prove = HttpRouter.use(
+  Effect.fnUntraced(function* (router) {
+    const auth = yield* Auth;
+    yield* router.add(
+      "GET",
+      "/api/prove",
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const nonce = new URLSearchParams(request.url.split("?")[1] ?? "").get("nonce") ?? "";
+        const host = request.headers["host"]?.toLowerCase();
+        if (!/^[\w-]{20,100}$/.test(nonce) || host === undefined) return problem(400, "bad-nonce");
+        return HttpServerResponse.jsonUnsafe({ app: "hub", proof: yield* auth.digest(proofText(host, nonce)) }, { headers: { "cache-control": "no-store" } });
+      }),
+    );
+  }),
+);
+
 /** Lets a client test its key or cookie without fetching anything. */
 const whoami = HttpRouter.add("GET", "/api/whoami", HttpServerResponse.empty({ status: 204 }));
 
@@ -218,4 +239,5 @@ export const layer = Layer.mergeAll(
   AgentRoutes.layer,
   session,
   health,
+  prove,
 ).pipe(Layer.provide(guard));

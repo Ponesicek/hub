@@ -35,6 +35,7 @@ export class Updates extends Context.Service<
 >()("@hub/desktop/Updates") {}
 
 let installsOnQuit = false;
+export const isInstalling = (): boolean => installsOnQuit;
 
 /**
  * Ends the app, as the new version if you asked for that. The hub has to be closed by now: the

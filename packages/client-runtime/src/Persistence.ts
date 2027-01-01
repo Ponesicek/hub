@@ -8,8 +8,11 @@ import type { Saved } from "./HubStore.ts";
 export interface Persistence {
   readonly load: () => Promise<Saved>;
   readonly save: (records: ReadonlyArray<Delta>, cursor: number) => Promise<void>;
+  readonly saveHubId: (hubId: string) => Promise<void>;
   /** Replaces this tab's unsent changes. */
   readonly saveOutbox: (outbox: ReadonlyArray<Delta>) => Promise<void>;
+  /** The unsent changes of every tab, also of closed ones. */
+  readonly outbox: () => Promise<ReadonlyArray<Delta>>;
   readonly putFile: (hash: string, file: Blob) => Promise<void>;
   readonly files: () => Promise<ReadonlyArray<readonly [hash: string, file: Blob]>>;
   readonly removeFile: (hash: string) => Promise<void>;
@@ -21,7 +24,9 @@ export const memoryPersistence = (): Persistence => {
   return {
     load: () => Promise.resolve({ records: [], outbox: [], cursor: 0 }),
     save: () => Promise.resolve(),
+    saveHubId: () => Promise.resolve(),
     saveOutbox: () => Promise.resolve(),
+    outbox: () => Promise.resolve([]),
     putFile: (hash, file) => Promise.resolve(void files.set(hash, file)),
     files: () => Promise.resolve([...files]),
     removeFile: (hash) => Promise.resolve(void files.delete(hash)),
@@ -49,6 +54,7 @@ const STORES = ["records", "outbox", "meta", "files"] as const;
  * So each version counts for itself what it has seen, and a new one asks for everything once.
  */
 const CURSOR = `cursor:${SCHEMA_VERSION}`;
+const HUB_ID = "hubId";
 
 /** Several tabs share one database, so records are merged into what's there and never overwrite it. */
 export const indexedDbPersistence = (tab: string): Persistence => {
@@ -69,15 +75,16 @@ export const indexedDbPersistence = (tab: string): Persistence => {
   return {
     load: async () => {
       const transaction = (await open()).transaction(["records", "outbox", "meta"]);
-      const [records, outbox, keys, cursor] = await Promise.all([
+      const [records, outbox, keys, cursor, hubId] = await Promise.all([
         result(transaction.objectStore("records").getAll() as IDBRequest<Array<Delta>>),
         result(transaction.objectStore("outbox").getAll() as IDBRequest<Array<Delta>>),
         result(transaction.objectStore("outbox").getAllKeys()),
         result(transaction.objectStore("meta").get(CURSOR) as IDBRequest<number | undefined>),
+        result(transaction.objectStore("meta").get(HUB_ID) as IDBRequest<string | undefined>),
       ]);
       // Unsent changes from a closed tab are ours to send now.
       myKeys = new Set(keys.map(String));
-      return { records, outbox, cursor: cursor ?? 0 };
+      return { records, outbox, cursor: cursor ?? 0, hubId };
     },
     save: async (records, cursor) => {
       const transaction = (await open()).transaction(["records", "meta"], "readwrite");
@@ -99,6 +106,11 @@ export const indexedDbPersistence = (tab: string): Persistence => {
       });
       await done(transaction);
     },
+    saveHubId: async (hubId) => {
+      const transaction = (await open()).transaction("meta", "readwrite");
+      transaction.objectStore("meta").put(hubId, HUB_ID);
+      await done(transaction);
+    },
     saveOutbox: async (outbox) => {
       const transaction = (await open()).transaction("outbox", "readwrite");
       const store = transaction.objectStore("outbox");
@@ -110,6 +122,7 @@ export const indexedDbPersistence = (tab: string): Persistence => {
       transaction.commit();
       await done(transaction);
     },
+    outbox: async () => result((await open()).transaction("outbox").objectStore("outbox").getAll() as IDBRequest<Array<Delta>>),
     putFile: async (hash, file) => {
       const transaction = (await open()).transaction("files", "readwrite");
       transaction.objectStore("files").put(file, hash);

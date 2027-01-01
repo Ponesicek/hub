@@ -13,7 +13,8 @@ import { Toaster } from "~/components/ui/toast.tsx";
 
 import { dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
-import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
+import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
+import { useFreshMachines } from "../machines.ts";
 import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { isInOrder } from "../ui/arrange.ts";
 import { useKeys, type Binding } from "../ui/keys.ts";
@@ -40,9 +41,29 @@ const ConnectionNote = () => {
     <p role="status" className="flex items-start gap-2 px-2 py-2 text-xs text-pretty text-fg-3">
       <CloudOff size={14} className="mt-px shrink-0" />
       <span>
-        {server?.kind === "device" ? "The hub on this computer isn’t running." : "Offline."}{" "}
+        {server?.kind !== "device" ? "Offline." : isHere ? "The hub on this computer isn’t running." : `The hub on ${server.name} can’t be reached.`}{" "}
         {unsent > 0 ? "Your changes are saved here and sent later." : ""}
       </span>
+    </p>
+  );
+};
+
+/** For a phone that still comes in over plain HTTP. What it hasn't sent is kept under this address, so that has to go first. */
+const MovingNote = ({ className = "" }: { readonly className?: string }) => {
+  const { connection, unsent } = useSnapshot();
+  const server = useServer();
+  if (isHere || window.location.protocol !== "http:" || connection !== "online" || server?.kind !== "device") return null;
+  const { address } = server;
+  return (
+    <p role="status" className={`px-2 py-2 text-xs text-pretty text-fg-3 ${className}`}>
+      This address without HTTPS goes away in a later version.{" "}
+      {address == null ? (
+        `Turn on “Host it for my other devices” in the settings on ${server.name}.`
+      ) : unsent > 0 ? (
+        "Sending your changes before you move."
+      ) : (
+        <>Your hub is now at <a href={address} className="underline underline-offset-2">{address.replace("https://", "")}</a>. Sign in there with the key.</>
+      )}
     </p>
   );
 };
@@ -103,6 +124,7 @@ const Sidebar = () => {
           );
         })}
       </div>
+      <MovingNote />
       <ConnectionNote />
       <UpdateNote />
       <Link to="/settings" activeOptions={{ includeSearch: false }} className={navItem}><Settings strokeWidth={1.75} /> Settings</Link>
@@ -124,6 +146,7 @@ const TabBar = () => {
   const { connection } = useSnapshot();
   return (
     <div className="shrink-0 border-t bg-background safe-bottom md:hidden">
+      <MovingNote className="text-center" />
       {connection === "offline" && <p role="status" className="pt-1.5 text-center text-xs text-fg-3">Offline. Changes are sent later.</p>}
       <nav aria-label="Main" className="flex items-center">
         <Tab to="/" label="Today"><CircleDot strokeWidth={1.75} /></Tab>
@@ -277,6 +300,7 @@ const HubShell = () => {
 const Onboarding = lazy(() => import("./Onboarding.tsx"));
 
 export const Shell = () => {
+  useFreshMachines();
   const firstStart = useFirstStart();
   // The answer takes a moment only when the hub is empty, so nothing flashes by in normal use.
   if (firstStart === "asking") return null;

@@ -13,12 +13,17 @@ import { Input } from "~/components/ui/input.tsx";
 import { Switch } from "~/components/ui/switch.tsx";
 
 import { desktop, useUpdate, type Update } from "../desktop.ts";
-import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
+import { isHere, hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { clockTime, count, dayLabel, fileSize, relativeDay } from "../ui/format.ts";
 import { say, sayProblem } from "../ui/toast.ts";
 import { Cloudflare } from "./Cloudflare.tsx";
+import { ChooseData, ConnectForm } from "./ConnectForm.tsx";
 import { Page, PageTitle } from "./Page.tsx";
+import { Domain } from "./Domain.tsx";
+import { Machines } from "./Machines.tsx";
 import { Phone } from "./Phone.tsx";
+import { Row } from "./SettingsRow.tsx";
+import { Shared } from "./ShareDialog.tsx";
 
 /** One topic: a name, and its settings in one bordered list. */
 const Group = ({ title, hint, children }: { readonly title: string; readonly hint?: string; readonly children: ReactNode }) => (
@@ -27,27 +32,6 @@ const Group = ({ title, hint, children }: { readonly title: string; readonly hin
     {hint !== undefined && <p className="mt-0.5 text-pretty text-fg-3">{hint}</p>}
     <div className="mt-3 divide-y rounded-lg border">{children}</div>
   </section>
-);
-
-interface RowProps {
-  readonly label: string;
-  readonly hint?: ReactNode;
-  readonly children?: ReactNode;
-  /** The id of the control this names. */
-  readonly htmlFor?: string;
-  /** The control needs the full width of a phone, so it goes under the label there. */
-  readonly wide?: boolean;
-}
-
-/** What a setting is on the left, and its control on the right. */
-const Row = ({ label, hint, children, htmlFor, wide = false }: RowProps) => (
-  <div className={`flex min-h-13 items-center justify-between gap-x-8 gap-y-2 px-4 py-2.5 ${wide ? "max-sm:flex-wrap" : ""}`}>
-    <div className="min-w-0">
-      <label htmlFor={htmlFor} className="font-medium">{label}</label>
-      {hint !== undefined && <div className="text-xs text-pretty text-fg-3">{hint}</div>}
-    </div>
-    <div className={`flex shrink-0 items-center gap-2 ${wide ? "max-sm:w-full" : ""}`}>{children}</div>
-  </div>
 );
 
 const RowInput = (props: ComponentProps<typeof Input>) => <Input spellCheck={false} className="w-60 max-sm:w-full" {...props} />;
@@ -212,15 +196,16 @@ const ThisComputer = () => {
   );
 };
 
-const stateText: Record<SyncStatus["state"], string> = { off: "Off", updating: "Putting this version on Cloudflare", syncing: "Syncing", synced: "Up to date", offline: "Waiting for the cloud", problem: "Needs attention" };
+const stateText: Record<SyncStatus["state"], string> = { off: "Off", updating: "Putting this version on Cloudflare", syncing: "Syncing", synced: "Up to date", offline: "Waiting for your hub", problem: "Needs attention" };
 
-const Cloud = () => {
+const HomeHub = () => {
   const today = useToday();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [connects, setConnects] = useState(false);
   const [asksToken, setAsksToken] = useState(false);
+  const [asksDomain, setAsksDomain] = useState(false);
   const refresh = useCallback(() => hub.call((rpc) => rpc.GetSyncStatus()).then(setStatus), []);
   useEffect(() => {
     refresh().catch(sayProblem);
@@ -251,26 +236,20 @@ const Cloud = () => {
           <Button variant="outline" onClick={() => setAsksToken(true)}>Set it up</Button>
           {cloudflare}
         </Row>
-        <form
-          className="divide-y"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            setBusy(true);
-            hub
-              .call((rpc) => rpc.ConnectSync({ url: String(form.get("url")), key: String(form.get("key")) }))
-              .then(refresh)
-              .then(() => say("Connected"))
-              .catch(sayProblem)
-              .finally(() => setBusy(false));
-          }}
-        >
-          <Row wide label="Address" htmlFor="cloud-url"><RowInput id="cloud-url" name="url" required placeholder="https://hub.you.workers.dev" /></Row>
-          <Row wide label="Key" htmlFor="cloud-key"><RowInput id="cloud-key" name="key" type="password" required autoComplete="off" /></Row>
-          <div className="flex min-h-13 items-center justify-end px-4 py-2.5">
-            <Button type="submit" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
-          </div>
-        </form>
+        <Row label="A hub you already have" hint="On Cloudflare, or on another computer of yours.">
+          <Button variant="outline" onClick={() => setConnects(true)}>Connect</Button>
+          {connects && (
+            <Modal onClose={() => setConnects(false)} title="Connect to your hub" className="max-w-md">
+              <ConnectForm
+                onDone={() => {
+                  setConnects(false);
+                  say("Connected");
+                  refresh().catch(sayProblem);
+                }}
+              />
+            </Modal>
+          )}
+        </Row>
       </>
     );
   }
@@ -288,13 +267,19 @@ const Cloud = () => {
       >
         <Button variant="outline" onClick={() => hub.call((rpc) => rpc.DisconnectSync()).then(refresh).catch(sayProblem)}>Disconnect</Button>
       </Row>
+      {status.asksAboutData && (
+        <div className="px-4 py-3.5">
+          <ChooseData choose={(choice) => hub.call((rpc) => rpc.ChooseData({ choice }))} onDone={() => void refresh().catch(sayProblem)} />
+        </div>
+      )}
       <Row label="Your phone" hint="Shows a code to scan.">
-        <Button variant="outline" disabled={link === null} onClick={() => setPhone(link)}>Open on your phone</Button>
+        {/* Asks again, because the hub looks who is at your domain now before it makes a link there. */}
+        <Button variant="outline" disabled={link === null} onClick={() => hub.call((rpc) => rpc.GetPhoneLink()).then(setPhone).catch(sayProblem)}>Open on your phone</Button>
       </Row>
       <Row label="Your other computers" hint={`They ask for the address, ${status.url}, and the key.`}>
         {link !== null && <CopyButton text={decodeURIComponent(link.split("#key=")[1] ?? "")} label="Copy key" />}
       </Row>
-      {(status.updates || status.url.endsWith(".workers.dev")) && (
+      {status.onCloudflare && (
         <Row
           label={status.version === null ? "Version on Cloudflare" : `Version ${status.version} on Cloudflare`}
           hint={status.updates ? "This computer puts new versions there by itself." : "Another computer puts new versions there."}
@@ -312,51 +297,114 @@ const Cloud = () => {
           {cloudflare}
         </Row>
       )}
+      {status.onCloudflare && (
+        <Row
+          label="Your own domain"
+          hint={
+            status.usesFallback ? (
+              <span className="text-destructive">{status.url.replace("https://", "")} doesn’t lead to your hub now. Your computers use its other address until it does.</span>
+            ) : status.ownDomain ? (
+              "Your computers, phones and agents find the hub there. Keep it renewed: whoever takes it over could trick a phone."
+            ) : status.updates ? (
+              "Find the hub at a name like hub.example.com. The domain has to be in the same Cloudflare account."
+            ) : (
+              "The computer that puts new versions there can set this up."
+            )
+          }
+        >
+          {status.ownDomain && status.updates && (
+            <Button variant="outline" onClick={() => hub.call((rpc) => rpc.RemoveDomain()).then(refresh).then(() => say("The hub has its old address again")).catch(sayProblem)}>Stop using it</Button>
+          )}
+          {!status.ownDomain && status.updates && <Button variant="outline" onClick={() => setAsksDomain(true)}>Use a domain</Button>}
+          {asksDomain && (
+            <Domain
+              onClose={() => setAsksDomain(false)}
+              onDone={() => {
+                setAsksDomain(false);
+                say("Your hub has a new address");
+                refresh().catch(sayProblem);
+              }}
+            />
+          )}
+        </Row>
+      )}
       {phone !== null && <Phone link={phone} onClose={() => setPhone(null)} />}
     </>
   );
 };
 
-/** Starting without the desktop app, and letting other devices in without Cloudflare. */
+/** How the hub on this computer runs, and who gets to it: your browser, agents, and your other devices. */
 const Reach = () => {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [phone, setPhone] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     hub.call((rpc) => rpc.GetSetup()).then(setSetup).catch(sayProblem);
   }, []);
   if (setup === null) return null;
-  const { background, sharing } = setup;
-  const [address] = sharing.addresses;
+  const { background, local, hosting, plain } = setup;
+  const change = (run: Parameters<typeof hub.call<Setup, unknown>>[0]) => {
+    setBusy(true);
+    void hub.call(run).then(setSetup).catch(sayProblem).finally(() => setBusy(false));
+  };
+  /** Asks first when it closes the way that this very browser came in. */
+  const closes = (origins: ReadonlyArray<string | null>) =>
+    desktop === undefined && origins.includes(window.location.origin) && !window.confirm("You’re using the hub through this address, so it stops working here. You can only turn it on again at the computer itself. Turn it off?");
+  const localOrigins = ["localhost", "127.0.0.1"].map((host) => `http://${host}:${local.port}`);
   return (
     <>
       {background.supported && (
         <Row
           label="Keep running in the background"
-          hint="From login on, also without the app. After you turn it off, it can run until you log out."
+          hint={desktop === undefined ? "From login on, also without the app." : "From login on, and after you quit the app. Otherwise the hub stops with the app."}
           htmlFor="background"
         >
-          <Switch id="background" checked={background.on} onCheckedChange={(on: boolean) => void hub.call((rpc) => rpc.SetBackground({ on })).then(setSetup).catch(sayProblem)} />
-        </Row>
-      )}
-      {desktop !== undefined && (
-        <Row label="Use it in your browser" hint="Opens the hub there and signs you in.">
-          <Button variant="outline" onClick={() => desktop?.openInBrowser()}>Open in your browser</Button>
+          <Switch id="background" checked={background.on} disabled={busy} onCheckedChange={(on: boolean) => change((rpc) => rpc.SetBackground({ on }))} />
         </Row>
       )}
       <Row
-        label="Let my other devices in"
-        hint="Over your home network or Tailscale, without encryption of its own. Whoever has the key can open your hub and run programs on this computer."
-        htmlFor="sharing"
+        label="Browser and agents on this computer"
+        hint={local.on ? `They find the hub at http://localhost:${local.port}. The app doesn’t need this.` : hosting.on ? `Off, but port ${local.port} is open on this computer while you host it for your other devices.` : "Opens a port that only this computer can reach. The app doesn’t need it."}
+        htmlFor="local"
       >
-        <Switch id="sharing" checked={sharing.on} onCheckedChange={(on: boolean) => void hub.call((rpc) => rpc.SetSharing({ on })).then(setSetup).catch(sayProblem)} />
+        <Switch id="local" checked={local.on} disabled={busy} onCheckedChange={(on: boolean) => (on || !closes(hosting.on ? [] : localOrigins)) && change((rpc) => rpc.SetLocalPort({ on }))} />
       </Row>
-      {sharing.on && (
-        <Row wide label="Address" hint={address === undefined ? "This computer isn’t in a private network now." : sharing.addresses.join(", ")}>
-          {address !== undefined && <Button variant="outline" onClick={() => setPhone(true)}>Open on your phone</Button>}
-          {sharing.key !== null && <CopyButton text={sharing.key} label="Copy key" />}
+      {desktop !== undefined && (
+        <Row label="Use it in your browser" hint="Opens the hub there and signs you in. This turns the setting above on.">
+          <Button
+            variant="outline"
+            onClick={() => {
+              desktop?.openInBrowser();
+              setSetup({ ...setup, local: { ...local, on: true } });
+            }}
+          >
+            Open in your browser
+          </Button>
         </Row>
       )}
-      {phone && address !== undefined && <Phone link={`${address}/#key=${encodeURIComponent(sharing.key ?? "")}`} onClose={() => setPhone(false)} />}
+      <Row
+        label="Host it for my other devices"
+        hint="Through Tailscale, with HTTPS, while this computer is on. Whoever has the key can open your hub and run programs on this computer."
+        htmlFor="hosting"
+      >
+        <Switch id="hosting" checked={hosting.on} disabled={busy} onCheckedChange={(on: boolean) => (on || !closes([hosting.address])) && change((rpc) => rpc.SetHosting({ on }))} />
+      </Row>
+      {hosting.on && (
+        <Row wide label="Address" hint={hosting.problem === null ? hosting.address : <span className="text-destructive">{hosting.problem}</span>}>
+          {hosting.address !== null && <Button variant="outline" onClick={() => setPhone(true)}>Open on your phone</Button>}
+          {hosting.key !== null && <CopyButton text={hosting.key} label="Copy key" />}
+        </Row>
+      )}
+      {plain.on && (
+        <Row
+          wide
+          label="The old way in is still open"
+          hint={`Without HTTPS, at ${plain.addresses.join(", ") || "no address now"}. A later version closes it. Turn on the setting above: computers then move by themselves, and phones when they scan the new code.`}
+        >
+          <Button variant="outline" disabled={busy} onClick={() => closes(plain.addresses) || change((rpc) => rpc.ClosePlain())}>Close it now</Button>
+        </Row>
+      )}
+      {phone && hosting.address !== null && <Phone link={`${hosting.address}/#key=${encodeURIComponent(hosting.key ?? "")}`} onClose={() => setPhone(false)} />}
     </>
   );
 };
@@ -368,10 +416,25 @@ const Agents = () => {
   useEffect(() => {
     refresh().catch(sayProblem);
   }, [refresh]);
-  const address = `${window.location.origin}/mcp`;
+  const [addresses, setAddresses] = useState<ReadonlyArray<{ readonly label: string; readonly url: string }>>([]);
+  useEffect(() => {
+    // The desktop app's own address leads nowhere, and another one may be there for everyone.
+    const find = async () => {
+      const info = await hub.serverInfo();
+      if (info.kind === "cloud") return [{ label: "Address", url: info.address ?? window.location.origin }];
+      const [{ local, hosting }, { url }] = await Promise.all([hub.call((rpc) => rpc.GetSetup()), hub.call((rpc) => rpc.GetSyncStatus())]);
+      const everywhere = url ?? hosting.address;
+      return [
+        ...(everywhere === null ? [] : [{ label: "From anywhere", url: everywhere }]),
+        ...(local.on ? [{ label: "On this computer", url: `http://localhost:${local.port}` }] : []),
+      ];
+    };
+    find().then(setAddresses).catch(sayProblem);
+  }, []);
   return (
     <>
-      <Row label="Address" hint={address}><CopyButton text={address} /></Row>
+      {addresses.length === 0 && <Row label="Address" hint="None yet. Turn on “Browser and agents on this computer” above, or connect to a home hub." />}
+      {addresses.map(({ label, url }) => <Row key={label} label={label} hint={`${url}/mcp`}><CopyButton text={`${url}/mcp`} /></Row>)}
       {agents.map(({ id, name, place, usedAt }) => (
         <Row key={id} label={name} hint={`From ${place}. Last used ${relativeDay(dayOf(usedAt), today)}.`}>
           <Button
@@ -457,22 +520,24 @@ export const SettingsView = () => {
           <DesktopOptions />
           <Updates />
         </Group>
+        {connection === "online" && <Group title="Machines" hint="The computers that run your hub. T3 Code can work on each of them."><Machines /></Group>}
         {server?.kind === "device" && connection === "online" && (
           <>
-            <Group title="This computer"><ThisComputer /><Reach /></Group>
-            <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same."><Cloud /></Group>
+            <Group {...(isHere ? { title: "This computer" } : { title: server.name, hint: "You’re looking at the hub on that computer, so these settings are about it." })}><ThisComputer /><Reach /></Group>
+            <Group title="Your home hub" hint="Your phone and all your computers sync with it. It can be on Cloudflare, or on a computer of yours that stays on."><HomeHub /></Group>
           </>
         )}
         {connection === "online" && (
           <Group title="Agents" hint="Claude, Codex and others can use your tasks, projects and documents over MCP. Give them this address; the hub then asks you."><Agents /></Group>
         )}
+        {connection === "online" && <Group title="Shared documents"><Shared /></Group>}
         {connection === "online" && <Group title="Backup and export"><Backups /></Group>}
         <Group title="Keyboard">
           <div className="px-4 pt-3.5"><KeyList /></div>
         </Group>
         <Group title="More">
           <Row label="Bin" hint="What you deleted in the last 30 days."><Link to="/bin" className={buttonVariants({ variant: "outline" })}>Open</Link></Row>
-          {server?.kind === "cloud" && (
+          {desktop === undefined && (
             <Row label="Sign out" hint="Removes the hub’s copy from this browser.">
               <Button variant="outline" onClick={() => void hub.signOut().then(() => window.location.replace("/"))}>Sign out</Button>
             </Row>

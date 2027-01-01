@@ -12,6 +12,7 @@ import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
 
+import { canMoveFrom, isOn } from "./machines.ts";
 import { moveInList } from "./ui/arrange.ts";
 import { currentId } from "./ui/cursor.ts";
 import { count } from "./ui/format.ts";
@@ -221,7 +222,7 @@ export const nameOfKey = (current: HubState, key: KeyId): string => {
 };
 
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */
-export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, projectId = given.projectId): void => {
+export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, projectId = given.projectId, to?: string): void => {
   const task = refresh(given);
   if (isHandedOver(task)) return;
   if (projectId === null) {
@@ -229,17 +230,43 @@ export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, proje
     return;
   }
   const info = serverInfo();
-  const deviceId = Rules.deviceFor(state(), projectId, info?.deviceId ?? null);
+  const deviceId = to ?? Rules.deviceFor(state(), projectId, info?.deviceId ?? null, isOn);
   if (deviceId === undefined) {
     if (info?.kind === "device") dialog.set({ type: "folder", projectId, handOver: task.id, wishes });
     else say("Open the hub on your computer once and choose this project's code folder.");
     return;
   }
   const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
-  hub.act([...move, ...Rules.handOver(task.id, deviceId, now(), wishes)], `Gave ${task.title} to T3 Code`);
+  hub.act([...move, ...Rules.handOver(task.id, deviceId, now(), wishes, info?.deviceId ?? null)], `Gave ${task.title} to T3 Code`);
   const name = state().device.get(deviceId)?.name;
   const where = deviceId === info?.deviceId || name === undefined ? "T3 Code" : `T3 Code on ${name}`;
-  say(`${wishes.until === undefined ? "Given" : `${untilNames[wishes.until]}: given`} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}`);
+  const waits = deviceId !== info?.deviceId && isOn(deviceId) === false ? `, which is off now` : "";
+  say(`${wishes.until === undefined ? "Given" : `${untilNames[wishes.until]}: given`} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}${waits}`);
+};
+
+/** The other machines that could take a task, by name. */
+export const machinesFor = (task: TaskRec): ReadonlyArray<{ readonly id: string; readonly name: string; readonly isOff: boolean }> =>
+  Rules.devicesFor(state(), task.projectId).flatMap((id) => {
+    const device = state().device.get(id);
+    return device === undefined ? [] : [{ id, name: device.name, isOff: isOn(id) === false }];
+  });
+
+/** Whether it still waits for a machine that asks before it starts. */
+export const canMoveOn = (task: TaskRec): boolean =>
+  task.place === "t3" && task.handoff?.status === "queued" && task.handoff.from !== task.handoff.deviceId && canMoveFrom(task.handoff.deviceId);
+
+/** Gives a task that waits to another machine. Only the home hub can say whether the first one has started it. */
+export const moveOn = (given: TaskRec, to: string): void => {
+  const { id: taskId, handoff } = refresh(given);
+  if (handoff === null) return;
+  const { deviceId, requestedAt } = handoff;
+  hub
+    .call((rpc) => rpc.MoveHandoff({ taskId, deviceId, requestedAt, to }))
+    .then(() => {
+      hub.wake();
+      say(`Given to T3 Code on ${state().device.get(to)?.name ?? "the other machine"}`);
+    })
+    .catch(sayProblem);
 };
 
 /** The project of whatever has this id. */

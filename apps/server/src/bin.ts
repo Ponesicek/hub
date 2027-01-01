@@ -1,5 +1,6 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import type { DeviceProblem } from "@hub/contracts/rpc";
 import { VERSION } from "@hub/server-core/Version";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -14,6 +15,8 @@ import * as Cloudflare from "./Cloudflare.ts";
 import * as DeviceConfig from "./DeviceConfig.ts";
 import * as HubServer from "./HubServer.ts";
 import * as Program from "./Program.ts";
+import * as Programs from "./Programs.ts";
+import * as Service from "./Service.ts";
 import * as SetupCommand from "./SetupCommand.ts";
 
 const directory = Flag.String("data").pipe(
@@ -22,7 +25,12 @@ const directory = Flag.String("data").pipe(
   Flag.map(Option.getOrElse(DeviceConfig.defaultDirectory)),
 );
 
-const port = Flag.Int("port").pipe(Flag.withDescription("Port to listen on. 0 picks a free one."), Flag.withDefault(4790));
+const USUAL_PORT = 4790;
+const port = Flag.Int("port").pipe(Flag.withDescription(`Port to listen on. 0 picks a free one. Defaults to ${USUAL_PORT}.`), Flag.optional);
+const usualPort = Flag.Int("usual-port").pipe(
+  Flag.withDescription("The port that the service uses when you turn one on in Settings."),
+  Flag.withDefault(USUAL_PORT),
+);
 
 /** The address of `e2e/cloudflare.ts`, which plays Cloudflare in tests. */
 const standIn = process.env["HUB_CLOUDFLARE_STAND_IN"];
@@ -32,6 +40,7 @@ const serve = Command.make(
   {
     directory,
     port,
+    usualPort,
     host: Flag.String("host").pipe(
       Flag.withDescription("Address to listen on. The default only answers this computer."),
       Flag.withDefault("127.0.0.1"),
@@ -41,17 +50,21 @@ const serve = Command.make(
       Flag.optional,
     ),
     background: Flag.Boolean("background").pipe(
-      Flag.withDescription("Wait while another hub uses the folder, and take over when it closes. Starting at login uses this."),
+      Flag.withDescription("Run as the service: on a socket, without a port. It waits while another hub uses the folder."),
       Flag.withDefault(false),
     ),
   },
-  ({ web, ...options }) => {
+  ({ web, port, ...options }) => {
     const server = Layer.launch(
       HubServer.layer({
         ...options,
+        port: Option.getOrElse(port, () => USUAL_PORT),
+        usualPort: Option.getOrElse(port, () => options.usualPort),
+        // Only what 0.3.4 and older left behind starts it with a port.
+        opensPort: options.background && Option.isSome(port),
         webRoot: Option.getOrElse(web, Program.builtWebRoot),
         workerRoot: Program.builtWorkerRoot(),
-        cloudflare: standIn === undefined ? Cloudflare.endpoints : { api: `${standIn}/client/v4`, hubAt: () => standIn },
+        cloudflare: standIn === undefined ? Cloudflare.endpoints : { api: `${standIn}/client/v4`, hubAt: () => standIn, domainAt: (hostname) => `http://${hostname}:${new URL(standIn).port}` },
       }),
     );
     return options.background ? Effect.raceFirst(server, Background.untilReplaced(options.directory)) : server;
@@ -65,17 +78,50 @@ const key = Command.make("key", {}, () =>
   }).pipe(Effect.provide(DeviceConfig.layer(DeviceConfig.defaultDirectory()))),
 ).pipe(Command.withDescription("Prints the key that lets a browser or another device in."));
 
-const setup = Command.make("setup", { directory, port }, SetupCommand.run).pipe(
+const layerStarter = (directory: string, usualPort: number) =>
+  Background.layer({ isBackground: false, usualPort }).pipe(
+    Layer.provide(Programs.layer),
+    Layer.provideMerge(DeviceConfig.layer(directory)),
+  );
+/** Prints the reason alone, for whoever started this command. */
+const orExit = <A, R>(effect: Effect.Effect<A, DeviceProblem, R>) =>
+  effect.pipe(
+    Effect.catch((problem) =>
+      Effect.sync(() => {
+        console.error(problem.message);
+        process.exitCode = 1;
+      }),
+    ),
+  );
+
+const start = Command.make("start", { directory, usualPort }, ({ directory, usualPort }) =>
+  orExit(Effect.asVoid(Service.ensure(directory, usualPort))).pipe(Effect.provide(layerStarter(directory, usualPort))),
+).pipe(Command.withDescription("Makes sure that the service runs, in this version. The desktop app uses this."));
+
+const stop = Command.make("stop", { directory }, ({ directory }) =>
+  Effect.gen(function* () {
+    const found = yield* Service.find(directory);
+    if (found === undefined) return yield* Console.log("The service isn't running.");
+    if (found.running.background !== true) return yield* Console.log(`This hub was started by hand, as process ${found.running.pid}. Stop it there.`);
+    yield* Service.stop(directory, found);
+    return yield* Console.log("The service has stopped.");
+  }),
+).pipe(Command.withDescription("Stops the service until the next login, or until you open the app."));
+
+const status = Command.make("status", { directory }, ({ directory }) =>
+  Effect.flatMap(Service.find(directory), (found) =>
+    Console.log(found === undefined ? "The hub isn't running." : `Running as process ${found.running.pid}${found.running.background === true ? ", as the service" : ", started by hand"}.`),
+  ),
+).pipe(Command.withDescription("Says whether the hub runs on this computer."));
+
+const setup = Command.make("setup", { directory, usualPort }, ({ directory, usualPort }) =>
+  SetupCommand.run({ directory, usualPort }).pipe(Effect.provide(layerStarter(directory, usualPort))),
+).pipe(
   Command.withDescription("Asks where your hub is and whether it starts at login, for a computer without the desktop app."),
 );
 
-// The desktop app asks this way, because Windows can only end a process abruptly.
-(process as { parentPort?: NodeJS.EventEmitter }).parentPort?.on("message", (event: { data?: unknown }) => {
-  if (event.data === "stop") process.emit("SIGTERM");
-});
-
 serve.pipe(
-  Command.withSubcommands([key, setup]),
+  Command.withSubcommands([key, setup, start, stop, status]),
   Command.run({ version: VERSION }),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,
