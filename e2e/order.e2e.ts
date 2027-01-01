@@ -122,6 +122,34 @@ describe("the order of tasks", { timeout: 40_000 }, () => {
     await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
   });
 
+  it("shows what's done under the list, and this device remembers it", async () => {
+    const done = page.getByRole("button", { name: "Done", exact: true });
+    expect(await done.count()).toBe(0);
+    await row("Bat sprite").hover();
+    await press("Space");
+    await done.waitFor();
+    expect(await rows()).toEqual(["Second cave", "Typo in the menu"]);
+    await done.click();
+    await expect.poll(rows).toEqual(["Second cave", "Typo in the menu", "Bat sprite"]);
+    // The latest comes first. The cursor stays with what's left, and doesn't follow the task down.
+    await row("Second cave").hover();
+    await press("Space");
+    await expect.poll(rows).toEqual(["Typo in the menu", "Second cave", "Bat sprite"]);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute("aria-label"))).toBe("Typo in the menu");
+    await page.reload();
+    await expect.poll(rows).toEqual(["Typo in the menu", "Second cave", "Bat sprite"]);
+    await page.getByRole("button", { name: "Reopen Second cave" }).click();
+    await page.getByRole("button", { name: "Finish Second cave" }).waitFor();
+    await done.click();
+    await expect.poll(async () => (await rows()).includes("Bat sprite")).toBe(false);
+    await done.click();
+    await page.getByRole("button", { name: "Reopen Bat sprite" }).click();
+    await done.waitFor({ state: "detached" });
+    await row("Bat sprite").hover();
+    await press("Shift+K", "Shift+K");
+    await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
+  });
+
   it("puts sub-tasks in order, right in the project's list", async () => {
     await row("Second cave").click();
     await page.getByLabel("New sub-task").fill("Wet walls");

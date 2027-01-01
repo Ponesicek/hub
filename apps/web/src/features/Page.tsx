@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 
 interface PageProps {
@@ -31,22 +32,32 @@ interface GroupProps {
   readonly title: string;
   readonly count?: ReactNode;
   readonly aside?: ReactNode;
+  /** Lets you fold away what's in it, by pressing its header. */
+  readonly fold?: { readonly isOpen: boolean; readonly onToggle: () => void };
   readonly children: ReactNode;
 }
 
 /** A named part of a list. Its header stays in view while you scroll through it. */
-export const Group = ({ icon, title, count, aside, children }: GroupProps) => (
+export const Group = ({ icon, title, count, aside, fold, children }: GroupProps) => (
   <section className="pb-1.5">
     <div className="sticky top-0 z-10 bg-background px-2 pt-2 pb-0.5">
-      <div className="flex h-8 items-center gap-2.5 rounded-md bg-group px-3 max-md:h-9.5 max-md:gap-3 max-md:px-2">
+      <div className="relative flex h-8 items-center gap-2.5 rounded-md bg-group px-3 max-md:h-9.5 max-md:gap-3 max-md:px-2">
         {icon}
-        <h2 className="text-sm font-medium">{title}</h2>
+        <h2 className="text-sm font-medium">
+          {fold === undefined ? title : (
+            // The button covers the whole header.
+            <button type="button" aria-expanded={fold.isOpen} onClick={fold.onToggle} className="outline-none after:absolute after:inset-0 after:rounded-md hover:after:bg-hover focus-visible:after:ring-2 focus-visible:after:ring-ring">
+              {title}
+            </button>
+          )}
+        </h2>
         {count !== undefined && <span className="text-fg-3 tabular-nums">{count}</span>}
         <span className="flex-1" />
         {aside}
+        {fold !== undefined && <ChevronRight size={14} className={`text-fg-4 ${fold.isOpen ? "rotate-90" : ""}`} />}
       </div>
     </div>
-    {children}
+    {fold?.isOpen !== false && children}
   </section>
 );
 
