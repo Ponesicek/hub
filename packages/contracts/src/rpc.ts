@@ -123,6 +123,24 @@ export const Setup = Schema.Struct({
 });
 export type Setup = typeof Setup.Type;
 
+/** Why an agent can't be let in, in words for the page that asks you about it. */
+export class AgentProblem extends Schema.TaggedError<AgentProblem>()("AgentProblem", { message: Schema.String }) {}
+
+/** What an agent's client wrote into the address of `/connect`, and the address that the hub has there. */
+export const AgentQuestion = Schema.Struct({ origin: Schema.String, query: Schema.String.check(Schema.isMaxLength(20_000)) });
+export type AgentQuestion = typeof AgentQuestion.Type;
+
+/** An agent that you let in. */
+export const Agent = Schema.Struct({
+  id: Id,
+  /** What it calls itself. Nobody checks that, so always show the place with it. */
+  name: Schema.String,
+  place: Schema.String,
+  createdAt: Instant,
+  usedAt: Instant,
+});
+export type Agent = typeof Agent.Type;
+
 /** What every backend answers, on a device and on Cloudflare. */
 export const CoreRpcs = RpcGroup.make(
   Rpc.make("ServerInfo", { success: ServerInfo }),
@@ -142,6 +160,18 @@ export const CoreRpcs = RpcGroup.make(
     success: Schema.Array(Schema.Struct({ id: Id, ...NoteVersion.fields })),
     error: ServerProblem,
   }),
+  Rpc.make("DescribeAgent", {
+    payload: AgentQuestion.fields,
+    success: Schema.Struct({ name: Schema.String, place: Schema.String, refuseUrl: Schema.String }),
+    error: AgentProblem,
+  }),
+  Rpc.make("AllowAgent", {
+    payload: AgentQuestion.fields,
+    success: Schema.Struct({ url: Schema.String }),
+    error: Schema.Union([AgentProblem, ServerProblem]),
+  }),
+  Rpc.make("ListAgents", { success: Schema.Array(Agent), error: ServerProblem }),
+  Rpc.make("RemoveAgent", { payload: { id: Id }, error: ServerProblem }),
   Rpc.make("ListBackups", { success: Schema.Array(Backup), error: ServerProblem }),
   Rpc.make("BackUpNow", { success: Backup, error: ServerProblem }),
   Rpc.make("RestoreBackup", {

@@ -322,6 +322,46 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.getByText("Owls (#7)").waitFor();
   });
 
+  it("lets an agent in when you say so, and out again", async () => {
+    const post = async (path: string, body: string, headers: Record<string, string>) => (await fetch(base + path, { method: "POST", body, headers })).json() as Promise<Record<string, string>>;
+    const callback = "http://localhost:9/callback";
+    const { client_id: clientId = "" } = await post("/oauth/register", JSON.stringify({ client_name: "Helper", redirect_uris: [callback] }), { "content-type": "application/json" });
+    const verifier = "v".repeat(50);
+    const challenge = Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))).toString("base64url");
+    const question = new URLSearchParams({ client_id: clientId, redirect_uri: callback, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s1", resource: `${base}/mcp` });
+    // A browser that isn't signed in asks for the key first, and then goes on with the question.
+    const context = await browser.newContext({ serviceWorkers: "block" });
+    const other = await context.newPage();
+    other.setDefaultTimeout(10_000);
+    await other.route(`${callback}*`, (route) => route.fulfill({ body: "back" }));
+    await other.goto(`${base}/connect?${question}`);
+    await other.getByLabel("Key").fill(key);
+    await other.getByRole("button", { name: "Open" }).click();
+    await other.getByRole("heading", { name: "Let Helper use your hub?" }).waitFor();
+    await other.getByText("a program on this computer").waitFor();
+    await other.getByRole("button", { name: "Don’t allow" }).click();
+    await other.waitForURL(`${callback}*`);
+    expect(new URL(other.url()).searchParams.get("error")).toBe("access_denied");
+
+    await other.goto(`${base}/connect?${question}`);
+    await other.getByRole("button", { name: "Allow", exact: true }).click();
+    await other.waitForURL(`${callback}*`);
+    const answer = new URL(other.url()).searchParams;
+    await context.close();
+    expect(answer.get("state")).toBe("s1");
+    const form = new URLSearchParams({ grant_type: "authorization_code", code: answer.get("code") ?? "", code_verifier: verifier, client_id: clientId, redirect_uri: callback });
+    const { access_token: token } = await post("/oauth/token", String(form), { "content-type": "application/x-www-form-urlencoded" });
+    const status = async (path: string) => (await fetch(base + path, { method: "POST", body: "{}", headers: { authorization: `Bearer ${token}`, "content-type": "application/json", accept: "application/json, text/event-stream" } })).status;
+    expect(await status("/mcp")).not.toBe(401);
+    expect(await status("/api/rpc")).toBe(401);
+
+    await page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Settings" }).click();
+    await page.getByRole("button", { name: "Remove Helper" }).click();
+    await toast("can’t use your hub any more").waitFor();
+    expect(await status("/mcp")).toBe(401);
+    await go("Cave game");
+  });
+
   it("turns a line of a document into a task that ticks itself", async () => {
     await openTab("Overview");
     await page.getByRole("button", { name: "New document" }).click();

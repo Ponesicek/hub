@@ -1,4 +1,4 @@
-import type { Backup, DeviceSettings, Setup, SyncStatus } from "@hub/contracts/rpc";
+import type { Agent, Backup, DeviceSettings, Setup, SyncStatus } from "@hub/contracts/rpc";
 import { dayOf } from "@hub/domain/days";
 import { untilNames } from "@hub/domain/handoff";
 import * as Rules from "@hub/domain/rules";
@@ -361,6 +361,32 @@ const Reach = () => {
   );
 };
 
+const Agents = () => {
+  const today = useToday();
+  const [agents, setAgents] = useState<ReadonlyArray<Agent>>([]);
+  const refresh = useCallback(() => hub.call((rpc) => rpc.ListAgents()).then(setAgents), []);
+  useEffect(() => {
+    refresh().catch(sayProblem);
+  }, [refresh]);
+  const address = `${window.location.origin}/mcp`;
+  return (
+    <>
+      <Row label="Address" hint={address}><CopyButton text={address} /></Row>
+      {agents.map(({ id, name, place, usedAt }) => (
+        <Row key={id} label={name} hint={`From ${place}. Last used ${relativeDay(dayOf(usedAt), today)}.`}>
+          <Button
+            variant="outline"
+            aria-label={`Remove ${name}`}
+            onClick={() => hub.call((rpc) => rpc.RemoveAgent({ id })).then(refresh).then(() => say(`${name} can’t use your hub any more`)).catch(sayProblem)}
+          >
+            Remove
+          </Button>
+        </Row>
+      ))}
+    </>
+  );
+};
+
 const Backups = () => {
   const today = useToday();
   const [backups, setBackups] = useState<ReadonlyArray<Backup> | null>(null);
@@ -436,6 +462,9 @@ export const SettingsView = () => {
             <Group title="This computer"><ThisComputer /><Reach /></Group>
             <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same."><Cloud /></Group>
           </>
+        )}
+        {connection === "online" && (
+          <Group title="Agents" hint="Claude, Codex and others can use your tasks, projects and documents over MCP. Give them this address; the hub then asks you."><Agents /></Group>
         )}
         {connection === "online" && <Group title="Backup and export"><Backups /></Group>}
         <Group title="Keyboard">

@@ -89,22 +89,19 @@ The hub asks GitHub through its program, [`gh`](https://cli.github.com), so it s
 
 ### Agents
 
-Agents can read and change your tasks, projects and documents over MCP, at `/mcp`. They need the hub's key. For Claude Code, with the hub on this computer:
+Agents can read and change your tasks, projects and documents over MCP, at `/mcp`. For Claude Code, with the hub on this computer:
 
 ```sh
-claude mcp add --scope user --transport http hub http://localhost:4790/mcp \
-  --header "Authorization: Bearer $(node -p 'require(os.homedir() + "/.hub/identity.json").accessKey')"
+claude mcp add --scope user --transport http hub http://localhost:4790/mcp
 ```
 
-For Codex, put the key in `HUB_KEY`, where Codex can read it:
+Then type `/mcp` in Claude Code and sign in. Your browser opens the hub, which asks whether you want to let it in. In Codex it's `codex mcp add hub --url http://localhost:4790/mcp`, and any other app that connects to MCP servers with OAuth works the same way. An app on the internet, such as claude.ai or Executor, needs the address of your hub on Cloudflare: `https://<your hub>/mcp`.
 
-```sh
-codex mcp add hub --url http://localhost:4790/mcp --bearer-token-env-var HUB_KEY
-```
+**Settings → Agents** shows who you let in, and takes it back. What an agent gets there only opens `/mcp`, and not the rest of the hub.
 
-Any other client that speaks MCP over HTTP needs the same address and the header `Authorization: Bearer <key>`. For a hub on Cloudflare, use its own address and key. Clients that only sign in with OAuth, such as claude.ai, can't connect.
+A script can use the hub's key instead, with the header `Authorization: Bearer <key>`.
 
-What an agent deletes goes to the bin, and the older text of a document stays in its history. Agents can't give tasks to T3 Code: that stays with you. But the key itself opens everything, so give it only to agents you trust.
+What an agent deletes goes to the bin, and the older text of a document stays in its history. Agents can't give tasks to T3 Code: that stays with you. The key itself opens everything, so agents should rather sign in.
 
 ### Keys
 

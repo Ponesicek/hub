@@ -3,19 +3,20 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Redacted from "effect/Redacted";
+import type { HttpServerRequest } from "effect/http/HttpServerRequest";
 
 import { Server } from "./Server.ts";
 
 const encoder = new TextEncoder();
 
-const toBase64Url = (bytes: ArrayBuffer): string =>
+export const toBase64Url = (bytes: ArrayBuffer): string =>
   btoa(String.fromCharCode(...new Uint8Array(bytes)))
     .replaceAll("+", "-")
     .replaceAll("/", "_")
     .replaceAll("=", "");
 
 /** Compares without stopping at the first difference, so timing doesn't reveal a correct start. */
-const sameText = (a: string, b: string): boolean => {
+export const sameText = (a: string, b: string): boolean => {
   let difference = a.length ^ b.length;
   for (let i = 0; i < a.length; i += 1) difference |= a.charCodeAt(i) ^ b.charCodeAt(i % (b.length || 1));
   return difference === 0;
@@ -39,6 +40,14 @@ export interface Credentials {
   readonly cookie: string | undefined;
 }
 
+export const credentialsOf = (request: HttpServerRequest): Credentials => ({
+  method: request.method,
+  host: request.headers["host"],
+  origin: request.headers["origin"],
+  authorization: request.headers["authorization"],
+  cookie: sessionFrom(request.cookies, request.headers["host"]),
+});
+
 const hostOf = (origin: string): string | undefined => (URL.canParse(origin) ? new URL(origin).host : undefined);
 
 /**
@@ -51,6 +60,9 @@ export class Auth extends Context.Service<
     readonly isKey: (key: string) => Effect.Effect<boolean>;
     readonly sessionCookie: Effect.Effect<string>;
     readonly isAllowed: (credentials: Credentials) => Effect.Effect<boolean>;
+    readonly isRequestAllowed: (request: HttpServerRequest) => Effect.Effect<boolean>;
+    /** A fingerprint that only someone with the key can make. Begin the text with what it's for. */
+    readonly digest: (text: string) => Effect.Effect<string>;
   }
 >()("@hub/server-core/Auth") {}
 
@@ -80,7 +92,7 @@ const make = Effect.gen(function* () {
       : hostOf(credentials.origin) === credentials.host;
   });
 
-  return Auth.of({ isKey, sessionCookie: Effect.succeed(session), isAllowed });
+  return Auth.of({ isKey, sessionCookie: Effect.succeed(session), isAllowed, isRequestAllowed: (request) => isAllowed(credentialsOf(request)), digest });
 });
 
 export const layer = Layer.effect(Auth, make);

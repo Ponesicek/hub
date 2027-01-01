@@ -2,6 +2,7 @@ import { SCHEMA_VERSION } from "@hub/contracts/model";
 import { CoreRpcs, DeviceRpcs, NotOnThisServer, ServerProblem } from "@hub/contracts/rpc";
 import * as Effect from "effect/Effect";
 
+import { Agents } from "./Agents.ts";
 import { Links } from "./Links.ts";
 import { Maintenance } from "./Maintenance.ts";
 import { Records } from "./Records.ts";
@@ -22,6 +23,7 @@ export const layerCore = CoreRpcs.toLayer(
     const server = yield* Server;
     const records = yield* Records;
     const links = yield* Links;
+    const agents = yield* Agents;
     const maintenance = yield* Maintenance;
     return CoreRpcs.of({
       ServerInfo: () =>
@@ -42,6 +44,14 @@ export const layerCore = CoreRpcs.toLayer(
         ),
       NameLink: ({ taskId }) => serverProblem("naming a link")(links.nameTask(taskId)),
       NoteHistory: ({ noteId }) => serverProblem("loading older versions")(records.noteHistory(noteId)),
+      DescribeAgent: (question) => agents.describe(question),
+      AllowAgent: (question) =>
+        agents.allow(question).pipe(
+          Effect.map((url) => ({ url })),
+          Effect.catchTags({ SqlError: (error) => serverProblem("letting an agent in")(Effect.fail(error)) }),
+        ),
+      ListAgents: () => serverProblem("listing agents")(agents.list),
+      RemoveAgent: ({ id }) => serverProblem("removing an agent")(agents.remove(id)),
       ListBackups: () => serverProblem("listing backups")(maintenance.listBackups),
       BackUpNow: () => serverProblem("backing up")(maintenance.backUp),
       RestoreBackup: ({ name }) =>

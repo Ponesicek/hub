@@ -28,6 +28,27 @@ const createRecords = Effect.gen(function* () {
   yield* sql`INSERT INTO meta (key, value) VALUES ('head', '0')`;
 });
 
+/** Agents that you let in. Each hub has its own, so they aren't records and aren't synced. */
+const createAgents = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`
+    CREATE TABLE agents (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      clientId TEXT NOT NULL,
+      redirectUri TEXT NOT NULL,
+      challenge TEXT NOT NULL,
+      code TEXT NOT NULL,
+      codeUntil INTEGER NOT NULL,
+      codeUsed INTEGER NOT NULL,
+      refresh TEXT,
+      refreshBefore TEXT,
+      renewedAt INTEGER NOT NULL,
+      createdAt INTEGER NOT NULL,
+      usedAt INTEGER NOT NULL
+    )`;
+});
+
 export const layer = Layer.effectDiscard(
-  Migrator.make({})({ loader: Migrator.fromRecord({ "0001_records": createRecords }) }),
+  Migrator.make({})({ loader: Migrator.fromRecord({ "0001_records": createRecords, "0002_agents": createAgents }) }),
 );
