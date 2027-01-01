@@ -1,17 +1,16 @@
 import { DeviceProblem, type Setup } from "@hub/contracts/rpc";
+import { Auth } from "@hub/server-core/Auth";
 import { Records } from "@hub/server-core/Records";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import type { SqlError } from "effect/sql/SqlError";
 import * as NodeOS from "node:os";
 
-import { DeviceConfig } from "./DeviceConfig.ts";
 import { Doors } from "./Doors.ts";
 import { Programs } from "./Programs.ts";
 
@@ -60,7 +59,7 @@ const make = Effect.fnUntraced(function* (command: string) {
   const records = yield* Records;
   const programs = yield* Programs;
   const doors = yield* Doors;
-  const config = yield* DeviceConfig;
+  const auth = yield* Auth;
   const oneAtATime = yield* Semaphore.make(1);
   let trouble: string | null = null;
 
@@ -147,7 +146,7 @@ const make = Effect.fnUntraced(function* (command: string) {
   const status = Effect.gen(function* () {
     const on = yield* isOn;
     const address = yield* read("public.url");
-    return { on, address: on && address !== "" ? address : null, problem: trouble, key: on ? Redacted.value(config.accessKey) : null };
+    return { on, address: on && address !== "" ? address : null, problem: trouble, key: on ? yield* auth.key : null };
   });
 
   return Tailnet.of({ status, set, adjust });

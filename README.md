@@ -20,6 +20,23 @@ The app looks for a new version when it starts and every six hours, and download
 
 If your hub is on Cloudflare, the new version goes there by itself after the restart.
 
+### On a server, without the app
+
+A Linux computer without a screen can be one of your machines too, so that tasks go to T3 Code there. It needs [Node](https://nodejs.org) 24 or newer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Ponesicek/hub/main/install.sh | sh
+hub up https://<your hub>
+```
+
+`hub up` asks for the hub's key, which **Copy key** in Settings gives you on a computer that's connected. The hub then runs in the background, from login on. Run `loginctl enable-linger` once, so that it also runs while nobody is logged in.
+
+It opens port 4790 for that computer only, and prints a link to it. To choose the folders of your projects there, open that link through SSH: `ssh -L 4790:127.0.0.1:4790 <the server>`.
+
+It updates itself to the version of the hub that it's connected to. `hub update` installs the newest one now, and `hub update 0.5.0` a certain one. If a version doesn't start, the one before it comes back. `hub --help` lists the rest.
+
+To remove it, run `systemctl --user disable --now hub-background`, and delete `~/.local/share/hub`, `~/.local/bin/hub` and `~/.config/systemd/user/hub-background.service`. Your data stays in `~/.hub`.
+
 ## Run it from the source
 
 You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io).
@@ -34,6 +51,7 @@ Installers end up in `apps/desktop/release`:
 ```sh
 pnpm dist:linux   # an AppImage
 pnpm dist:win     # a Windows installer (on Linux this needs Wine)
+pnpm dist:service # the service alone, in apps/server/release
 ```
 
 The first time, the hub asks where it should be: only on this computer, on Cloudflare, connected to one you already have, or hosted here for your other devices. Settings has the same choices later.
@@ -48,12 +66,7 @@ The service opens no port. Your browser and agents need one, so **Browser and ag
 
 On Linux, in the background, this is a systemd user service, `hub-background`; `journalctl --user -u hub-background` shows its log. Otherwise the log is `service.log` in the data folder. On Windows, running in the background needs the installed app.
 
-Without the desktop app, answer the same questions in a terminal:
-
-```sh
-pnpm build
-node apps/server/dist/bin.mjs setup     # start, stop and status are there too
-```
+Without the desktop app, `hub setup` asks the same questions in a terminal ([install it](#on-a-server-without-the-app) first). `hub start`, `hub stop` and `hub status` are there too. From the source that's `pnpm build`, and then `node apps/server/dist/bin.mjs setup`.
 
 ### If Ctrl Shift Space does nothing
 
@@ -147,6 +160,14 @@ What an agent deletes goes to the bin, and the older text of a document stays in
 
 **Settings → Machines** lists the computers that run your hub, and whether they're on. When more than one has a project's folder, right-click a task and choose **Give to T3 Code on…**. The project's settings say which one it usually is. A task that waits for a machine that's off can go to another one.
 
+### Sign out everywhere else
+
+**Rotate key**, at the end of Settings, gives the hub a new key. The device you do it on stays signed in. All other phones, browsers, computers and agents are out until they get the new key, and so are scripts that use the old one. What they've copied stays on them, and shared documents stay shared.
+
+On a computer, this gives a new key to your home hub and to the hub on that computer. **Copy key** and **Open on your phone** have the new one from then on. In a browser on Cloudflare's address, the hub shows the new key only once, so copy it there. Your other computers ask for it in Settings, under **Your home hub**.
+
+If no device is signed in any more, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters. That one counts from then on.
+
 ### Keys
 
 The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `c` to add something, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
@@ -164,13 +185,13 @@ Choose **Set up a new one on Cloudflare** at the first start, or **Set it up** i
 - **Your own domain** works too, if it's in the same Cloudflare account: **Use a domain** in Settings. Your computers move to it by themselves, and a phone moves when you scan the new code. If the domain stops working, computers go on through the old address. Keep it renewed: whoever takes it over could trick a phone.
 - **If that hub has other data** than your computer, the app asks. Either it takes what's there and puts this computer's data in `~/.hub/set-aside`, or it combines both.
 - **The token** is in `~/.hub/cloudflare.json`, which only you can read. It can change every Worker in your Cloudflare account. Disconnecting deletes the file; take the token itself back on [Cloudflare's page](https://dash.cloudflare.com/profile/api-tokens).
-- **Whoever has the key has everything in the hub.** To lock everyone out, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters.
+- **Whoever has the key has everything in the hub.** If it got into the wrong hands, or you lost a phone, [sign everything else out](#sign-out-everywhere-else).
 
 Cloudflare's free plan holds 5 GB, with your pictures and backups.
 
 ### Or on a computer of your own
 
-This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
+This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `hub setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
 
 The hub then has an address with HTTPS that only your tailnet can open. Whoever has the key can also run programs on that computer, because the key opens Settings.
 
@@ -186,6 +207,7 @@ node scripts/demo.ts .data   # example projects
 pnpm check        # types, lint and tests
 pnpm build && pnpm e2e           # a day of use in a real Chrome
 pnpm build && pnpm e2e:service   # the service; also works on Windows
+pnpm dist:service && pnpm e2e:install   # install.sh and its updates, on Linux
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
 pnpm cloud:dev    # the hub in Cloudflare's runtime, on this computer
 ```

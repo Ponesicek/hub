@@ -75,6 +75,7 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 - An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login.
 - The updater starts the new version before the old one has closed. So `main.ts` closes the app's side first, and on Windows the service too, whose files couldn't be replaced, and `Updates.quit` gives up the lock that allows only one app.
 - The background hub isn't updated by itself. The new app replaces it when it starts, as above.
+- A hub from `install.sh` has no app, so it updates itself (`SelfUpdate.ts`). It follows the home hub's version (`Sync.homeVersions`): an older one would drop new fields, and a newer one couldn't sync. Each version has a folder in `~/.local/share/hub/versions`, and `current` leads to the one that's used. The service downloads the new one, waits until no task is being started, and runs `hub update`, which ends it. If the new one doesn't start, that goes back, and `skipped` keeps the service from trying it again.
 - The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
 - Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
 
@@ -229,6 +230,11 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`). Its name has the port in it, because browsers share cookies between the ports of a host and several hubs may run on one.
+- **A new key** (`/api/rotate-key`) signs out everyone but the one who asks, because cookies and agents' tokens are made with the key. The answer has the new cookie. `Auth` knows the key that counts now; `accessKey` in `Server` and `DeviceConfig` is only the one from the start.
+  - A computer writes it to `identity.json`. A Worker can't change its own secret, so there it's in the database, together with a fingerprint of the `HUB_KEY` it replaced. Once `HUB_KEY` is another one, that counts again.
+  - Whoever asks chooses the key. If the answer gets lost, they can still find out whether the key counts, and get in with it. A computer keeps the one for its home hub in `sync.nextKey` until it knows.
+  - A connected computer changes its home hub's key first and its own after that. Without an answer from there, nothing changes.
+  - The server then ends every live connection, so the others notice at once. The desktop app reads `identity.json` again when its cookie is refused.
 - A route that needs the key gets `needsKey` from `Http.ts`. Only `/mcp` has `needsAgent` instead, which also takes an agent's token. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.

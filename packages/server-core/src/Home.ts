@@ -46,6 +46,8 @@ export interface HomeService {
   readonly share: (noteId: string) => Effect.Effect<Share, Failure>;
   readonly unshare: (noteId: string) => Effect.Effect<void, Failure>;
   readonly shares: Effect.Effect<ReadonlyArray<Share>, Failure>;
+  /** Gives the home hub a new key if that's another server, and keeps this one connected to it. This server's own key is `Auth`'s. */
+  readonly replaceKey: Effect.Effect<void, Failure>;
 }
 
 /** The home hub, which may be another server. */
@@ -138,7 +140,7 @@ const make = Effect.gen(function* () {
   const unshare: HomeService["unshare"] = (noteId) => Effect.asVoid(sql`DELETE FROM shares WHERE noteId = ${noteId}`);
   const sharedNote = (token: string) => Effect.map(sql<{ noteId: string }>`SELECT noteId FROM shares WHERE token = ${token}`, (rows) => rows[0]?.noteId);
 
-  return LocalHome.of({ checkIn, machines, claim, move, address, setAddress, share, unshare, shares, sharedNote });
+  return LocalHome.of({ checkIn, machines, claim, move, address, setAddress, share, unshare, shares, replaceKey: Effect.void, sharedNote });
 });
 
 export const layerLocal = Layer.effect(LocalHome, make);
