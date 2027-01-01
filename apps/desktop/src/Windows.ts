@@ -7,7 +7,9 @@ import { join } from "node:path";
 import { Backend } from "./Backend.ts";
 import { Preferences } from "./Preferences.ts";
 
+export const CAPTURE_TITLE = "Add to Hub";
 const CAPTURE = { width: 640, height: 104, maxHeight: 420 };
+const MOST_EXTRA = 40;
 
 /** The main window and the capture box. Both stay loaded, so they appear at once. */
 export class Windows extends Context.Service<
@@ -134,11 +136,13 @@ const make = Effect.gen(function* () {
     fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    title: "Add to Hub",
+    title: CAPTURE_TITLE,
     backgroundColor: background(),
     webPreferences,
   });
   guard(capture);
+  // The page would call it "Hub", like the main window, and Hyprland tells them apart by this.
+  capture.on("page-title-updated", (event) => event.preventDefault());
   // It would otherwise zoom along with the main window, and no longer fit its own.
   capture.webContents.setZoomMode("disabled");
   capture.on("close", (event) => {
@@ -162,20 +166,39 @@ const make = Effect.gen(function* () {
   // What we last asked for. Under Wayland `getBounds` can include a margin around the window, so asking for that
   // size again makes the window bigger, and the page then asks for its height again, without end.
   let captureHeight = CAPTURE.height;
+  /** How much bigger than asked the window comes out: 20 on Hyprland, which shows that margin as part of the page. */
+  let extra = 0;
+  const captureSize = () => ({ width: CAPTURE.width - extra, height: captureHeight - extra });
   const resizeCapture = (height: number) =>
     Effect.sync(() => {
       const wanted = Math.min(CAPTURE.maxHeight, Math.max(CAPTURE.height, Math.ceil(height)));
       if (wanted === captureHeight) return;
       captureHeight = wanted;
-      capture.setBounds({ width: CAPTURE.width, height: wanted });
+      capture.setBounds(captureSize());
     });
+  /** Goes by the width, which is always the same. A window that isn't shown yet has no margin. */
+  const measure = async () => {
+    if (capture.isDestroyed() || !capture.isVisible()) return;
+    const width = Number(await capture.webContents.executeJavaScript("window.innerWidth"));
+    const found = width - captureSize().width;
+    // More than that isn't a margin: then something else decides how big windows are.
+    if (found === extra || found < 0 || found > MOST_EXTRA || capture.isDestroyed()) return;
+    extra = found;
+    capture.setBounds(captureSize());
+  };
+  let measuring: NodeJS.Timeout | undefined;
+  const measureSoon = () => {
+    clearTimeout(measuring);
+    measuring = setTimeout(() => void measure().catch(() => undefined), 50);
+  };
+  capture.on("show", measureSoon);
+  capture.on("resize", measureSoon);
 
   const toggleCapture = Effect.sync(() => {
     if (capture.isVisible()) return capture.hide();
     const { workArea } = screen.getDisplayNearestPoint(screen.getCursorScreenPoint());
     capture.setBounds({
-      width: CAPTURE.width,
-      height: captureHeight,
+      ...captureSize(),
       x: Math.round(workArea.x + (workArea.width - CAPTURE.width) / 2),
       y: Math.round(workArea.y + workArea.height * 0.22),
     });

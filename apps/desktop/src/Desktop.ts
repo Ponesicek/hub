@@ -15,7 +15,7 @@ import { quoteForExec } from "./desktopEntry.ts";
 import { connectHyprland } from "./hyprland.ts";
 import { Preferences } from "./Preferences.ts";
 import { Updates } from "./Updates.ts";
-import { Windows } from "./Windows.ts";
+import { CAPTURE_TITLE, Windows } from "./Windows.ts";
 
 /** Your browser needs a port, and opening one can fail. */
 const openInBrowser = (browserLink: Backend["Service"]["browserLink"]) =>
@@ -70,8 +70,11 @@ export const layer = Layer.effectDiscard(
       }
     };
     // Only for the installed app, or a development copy would take the key from it.
-    const hyprland = ownAppImage() === undefined ? undefined : connectHyprland();
-    if (hyprland !== undefined) registerWithElectron(hyprland.registers);
+    const hyprland = ownAppImage() === undefined ? undefined : connectHyprland(app.getPath("userData"));
+    if (hyprland !== undefined) {
+      yield* Effect.promise(hyprland.prepare);
+      registerWithElectron(hyprland.registers);
+    }
     const register = (shortcut: string) =>
       hyprland === undefined
         ? Effect.sync(() => registerWithElectron(shortcut))
@@ -83,6 +86,10 @@ export const layer = Layer.effectDiscard(
     const shortcutLock = yield* Semaphore.make(1);
     let shortcutWorks = false;
     const registerSaved = Effect.gen(function* () {
+      if (hyprland !== undefined) {
+        const keeps = yield* Effect.orElseSucceed(Effect.tryPromise(() => hyprland.keepFocus(CAPTURE_TITLE)), () => false);
+        if (!keeps) yield* Effect.logWarning("Hyprland didn't take the rule that keeps the capture box open");
+      }
       shortcutWorks = yield* register((yield* preferences.get).shortcut);
       if (!shortcutWorks) yield* Effect.logWarning("The capture shortcut doesn't work: another program may have it");
     }).pipe(Semaphore.withPermit(shortcutLock));
@@ -90,7 +97,7 @@ export const layer = Layer.effectDiscard(
     if (hyprland !== undefined) {
       yield* Effect.acquireRelease(
         Effect.sync(() => hyprland.onReload(() => runFork(registerSaved))),
-        (stop) => Effect.andThen(Effect.sync(stop), Effect.ignore(Effect.tryPromise(hyprland.unbind))),
+        (stop) => Effect.andThen(Effect.sync(stop), Effect.ignore(Effect.tryPromise(hyprland.undo))),
       );
     }
 

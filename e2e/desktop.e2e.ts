@@ -86,6 +86,8 @@ describe("the desktop app", { timeout: 30_000 }, () => {
   });
 
   it("captures from the small window and hides it again", async () => {
+    // Hyprland's rule for this window goes by its title.
+    expect((await hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))).sort()).toEqual(["Add to Hub", "Hub"]);
     spawnSync(electron, [...args, "--capture"], { env, timeout: 10_000 });
     await expect.poll(visible).toHaveLength(2);
     await capture.getByLabel("What do you want to remember?").fill("from the capture box");
@@ -123,6 +125,32 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     expect(sizes.at(-1)).toEqual({ width: 640, height: 104 });
     expect(new Set(sizes.map(({ width }) => width))).toEqual(new Set([640]));
     expect(sizes.length).toBeLessThan(10);
+    toggle();
+    await expect.poll(visible).toHaveLength(1);
+  });
+
+  it("leaves no empty space in the capture box where windows come out bigger than asked", async () => {
+    await hub.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/capture"))!;
+      const setBounds = window.setBounds.bind(window);
+      window.setBounds = (bounds) => setBounds({ ...bounds, width: bounds.width! + 20, height: bounds.height! + 20 });
+    });
+    const toggle = () => spawnSync(electron, [...args, "--capture"], { env, timeout: 10_000 });
+    const size = () => capture.evaluate(() => [window.innerWidth, window.innerHeight]);
+    const box = capture.getByLabel("What do you want to remember?");
+    toggle();
+    await expect.poll(size).toEqual([640, 104]);
+    await box.fill("a long line ".repeat(20));
+    await expect.poll(async () => (await size())[1]).toBeGreaterThan(104);
+    await sleep(300);
+    expect(await size()).toEqual([640, await capture.evaluate(() => document.querySelector("form")!.offsetHeight + 2)]);
+    await box.fill("");
+    await expect.poll(size).toEqual([640, 104]);
+    toggle();
+    await expect.poll(visible).toHaveLength(1);
+    toggle();
+    await sleep(300);
+    expect(await size()).toEqual([640, 104]);
     toggle();
     await expect.poll(visible).toHaveLength(1);
   });
