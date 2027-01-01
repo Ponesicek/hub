@@ -1,4 +1,4 @@
-import type { Priority, TaskSort } from "@hub/contracts/model";
+import type { Period, Priority, TaskSort } from "@hub/contracts/model";
 import type { Column } from "@hub/domain/board";
 import { openProjects } from "@hub/domain/capture";
 import { untilNames } from "@hub/domain/handoff";
@@ -7,7 +7,7 @@ import { readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { asTemplate, noteBody, titleOf } from "@hub/domain/notes";
 import type { HubState, Rec } from "@hub/domain/state";
-import { isBig, isHandedOver, openSubTasks, placeOf } from "@hub/domain/tasks";
+import { isBig, isHandedOver, openSubTasks, placeOf, plannedParts } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
@@ -35,6 +35,7 @@ export type DialogState =
   | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes; /** Goes back to the prompt that needs the folder. */ readonly prompt?: true }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
+  | { readonly type: "plan"; readonly taskId: string }
   | { readonly type: "into"; readonly taskId: string }
   | { readonly type: "labels"; readonly taskId: string }
   | { readonly type: "priority"; readonly taskId: string }
@@ -163,6 +164,18 @@ export const setLabels = (task: TaskRec, labelIds: ReadonlyArray<string>): void 
 export const setPriority = (task: TaskRec, priority: Priority | null): void => {
   if (priority === task.priority) return;
   hub.act(Rules.editTask(task.id, { priority }), priority === null ? `Took the priority off ${task.title}` : `Changed the priority of ${task.title}`);
+};
+
+/** Plans a task for some days, or takes them away again. */
+export const planTask = (task: TaskRec, planned: Period | null): void => {
+  const changes = Rules.planTask(state(), task.id, planned);
+  if (changes.length > 0) hub.act(changes, planned === null ? `Took ${task.title} out of the plan` : `Planned ${task.title}`);
+};
+
+/** Asks for the days of a task. A big one may go by its sub-tasks. */
+export const askForDays = (task: TaskRec): void => {
+  if (plannedParts(state(), task.id).length > 0) return say(`“${task.title}” goes by its sub-tasks. Plan those instead.`);
+  dialog.set({ type: "plan", taskId: task.id });
 };
 
 /** Moves a task one place in the list it's shown in. */

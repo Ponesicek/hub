@@ -27,6 +27,7 @@ import { CaptureDialog } from "./CaptureBox.tsx";
 import { AddDocumentDialog, LinkDialog, MoveDocumentDialog } from "./DocumentDialogs.tsx";
 import { IntoDialog } from "./IntoDialog.tsx";
 import { LabelDialog, LabelsDialog } from "./Labels.tsx";
+import { PlanDialog } from "./Planned.tsx";
 import { PriorityDialog } from "./Priority.tsx";
 import { ProfileDialog, ProfilePicks, useShowProfile } from "./Profiles.tsx";
 import { PromptDialog } from "./PromptDialog.tsx";
@@ -372,6 +373,8 @@ export const Dialogs = () => {
       return <SplitDialog {...current} />;
     case "date":
       return <DateDialog {...current} />;
+    case "plan":
+      return <PlanDialog {...current} onClose={close} />;
     case "profiles":
       return <ProfilesDialog />;
     case "profile":

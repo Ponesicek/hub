@@ -17,8 +17,8 @@ const define = <Id extends string>(keys: Record<Id, Key>) => keys;
 export const keys = define({
   down: { hotkey: hotkey({ default: "J", alternates: ["ArrowDown"] }), name: "Down", repeats: true },
   up: { hotkey: hotkey({ default: "K", alternates: ["ArrowUp"] }), name: "Up", repeats: true },
-  left: { hotkey: hotkey({ default: "H", alternates: ["ArrowLeft"] }), name: "Column to the left, on a board", repeats: true },
-  right: { hotkey: hotkey({ default: "L", alternates: ["ArrowRight"] }), name: "Column to the right, on a board", repeats: true },
+  left: { hotkey: hotkey({ default: "H", alternates: ["ArrowLeft"] }), name: "To the left, on a board or Gantt chart", repeats: true },
+  right: { hotkey: hotkey({ default: "L", alternates: ["ArrowRight"] }), name: "To the right, on a board or Gantt chart", repeats: true },
   first: { hotkey: hotkey({ default: ["G", "G"], alternates: ["Home"] }), name: "First" },
   last: { hotkey: hotkey({ default: "Shift+G", alternates: ["End"] }), name: "Last" },
   halfDown: { hotkey: "Control+D", name: "Half a page down", repeats: true, notInFields: true },
@@ -45,6 +45,7 @@ export const keys = define({
   priority: { hotkey: "Shift+P", name: "Set the priority" },
   fold: { hotkey: hotkey(["Z", "A"]), name: "Show or hide sub-tasks" },
   date: { hotkey: "S", name: "Set a date" },
+  plan: { hotkey: "Shift+S", name: "Plan its days" },
   edit: { hotkey: "I", name: "Edit" },
   remove: { hotkey: hotkey({ default: ["D", "D"], alternates: ["Delete"] }), name: "Delete" },
   newTask: { hotkey: "O", name: "New task" },
@@ -55,7 +56,7 @@ export const keys = define({
   newDocument: { hotkey: "N", name: "New document" },
   nextLabel: { hotkey: "F", name: "Show only the next label" },
   switchTab: { hotkey: "V", name: "Next tab of a project" },
-  board: { hotkey: "Shift+V", name: "Tasks as a board or a list" },
+  board: { hotkey: "Shift+V", name: "Tasks as a list, a board or a Gantt chart" },
 
   goToday: { hotkey: hotkey(["G", "T"]), name: "Today" },
   goInbox: { hotkey: hotkey(["G", "I"]), name: "Inbox" },

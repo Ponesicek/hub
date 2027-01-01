@@ -118,6 +118,17 @@ Drag a card to where it should go. In **In progress** you work on it yourself; p
 
 A big task is one card, in the column where its sub-tasks are furthest. Drag it to **Today** and its next sub-task goes there; drag it back to **Next** and all of them go back.
 
+### The Gantt chart
+
+Press `Shift V` once more, or the button beside the one for the board, to see a project's tasks on a time line, with a bar for the days each is planned for.
+
+- **Plan a task** by dragging across the days in its row. Without the mouse, press `Shift S` on it, here or in any other list. On a phone, hold the task and choose **Plan its days**.
+- **Change it** by dragging its bar, or one end of it. `Esc` puts it back while you drag, and `u` undoes it.
+- **A big task** goes by its sub-tasks: its bar starts with the first and ends with the last one that's planned, and fills up as they get done. Drag it to move all of them.
+- **A label with a date** is a dashed line on its day.
+
+`h` and `l` go back and forth in time. The buttons above the tasks zoom, and lead back to today. Planning a task doesn't put it in Today and doesn't remind you; a bar that's over says how late its task is.
+
 ### Documents and project pages
 
 A project opens on its overview, which reads like a document: where you stopped, what's next, what you wrote about it, and its documents. Press `v` for its tasks, and again for its history.

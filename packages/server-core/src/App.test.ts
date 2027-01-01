@@ -567,7 +567,7 @@ describe("over HTTP", () => {
       });
       const zip = new Uint8Array(yield* Effect.promise(async () => (await call("/api/export").pipe(Effect.runPromise)).arrayBuffer()));
       assert.include(strFromU8(unzipSync(zip)["Inbox.csv"]!), "Bats & caves");
-      assert.match(strFromU8(unzipSync(zip)["Cave/Tasks.csv"]!), /^Bat sprite,.*,Demo,$/m);
+      assert.match(strFromU8(unzipSync(zip)["Cave/Tasks.csv"]!), /^Bat sprite,.*,Demo,,,$/m);
     }).pipe(Effect.scoped),
   );
 

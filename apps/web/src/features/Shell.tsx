@@ -12,7 +12,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { useFreshMachines } from "../machines.ts";
@@ -220,6 +220,7 @@ const useHubKeys = () => {
       toggleFold(big.id);
     }, is((task) => noTaskOpen() && (isBig(hub.store.state, task.id) || bigOf(hub.store.state, task) !== undefined))],
     ["date", act((task) => dialog.set({ type: "date", taskId: task.id })), is((task) => task.place !== "done")],
+    ["plan", act(askForDays), is((task) => task.projectId !== null && task.place !== "done")],
     ["edit", editName, is(() => true)],
     ["remove", act((task) => { openTask(undefined); remove(task); }), is(() => true)],
     ["newTask", () => dialog.set({ type: "capture" })],

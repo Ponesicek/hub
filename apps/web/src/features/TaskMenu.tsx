@@ -2,7 +2,7 @@ import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, ChartGantt, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -10,7 +10,7 @@ import { PriorityIcon } from "~/components/priority-icon.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { canMove } from "../ui/arrange.ts";
 import { settleCursor } from "../ui/cursor.ts";
@@ -60,6 +60,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       ...(isOver ? [] : [key("priority", <PriorityIcon priority={task.priority} />, () => dialog.set({ type: "priority", taskId: task.id }))]),
       { title: "Add a document", icon: <FilePlus />, run: () => dialog.set({ type: "add-document", taskId: task.id }) },
       ...(isOver ? [] : [key("date", <Calendar />, () => dialog.set({ type: "date", taskId: task.id }), task.date === null ? "Set a date" : "Change the date")]),
+      ...(isOver || task.projectId === null ? [] : [key("plan", <ChartGantt />, () => askForDays(task))]),
       ...(canMove(task.id, -1) ? [key("moveUp", <ArrowUp />, () => moveTask(task, -1), "Move up")] : []),
       ...(canMove(task.id, 1) ? [key("moveDown", <ArrowDown />, () => moveTask(task, 1), "Move down")] : []),
       ...(handoff?.threadUrl == null ? [] : [link("Open thread", <ArrowUpRight />, handoff.threadUrl)]),

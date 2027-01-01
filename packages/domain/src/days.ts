@@ -15,6 +15,10 @@ export const addDays = (day: string, count: number): string =>
 export const daysBetween = (from: string, to: string): number =>
   Math.round((utc(to) - utc(from)) / DAY_MS);
 
+/** The later and the earlier of two days. */
+export const latest = (a: string, b: string): string => (a > b ? a : b);
+export const earliest = (a: string, b: string): string => (a < b ? a : b);
+
 /** Monday is 1, Sunday is 7. */
 export const weekday = (day: string): number => new Date(utc(day)).getUTCDay() || 7;
 
@@ -31,7 +35,7 @@ const makeDay = (year: number, month: number, date: number): string | undefined 
   return !Number.isNaN(utc(day)) && addDays(day, 0) === day ? day : undefined;
 };
 
-const addMonths = (day: string, count: number): string => {
+export const addMonths = (day: string, count: number): string => {
   const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
   const months = year * 12 + month - 1 + count;
   const inMonth = (wanted: number): string => makeDay(Math.floor(months / 12), (months % 12) + 1, wanted) ?? inMonth(wanted - 1);

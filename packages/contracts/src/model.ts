@@ -109,6 +109,10 @@ export type PullRequest = typeof PullRequest.Type;
 export const Priority = Schema.Literals(["urgent", "high", "medium", "low"]);
 export type Priority = typeof Priority.Type;
 
+/** The first and the last day of something, both included. */
+export const Period = Schema.Struct({ from: Day, until: Day });
+export type Period = typeof Period.Type;
+
 export const Task = Schema.Struct({
   title: Name,
   details: Text,
@@ -125,6 +129,11 @@ export const Task = Schema.Struct({
   date: Schema.NullOr(Day),
   /** The date we last reminded about, so a reminder fires once across devices. */
   remindedFor: Schema.NullOr(Day),
+  /**
+   * When you plan to work on it. One field, so that two devices can't make one that ends before it
+   * starts. Ask `plannedOf`: a big task goes by its sub-tasks.
+   */
+  planned: Schema.NullOr(Period),
   todaySince: Schema.NullOr(Day),
   /** Position within Today. Another one than `order`, because Today mixes lists that know nothing of each other. */
   todayOrder: Schema.NullOr(Schema.String),
@@ -297,7 +306,7 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
   project: { sort: "manual", usualDeviceId: null, profileIds: [] },
-  task: { canceledAt: null, documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
+  task: { canceledAt: null, documentIds: [], labelIds: [], parentId: null, planned: null, priority: null, todayOrder: null },
   note: { parentId: null, taskId: null, template: false, format: "markdown" },
   attachment: { noteId: null },
   device: { hiddenAt: null },

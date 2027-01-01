@@ -1,5 +1,5 @@
 /** What an agent can do with the hub: the tools' names, what goes in and what comes out. */
-import { Day, Note, NoteFormat, Priority, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
+import { Day, Note, NoteFormat, Period, Priority, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
 import { ServerProblem } from "@hub/contracts/rpc";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
@@ -29,6 +29,7 @@ const taskFields = {
   labels: maybe(Schema.Array(Schema.String)),
   priority: maybe(Priority),
   date: maybe(Schema.String),
+  planned: maybe(Period),
   subTasks: maybe(Schema.Struct({ done: Schema.Int, all: Schema.Int })),
   /** How far its hand-over to T3 Code is. */
   t3Code: maybe(Schema.String),
@@ -87,6 +88,7 @@ const Labels = about(Schema.Array(Schema.String), "Names of labels that the proj
 const PriorityNote = "How much it matters. Set it only when the user says so.";
 const Documents = about(Schema.Array(Schema.String), "Ids of documents that belong to the task.");
 const DateNote = "YYYY-MM-DD. Hides a task in the Inbox until then; anywhere else it's a reminder.";
+const PlannedNote = "The first and last day to work on it, YYYY-MM-DD. The project's Gantt chart shows them. A big task goes by its sub-tasks once one of them is planned.";
 
 const projectInput = {
   goal: maybe(Project.fields.goal),
@@ -163,6 +165,7 @@ export const tools = Toolkit.make(
         documents: maybe(Documents),
         priority: maybe(about(Priority, PriorityNote)),
         date: maybe(about(Day, DateNote)),
+        planned: maybe(about(Period, PlannedNote)),
       }),
       success: TaskLine,
       failure,
@@ -180,6 +183,7 @@ export const tools = Toolkit.make(
         documents: maybe(Documents),
         priority: maybe(about(Schema.NullOr(Priority), `${PriorityNote} Null removes it.`)),
         date: maybe(about(Schema.NullOr(Day), `${DateNote} Null removes it.`)),
+        planned: maybe(about(Schema.NullOr(Period), `${PlannedNote} Null removes it.`)),
         project: maybe(ProjectRef),
         partOf: maybe(about(Schema.NullOr(Schema.String), "The id of the bigger task it becomes a part of. Null makes it stand on its own.")),
         pullRequest: maybe(

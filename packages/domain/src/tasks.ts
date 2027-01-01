@@ -2,8 +2,9 @@
  * Big tasks. Any task with sub-tasks is one; nothing else marks it. There is one level: a sub-task
  * can't have its own.
  */
-import type { Place } from "@hub/contracts/model";
+import type { Period, Place } from "@hub/contracts/model";
 
+import { daysBetween, earliest, latest } from "./days.ts";
 import { noteBody, planId, plainMarkdown } from "./notes.ts";
 import { byOrder } from "./order.ts";
 import { isCanceled, type HubState, type Rec } from "./state.ts";
@@ -58,6 +59,20 @@ export const placeOf = (state: HubState, task: Task): Place => {
   if (open.length === 0) return task.place === "today" ? "next" : task.place;
   if (task.place === "t3") return "t3";
   return (["t3", "today"] as const).find((place) => open.some((sub) => sub.place === place)) ?? "next";
+};
+
+/** Whether both days exist, and the last one isn't before the first. */
+export const isPeriod = ({ from, until }: Period): boolean => daysBetween(from, until) >= 0;
+
+/** The sub-tasks that decide when a big task is planned. What you canceled doesn't. */
+export const plannedParts = (state: HubState, id: string): ReadonlyArray<Task> =>
+  subTasks(state, id).filter((sub) => !isCanceled(sub) && sub.planned !== null && isPeriod(sub.planned));
+
+/** When a task is planned. For a big one that's from its first planned sub-task until its last, if it has any. */
+export const plannedOf = (state: HubState, task: Task): Period | undefined => {
+  const parts = plannedParts(state, task.id).flatMap(({ planned }) => planned ?? []);
+  if (parts.length > 0) return parts.reduce((all, part) => ({ from: earliest(all.from, part.from), until: latest(all.until, part.until) }));
+  return task.planned !== null && isPeriod(task.planned) ? task.planned : undefined;
 };
 
 /** The same, with what you canceled apart from what's done. */

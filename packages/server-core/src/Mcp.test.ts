@@ -166,6 +166,23 @@ describe("the hub for agents", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("plans the days of a task, and those of a big one through its sub-tasks", () =>
+    Effect.gen(function* () {
+      const { use, refusal } = yield* makeAgent;
+      const { id: project } = yield* use("create_project", { name: "Cave" });
+      const planned = { from: "2027-01-04", until: "2027-01-08" };
+      const big = yield* use("create_task", { title: "big", project, planned });
+      assert.deepInclude(big, { planned });
+      assert.include(yield* refusal("update_task", { id: big.id, planned: { from: "2027-01-08", until: "2027-01-04" } }), "before from");
+      assert.include(yield* refusal("create_task", { title: "x", project, planned: { from: "2027-01-08", until: "2027-02-40" } }), "exist");
+      const part = yield* use("create_task", { title: "part", partOf: big.id, planned: { from: "2027-02-01", until: "2027-02-01" } });
+      assert.deepInclude(yield* use("get_task", { id: big.id }), { planned: { from: "2027-02-01", until: "2027-02-01" } });
+      assert.include(yield* refusal("update_task", { id: big.id, planned: null }), "sub-tasks");
+      assert.notProperty(yield* use("update_task", { id: part.id, planned: null }), "planned");
+      assert.deepInclude(yield* use("get_task", { id: big.id }), { planned });
+    }).pipe(Effect.scoped),
+  );
+
   it.live("leaves it to the user what goes back when Today is full", () =>
     Effect.gen(function* () {
       const { use, refusal } = yield* makeAgent;

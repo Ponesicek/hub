@@ -26,7 +26,7 @@ const savedFolds = (): ReadonlyArray<string> => {
   }
 };
 /** The big tasks whose sub-tasks you've folded away on this device. */
-const folded = makeCell<ReadonlySet<string>>(new Set(savedFolds()));
+export const folded = makeCell<ReadonlySet<string>>(new Set(savedFolds()));
 export const toggleFold = (id: string): void => {
   const next = new Set(folded.get());
   if (!next.delete(id)) next.add(id);
