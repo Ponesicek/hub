@@ -1,6 +1,6 @@
 # Hub
 
-The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there. When you do it yourself, press `W` to put it in progress.
+The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there. `Shift A` gives it a git worktree of its own, `Ctrl A` is a full send, where the agent goes on until the pull request is merged, and `Ctrl Shift A` is both. When you do it yourself, press `W` to put it in progress.
 
 - **Desktop app** for Windows and Linux. It works without internet and without an account.
 - **Phone**, once you put the hub on Cloudflare. It's a web app you add to your home screen, and it works offline too.

@@ -85,7 +85,7 @@ const titles: Record<AfterProject, string> = {
   note: "Which project should the document go in?",
 };
 
-const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project" }>) => {
+const ProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type: "project" }>) => {
   const state = useHubState();
   const projects = visibleProjects(state).filter((project) => project.status !== "dropped");
   const current = state.task.get(taskId)?.projectId;
@@ -93,7 +93,7 @@ const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project"
     const task = state.task.get(taskId);
     if (task === undefined) return;
     close();
-    chooseProject(task, projectId, after);
+    chooseProject(task, projectId, after, wishes);
   };
   return (
     <Modal onClose={close} title={titles[after]}>
@@ -105,14 +105,14 @@ const ProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "project"
             pick: () => pick(project.id),
           })),
           ...(after === "note" ? [{ id: "none", content: <><FileText className="size-3.5 text-fg-3" /> <span className="flex-1">No project</span></>, pick: () => pick(null) }] : []),
-          { id: "new", content: <><ProjectMark color={undefined} /> <span className="flex-1 text-fg-3">New project</span></>, pick: () => dialog.set({ type: "new-project", taskId, after }) },
+          { id: "new", content: <><ProjectMark color={undefined} /> <span className="flex-1 text-fg-3">New project</span></>, pick: () => dialog.set({ type: "new-project", taskId, after, wishes }) },
         ]}
       />
     </Modal>
   );
 };
 
-const NewProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "new-project" }>) => {
+const NewProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type: "new-project" }>) => {
   const state = useHubState();
   const server = useServer();
   const navigate = useNavigate();
@@ -135,7 +135,7 @@ const NewProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "new-p
     if (server?.deviceId != null && folder.trim() !== "") await saveFolder(id, server.deviceId, folder.trim());
     close();
     const task = taskId === undefined ? undefined : hub.store.state.task.get(taskId);
-    if (task !== undefined && after !== undefined) chooseProject(task, id, after);
+    if (task !== undefined && after !== undefined) chooseProject(task, id, after, wishes);
     else void navigate({ to: "/projects/$projectId", params: { projectId: id } });
   };
   return (
@@ -162,7 +162,7 @@ const NewProjectDialog = ({ taskId, after }: Extract<DialogState, { type: "new-p
   );
 };
 
-const FolderDialog = ({ projectId, handOver: taskId }: Extract<DialogState, { type: "folder" }>) => {
+const FolderDialog = ({ projectId, handOver: taskId, wishes }: Extract<DialogState, { type: "folder" }>) => {
   const state = useHubState();
   const server = useServer();
   const [folder, setFolder] = useState("");
@@ -171,7 +171,7 @@ const FolderDialog = ({ projectId, handOver: taskId }: Extract<DialogState, { ty
     if (server?.deviceId == null || folder.trim() === "" || !(await saveFolder(projectId, server.deviceId, folder.trim()))) return;
     close();
     const task = taskId === undefined ? undefined : hub.store.state.task.get(taskId);
-    if (task !== undefined) handOver(task, projectId);
+    if (task !== undefined) handOver(task, wishes, projectId);
     else await hub.call((rpc) => rpc.OpenProject({ projectId }));
   };
   return (

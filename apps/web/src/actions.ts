@@ -20,9 +20,9 @@ export type DialogState =
   | { readonly type: "capture" }
   | { readonly type: "keys" }
   | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string }
-  | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject }
-  | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject }
-  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string }
+  | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject; readonly wishes?: Rules.HandoffWishes }
+  | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject; readonly wishes?: Rules.HandoffWishes | undefined }
+  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
   | { readonly type: "into"; readonly taskId: string }
@@ -167,33 +167,37 @@ export const unlinkPullRequest = (task: TaskRec): void => {
 };
 
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */
-export const handOver = (given: TaskRec, projectId = given.projectId): void => {
+export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, projectId = given.projectId): void => {
   const task = refresh(given);
   if (isHandedOver(task)) return;
   if (projectId === null) {
-    dialog.set({ type: "project", taskId: task.id, after: "t3" });
+    dialog.set({ type: "project", taskId: task.id, after: "t3", wishes });
     return;
   }
   const info = serverInfo();
   const deviceId = Rules.deviceFor(state(), projectId, info?.deviceId ?? null);
   if (deviceId === undefined) {
-    if (info?.kind === "device") dialog.set({ type: "folder", projectId, handOver: task.id });
+    if (info?.kind === "device") dialog.set({ type: "folder", projectId, handOver: task.id, wishes });
     else say("Open the hub on your computer once and choose this project's code folder.");
     return;
   }
   const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
-  hub.act([...move, ...Rules.handOver(task.id, deviceId, now())], `Gave ${task.title} to T3 Code`);
+  hub.act([...move, ...Rules.handOver(task.id, deviceId, now(), wishes)], `Gave ${task.title} to T3 Code`);
   const name = state().device.get(deviceId)?.name;
-  say(deviceId === info?.deviceId || name === undefined ? "Given to T3 Code" : `Given to T3 Code on ${name}`);
+  const where = deviceId === info?.deviceId || name === undefined ? "T3 Code" : `T3 Code on ${name}`;
+  say(`${wishes.fullSend === true ? "Full send: given" : "Given"} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}`);
 };
 
-export const chooseProject = (task: TaskRec, projectId: string | null, after: AfterProject): void => {
+/** For the button of a task. When a thread didn't start, it asks for the same as before. */
+export const handOverAgain = (task: TaskRec): void => handOver(task, (task.place === "t3" ? task.handoff : null) ?? {});
+
+export const chooseProject = (task: TaskRec, projectId: string | null, after: AfterProject, wishes?: Rules.HandoffWishes): void => {
   if (after === "note") toNote(task, projectId);
   else if (projectId === null) return;
   else if (after === "next") toProject(task, projectId);
   else if (after === "today") toToday(task, projectId);
   else if (after === "start") start(task, projectId);
-  else handOver(task, projectId);
+  else handOver(task, wishes, projectId);
 };
 
 export const remove = (task: TaskRec): void => {

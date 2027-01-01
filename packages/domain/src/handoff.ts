@@ -39,6 +39,12 @@ const around = (big: Rec<"task">, plan: string): string => {
 const withDetails = ({ title, details }: Rec<"task">): string =>
   details.trim() === "" ? title : `${title}\n${details.trim().replace(/^(?=.)/gm, "  ")}`;
 
+/** How far the agent should go. "Full send" are the words that agents know this by. */
+const ending = (task: Rec<"task">, project: Rec<"project"> | undefined): string => {
+  if (task.handoff?.fullSend === true) return "Full send: finish this on your own, from here to a merged pull request.";
+  return project?.asksForPullRequest === true ? "When you're finished, open a pull request." : "";
+};
+
 /** The first message of a T3 Code thread. Its first line becomes the thread's title, so the task goes first. */
 export const handoffMessage = (
   state: HubState,
@@ -65,7 +71,7 @@ export const handoffMessage = (
       return text === "" ? "" : `${opening}\n\n${text}`;
     }),
     background(project),
-    project?.asksForPullRequest === true ? "When you're finished, open a pull request." : "",
+    ending(task, project),
   ]
     .filter((part) => part !== "")
     .join("\n\n");

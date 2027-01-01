@@ -2,7 +2,7 @@ import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowUpRight, Bot, Box, Calendar, FilePlus, GitPullRequest, ListTree, Maximize2, Tag, Trash2, Undo2 } from "lucide-react";
+import { ArrowUpRight, Bot, Box, Calendar, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -38,7 +38,12 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       isOver ? key("done", <Undo2 />, () => reopen(task), "Reopen") : key("done", <StatusIcon place="done" />, () => { openTask(undefined); finish(task); }),
       ...(place === "today" ? [] : [key("today", <StatusIcon place="today" />, () => toToday(task))]),
       ...(isOver || place === "t3" ? [] : [key("start", <StatusIcon place="t3" />, () => start(task))]),
-      ...(isOver || isHandedOver(task) ? [] : [key("t3", <Bot />, () => handOver(task))]),
+      ...(isOver || isHandedOver(task) ? [] : [
+        key("t3", <Bot />, () => handOver(task)),
+        key("t3Worktree", <GitFork />, () => handOver(task, { worktree: true })),
+        key("t3FullSend", <Rocket />, () => handOver(task, { fullSend: true })),
+        key("t3Both", <Rocket />, () => handOver(task, { worktree: true, fullSend: true })),
+      ]),
       ...(place === "today" || place === "t3" ? [key("putBack", <StatusIcon place="next" />, () => putBack(task))] : []),
       ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
       { ...key("project", <Box />, () => dialog.set({ type: "project", taskId: task.id, after: "next" })), starts: true },

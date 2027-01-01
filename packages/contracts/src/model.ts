@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -72,6 +72,10 @@ export const Handoff = Schema.Struct({
   threadId: Schema.NullOr(Schema.String),
   threadUrl: Schema.NullOr(WebUrl),
   problem: Schema.NullOr(Schema.String),
+  /** Works in a git worktree of its own, not in the project's folder. Older hand-overs don't say. */
+  worktree: Schema.optionalKey(Schema.Boolean),
+  /** The agent goes on by itself until the pull request is merged. */
+  fullSend: Schema.optionalKey(Schema.Boolean),
 });
 export type Handoff = typeof Handoff.Type;
 

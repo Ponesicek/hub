@@ -119,7 +119,7 @@ if (b === "start") {
     process.exit(1);
   }
   const threadId = "thread-" + (db.threads.length + 1);
-  db.threads.push({ threadId, link: "https://app.t3.codes/threads/x/" + threadId, message: fs.readFileSync(0, "utf8"), model: process.argv[model + 1], pullRequests: [] });
+  db.threads.push({ threadId, link: "https://app.t3.codes/threads/x/" + threadId, message: fs.readFileSync(0, "utf8"), model: process.argv[model + 1], args: process.argv.slice(4), pullRequests: [] });
   save();
   console.log(JSON.stringify({ threadId, projectId: "p", runId: "r" }));
 } else console.log(JSON.stringify(db.threads));
@@ -128,7 +128,7 @@ if (b === "start") {
   return {
     command: `"${process.execPath}" "${script}"`,
     threads: () =>
-      (JSON.parse(NodeFS.readFileSync(NodePath.join(folder, "t3.json"), "utf8")) as { threads: Array<{ message: string; model: string }> })
+      (JSON.parse(NodeFS.readFileSync(NodePath.join(folder, "t3.json"), "utf8")) as { threads: Array<{ message: string; model: string; args: Array<string> }> })
         .threads,
   };
 };
@@ -212,6 +212,36 @@ describe("a hub on a computer", () => {
         assert.deepStrictEqual(t3.threads().map((thread) => thread.message), [
           'Bats\n\nsay "hi" & <go>\n%PATH%\n\nThis task was sent from Hub, the app where I keep the tasks and documents for my projects. It\'s part of the project "Cave".\n\nWhen you\'re finished, open a pull request.',
         ]);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "starts a thread in a worktree from the remote's main branch, and as a full send, when you ask for it",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* makeHub("pcpc");
+        const folder = yield* temporaryFolder;
+        const t3 = fakeT3(folder);
+        const git = (...args: ReadonlyArray<string>) => NodeChildProcess.execFileSync("git", args, { cwd: folder });
+        yield* hub.client.SaveDeviceSettings({ name: "PC", editorCommand: "true", t3Command: t3.command, t3Model: "" });
+        yield* hub.act(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, Date.now(), "cave"));
+        yield* hub.act(Rules.chooseFolder("cave", hub.deviceId, folder, Date.now()));
+        const give = Effect.fnUntraced(function* (id: string, wishes?: Rules.HandoffWishes) {
+          yield* hub.act(Rules.createTask(emptyState, { title: id, projectId: "cave" }, Date.now(), id));
+          yield* hub.act(Rules.handOver(id, hub.deviceId, Date.now(), wishes));
+          yield* hub.until("a thread", (state) => state.task.get(id)?.handoff?.threadUrl != null);
+          const { args, message } = t3.threads().at(-1)!;
+          return { args: args.slice(3), isFullSend: message.includes("Full send") };
+        });
+
+        git("init", "-b", "feature");
+        assert.deepStrictEqual(yield* give("plain"), { args: [], isFullSend: false });
+        assert.deepStrictEqual(yield* give("no-remote", { worktree: true }), { args: ["--worktree", "HEAD"], isFullSend: false });
+        git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
+        assert.deepStrictEqual(yield* give("worktree", { worktree: true }), { args: ["--worktree", "origin/trunk"], isFullSend: false });
+        assert.deepStrictEqual(yield* give("full", { fullSend: true }), { args: [], isFullSend: true });
+        assert.deepStrictEqual(yield* give("both", { worktree: true, fullSend: true }), { args: ["--worktree", "origin/trunk"], isFullSend: true });
       }).pipe(Effect.scoped),
     30_000,
   );

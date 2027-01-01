@@ -56,7 +56,8 @@ export class T3Code extends Context.Service<
   T3Code,
   {
     readonly version: Effect.Effect<string, DeviceProblem>;
-    readonly start: (folder: string, message: string) => Effect.Effect<string, DeviceProblem>;
+    /** With `worktreeFrom`, the thread gets a new worktree that starts from that branch. */
+    readonly start: (folder: string, message: string, worktreeFrom?: string) => Effect.Effect<string, DeviceProblem>;
     readonly threads: (folder: string) => Effect.Effect<ReadonlyArray<Thread>, DeviceProblem>;
   }
 >()("@hub/server/T3Code") {}
@@ -83,9 +84,10 @@ const make = Effect.gen(function* () {
   const unreadable = () =>
     new DeviceProblem({ reason: "command-failed", message: "T3 Code gave an answer the hub doesn't understand." });
 
-  const start = Effect.fn("T3Code.start")(function* (folder: string, message: string) {
+  const start = Effect.fn("T3Code.start")(function* (folder: string, message: string, worktreeFrom?: string) {
+    const place = worktreeFrom === undefined ? [] : ["--worktree", worktreeFrom];
     const launch = (...model: ReadonlyArray<string>) =>
-      call(["thread", "start", ".", "-", "--json", ...model], { cwd: folder, input: message, timeoutMs: 120_000 });
+      call(["thread", "start", ".", "-", "--json", ...place, ...model], { cwd: folder, input: message, timeoutMs: 120_000 });
     let output = yield* launch();
     if (output.code !== 0 && /no t3 code project matches/i.test(output.stderr + output.stdout)) {
       // The folder isn't in T3 Code yet. Nothing was started, so adding it and trying again is safe.

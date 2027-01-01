@@ -267,13 +267,16 @@ export const deviceFor = (
   )?.deviceId;
 };
 
-export const handOver = (id: string, deviceId: string, now: number): Changes => [
+/** What you can ask for when you give a task to T3 Code. */
+export type HandoffWishes = Pick<Handoff, "worktree" | "fullSend">;
+
+export const handOver = (id: string, deviceId: string, now: number, { worktree = false, fullSend = false }: HandoffWishes = {}): Changes => [
   task(id, {
     place: "t3",
     todaySince: null,
     doneAt: null,
     pullRequest: null,
-    handoff: { deviceId, status: "queued", requestedAt: now, threadId: null, threadUrl: null, problem: null },
+    handoff: { deviceId, status: "queued", requestedAt: now, threadId: null, threadUrl: null, problem: null, worktree, fullSend },
   }),
 ];
 
