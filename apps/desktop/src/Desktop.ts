@@ -3,6 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import { app, dialog, globalShortcut, ipcMain, Menu, nativeImage, Notification, shell, Tray, type IpcMainEvent, type IpcMainInvokeEvent } from "electron";
 import { join } from "node:path";
@@ -10,6 +11,8 @@ import { join } from "node:path";
 import { ownAppImage } from "./appImage.ts";
 import { Backend } from "./Backend.ts";
 import { channels } from "./channels.ts";
+import { quoteForExec } from "./desktopEntry.ts";
+import { connectHyprland } from "./hyprland.ts";
 import { Preferences } from "./Preferences.ts";
 import { Updates } from "./Updates.ts";
 import { Windows } from "./Windows.ts";
@@ -23,14 +26,13 @@ const linuxAutostart = Effect.gen(function* () {
   const folder = path.join(app.getPath("appData"), "autostart");
   const file = path.join(folder, "hub.desktop");
   const program = ownAppImage() ?? process.execPath;
-  const quoted = `"${program.replace(/(["\\`$])/g, "\\$1").replaceAll("%", "%%")}"`;
   return {
     get: Effect.orElseSucceed(fs.exists(file), () => false),
     set: (on: boolean) =>
       (on
         ? Effect.andThen(
             fs.makeDirectory(folder, { recursive: true }),
-            fs.writeFileString(file, `[Desktop Entry]\nType=Application\nName=Hub\nExec=${quoted} --hidden\n`),
+            fs.writeFileString(file, `[Desktop Entry]\nType=Application\nName=Hub\nExec=${quoteForExec(program)} --hidden\n`),
           )
         : fs.remove(file, { force: true })
       ).pipe(Effect.catch((error) => Effect.logWarning("Couldn't change starting at login", error))),
@@ -50,7 +52,7 @@ export const layer = Layer.effectDiscard(
     const runFork = Effect.runForkWith(yield* Effect.context<never>());
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
 
-    const register = (shortcut: string): boolean => {
+    const registerWithElectron = (shortcut: string): boolean => {
       globalShortcut.unregisterAll();
       try {
         return globalShortcut.register(shortcut, () => runFork(windows.toggleCapture)) && globalShortcut.isRegistered(shortcut);
@@ -59,8 +61,30 @@ export const layer = Layer.effectDiscard(
         return false;
       }
     };
-    let shortcutWorks = register((yield* preferences.get).shortcut);
-    if (!shortcutWorks) yield* Effect.logWarning("The capture shortcut is taken by another program");
+    // Only for the installed app, or a development copy would take the key from it.
+    const hyprland = ownAppImage() === undefined ? undefined : connectHyprland();
+    if (hyprland !== undefined) registerWithElectron(hyprland.registers);
+    const register = (shortcut: string) =>
+      hyprland === undefined
+        ? Effect.sync(() => registerWithElectron(shortcut))
+        : Effect.tryPromise(() => hyprland.bind(shortcut)).pipe(
+            Effect.catch((error) => Effect.as(Effect.logWarning("Couldn't ask Hyprland for the shortcut", error), false)),
+          );
+
+    // One at a time, and whoever asks whether it works waits for the answer.
+    const shortcutLock = yield* Semaphore.make(1);
+    let shortcutWorks = false;
+    const registerSaved = Effect.gen(function* () {
+      shortcutWorks = yield* register((yield* preferences.get).shortcut);
+      if (!shortcutWorks) yield* Effect.logWarning("The capture shortcut doesn't work: another program may have it");
+    }).pipe(Semaphore.withPermit(shortcutLock));
+    yield* Effect.forkScoped(registerSaved);
+    if (hyprland !== undefined) {
+      yield* Effect.acquireRelease(
+        Effect.sync(() => hyprland.onReload(() => runFork(registerSaved))),
+        (stop) => Effect.andThen(Effect.sync(stop), Effect.ignore(Effect.tryPromise(hyprland.unbind))),
+      );
+    }
 
     const isOurPage = (event: IpcMainEvent | IpcMainInvokeEvent): boolean => {
       const from = event.senderFrame?.url ?? "";
@@ -81,19 +105,19 @@ export const layer = Layer.effectDiscard(
         return chosen.canceled ? null : (chosen.filePaths[0] ?? null);
       }),
     );
-    answer(channels.getShortcut, () => Effect.map(preferences.get, ({ shortcut }) => ({ shortcut, works: shortcutWorks })));
+    answer(channels.getShortcut, () => shortcutLock.withPermit(Effect.map(preferences.get, ({ shortcut }) => ({ shortcut, works: shortcutWorks }))));
     answer(channels.setShortcut, (shortcut) =>
       Effect.gen(function* () {
         if (!isText(shortcut)) return false;
         const { shortcut: before } = yield* preferences.get;
-        if (!register(shortcut)) {
-          shortcutWorks = register(before);
+        if (!(yield* register(shortcut))) {
+          shortcutWorks = yield* register(before);
           return false;
         }
         shortcutWorks = true;
         yield* preferences.update({ shortcut });
         return true;
-      }),
+      }).pipe(Semaphore.withPermit(shortcutLock)),
     );
     answer(channels.getOpensAtLogin, () =>
       process.platform === "linux" ? autostart.get : Effect.sync(() => app.getLoginItemSettings({ args: ["--hidden"] }).openAtLogin),

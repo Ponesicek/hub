@@ -49,6 +49,14 @@ One data folder has one server. `server.lock` sees to that, because two would bo
 
 The first start (`Onboarding.tsx`, or `setup` in a terminal) sets these things through the same RPCs as Settings. It appears when the hub is empty, isn't connected and was never set up.
 
+## The shortcut on Linux
+
+Under Wayland a program has to ask the desktop for a shortcut, through the GlobalShortcuts portal. Electron does that, but says that it worked before it knows.
+
+- The portal refuses programs that it can't look up. `desktopEntry.ts` adds the AppImage to the computer's programs before Electron introduces itself, which it does once per start.
+- Hyprland's portal gives the shortcut a name and leaves the key to the user. `hyprland.ts` binds the key to that name over Hyprland's socket, again after its configuration reloads, and takes it back on quit. So the hub registers once per start, and another key only needs another bind. This needs a Hyprland with Lua configuration (`eval`).
+- A checkout does neither, so it can't take the key from the installed app.
+
 ## Updates
 
 `Updates.ts` in the desktop app uses `electron-updater`, which reads `latest.yml` or `latest-linux.yml` from the newest GitHub release and checks the download against the hash in it.

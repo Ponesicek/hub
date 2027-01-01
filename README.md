@@ -53,7 +53,11 @@ node apps/server/dist/bin.mjs setup
 
 ### If Ctrl Shift Space does nothing
 
-Some Linux desktops don't let programs register shortcuts. Add a shortcut in your system's settings that runs the app with `--capture`.
+Another program may have the key: Settings says so, and lets you choose another one.
+
+On Linux with Wayland the desktop hands out shortcuts, and only to installed programs. So the AppImage adds itself to your programs, as `~/.local/share/applications/hub.desktop`. On Hyprland it also binds the key while it runs, without changing your configuration, unless you've bound that key yourself.
+
+Some desktops don't let programs register shortcuts. Add a shortcut in your system's settings that runs the app with `--capture`.
 
 ### Big tasks
 
