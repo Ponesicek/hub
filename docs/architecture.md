@@ -99,7 +99,7 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, then pulls everything after the cursor. The live socket carries only `{ head }`, which tells it when there's something to pull. A computer syncs with the cloud the same way, and marks which rows the cloud already has (`synced`).
 
-`SCHEMA_VERSION` goes up when a field is added. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know. A client that's older than the server drops them too, for example a tab that stayed open during an update. So browsers and computers keep a cursor for each version, and a new version reads everything once.
+`SCHEMA_VERSION` goes up when a field is added, or can have new values. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know. A client that's older than the server drops them too, for example a tab that stayed open during an update. So browsers and computers keep a cursor for each version, and a new version reads everything once.
 
 ## Handing a task to T3 Code
 

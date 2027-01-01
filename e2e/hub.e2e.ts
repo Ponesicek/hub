@@ -101,6 +101,37 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.getByRole("heading", { name: "Cave game" }).waitFor();
   });
 
+  it("gives a project a colour of its own", async () => {
+    const settings = page.getByRole("dialog", { name: "Project settings" });
+    const openSettings = async () => {
+      await page.getByRole("button", { name: "Project options" }).click();
+      await page.getByRole("menuitem", { name: /settings/i }).click();
+      await settings.waitFor();
+    };
+    const mark = () =>
+      page.getByRole("link", { name: "Cave game" }).first().locator("span[style]").evaluate((item) => getComputedStyle(item).backgroundColor);
+    const before = await mark();
+    await openSettings();
+    await settings.getByLabel("Custom colour").fill("#e2694c");
+    expect(await settings.getByLabel("coral").isChecked()).toBe(true);
+    await settings.getByLabel("Custom colour").fill("#12ab9f");
+    await settings.getByLabel("coral").press("Space");
+    expect(await settings.getByLabel("coral").isChecked()).toBe(true);
+    expect(await settings.getByLabel("Custom colour").inputValue()).toBe("#12ab9f");
+    await settings.getByLabel("Custom colour").click();
+    expect(await settings.getByLabel("coral").isChecked()).toBe(false);
+    await settings.getByRole("button", { name: "Save" }).click();
+    await settings.waitFor({ state: "hidden" });
+    await expect.poll(mark).toMatch(/^oklch/);
+    expect(await mark()).not.toBe(before);
+
+    // Another browser gets it from the server.
+    const other = await openHub();
+    const theirs = other.getByRole("link", { name: "Cave game" }).first().locator("span[style]");
+    expect(await theirs.evaluate((item) => getComputedStyle(item).backgroundColor)).toBe(await mark());
+    await other.context().close();
+  });
+
   it("captures tasks and sorts the Inbox with the keyboard", async () => {
     await capture("bats follow the lantern #cave");
     await openTab("Tasks");

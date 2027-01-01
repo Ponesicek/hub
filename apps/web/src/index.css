@@ -49,6 +49,8 @@
   --sky: #3b8fe0;
   --pink: #cf5a94;
   --violet: #8069e0;
+  --custom-darkest: 0;
+  --custom-lightest: 0.8;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -83,6 +85,8 @@
     --sky: #4ea7fc;
     --pink: #e07bb0;
     --violet: #9d8cf5;
+    --custom-darkest: 0.48;
+    --custom-lightest: 1;
   }
 }
 :root[data-theme="dark"] {
@@ -116,6 +120,8 @@
   --sky: #4ea7fc;
   --pink: #e07bb0;
   --violet: #9d8cf5;
+  --custom-darkest: 0.48;
+  --custom-lightest: 1;
 }
 
 @theme inline {
