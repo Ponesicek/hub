@@ -12,8 +12,8 @@ import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
 import { profilesOf, removeProfile, saveProfile, shownIn } from "./profiles.ts";
 import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
-import { applyDeltas, emptyReplica, stamp } from "./state.ts";
-import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, planOf, progressOf, subTasks } from "./tasks.ts";
+import { applyDeltas, emptyReplica, isCanceled, stamp } from "./state.ts";
+import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, planOf, progressOf, statusOf, subTasks } from "./tasks.ts";
 import { activityOf, binView, inboxView, search, todayView, weeklyWork } from "./views.ts";
 
 const NOW = new Date(2026, 11, 30, 12).getTime();
@@ -65,6 +65,67 @@ describe("capture", () => {
   it("suggests the project a task mentions", () => {
     expect(suggestProject(state, "Emails with pictures open slowly")?.id).toBe("email");
     expect(suggestProject(state, "buy milk")).toBeUndefined();
+  });
+});
+
+describe("a canceled task", () => {
+  it("is over, but isn't work that was done", () => {
+    const hub = withTasks("a", "b", "c");
+    hub.act(Rules.editTask("a", { date: today }));
+    hub.act(Rules.putInToday(hub.state, "a", NOW));
+    hub.act(Rules.editTask("a", { date: today }));
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act(Rules.cancel(hub.state, "b", NOW + 1));
+    const columns = tasksByColumn(hub.state, "cave");
+    expect([columns.today, columns.done, columns.canceled].map((tasks) => tasks.map((item) => item.id))).toEqual([[], [], ["b", "a"]]);
+    expect(activityOf(hub.state).get("cave")).toMatchObject({ open: 1, history: [], moments: [] });
+    expect(Rules.dueReminders(hub.state, today)).toEqual([]);
+    expect(search(hub.state, "a")[0]?.place).toBe("canceled");
+    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toMatch(/^a,,Canceled,[^,]*,,[^,]*,,/m);
+  });
+
+  it("can be finished or opened again, and canceling can be undone", () => {
+    const hub = withTasks("a");
+    const cancel = Rules.cancel(hub.state, "a", NOW);
+    const undo = Rules.inverse(hub.state, cancel, NOW);
+    hub.act(cancel);
+    hub.act(undo);
+    expect(hub.task("a")).toMatchObject({ place: "next", doneAt: null, canceledAt: null });
+    hub.act(cancel);
+    hub.act(Rules.complete(hub.state, "a", NOW));
+    expect(statusOf(hub.state, hub.task("a"))).toBe("done");
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act(Rules.putBack(hub.state, "a"));
+    expect(statusOf(hub.state, hub.task("a"))).toBe("next");
+  });
+
+  it("isn't canceled any more once an older version finished it, which knows nothing of canceling", () => {
+    const hub = withTasks("a");
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act([{ kind: "task", id: "a", fields: { place: "next", doneAt: null } }]);
+    expect(isCanceled(hub.task("a"))).toBe(false);
+    hub.act([{ kind: "task", id: "a", fields: { place: "done", doneAt: NOW + 1 } }]);
+    expect(isCanceled(hub.task("a"))).toBe(false);
+  });
+
+  it("stays canceled, whatever becomes of its pull request", () => {
+    const hub = withTasks("a");
+    hub.act(Rules.handOver("a", "pc", NOW));
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act(Rules.pullRequestSeen(hub.state, hub.task("a"), { url: "https://github.com/me/cave/pull/1", repository: "me/cave", number: 1, state: "merged" }, NOW));
+    expect(statusOf(hub.state, hub.task("a"))).toBe("canceled");
+  });
+
+  it("is crossed out in a document, and doesn't count for its label", () => {
+    const hub = makeHub();
+    const [bats, doors] = ["0000000000000bat", "000000000000door"] as const;
+    for (const id of [bats, doors]) hub.act(Rules.createTask(hub.state, { title: id, projectId: "cave", labelIds: ["art"] }, NOW, id));
+    hub.act(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art"));
+    hub.act(Rules.cancel(hub.state, bats, NOW));
+    expect(labelProgress(hub.state, "art")).toEqual({ done: 0, all: 1, finished: false });
+    hub.act(Rules.complete(hub.state, doors, NOW));
+    expect(labelProgress(hub.state, "art")).toEqual({ done: 1, all: 1, finished: true });
+    expect(plainMarkdown(hub.state, `- [ ] Bats ^${bats}\n- [ ] Doors ^${doors}`)).toBe("- [x] ~~Bats~~\n- [x] Doors");
   });
 });
 
@@ -139,7 +200,7 @@ describe("the board", () => {
     hub.act(Rules.start(hub.state, "c"));
     hub.act(Rules.complete(hub.state, "d", NOW));
     hub.act(Rules.complete(hub.state, "e", NOW + 1));
-    expect(ids(hub)).toEqual({ next: ["a"], today: ["b"], t3: ["c"], done: ["e", "d"] });
+    expect(ids(hub)).toEqual({ next: ["a"], today: ["b"], t3: ["c"], done: ["e", "d"], canceled: [] });
   });
 
   it("sorts only what's next, and can show one label", () => {
@@ -147,25 +208,25 @@ describe("the board", () => {
     for (const id of ["a", "b"]) hub.act(Rules.putInToday(hub.state, id, NOW));
     for (const id of ["b", "d"]) hub.act(Rules.editTask(id, { priority: "urgent" }));
     hub.act(Rules.editProject("cave", { sort: "priority" }));
-    expect(ids(hub)).toEqual({ next: ["d", "c"], today: ["a", "b"], t3: [], done: [] });
+    expect(ids(hub)).toEqual({ next: ["d", "c"], today: ["a", "b"], t3: [], done: [], canceled: [] });
     hub.act(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art"));
     for (const id of ["a", "d"]) hub.act(Rules.editTask(id, { labelIds: ["art"] }));
-    expect(ids(hub, "art")).toEqual({ next: ["d"], today: ["a"], t3: [], done: [] });
+    expect(ids(hub, "art")).toEqual({ next: ["d"], today: ["a"], t3: [], done: [], canceled: [] });
   });
 
   it("has one card for a big task, which goes back to Next with all its sub-tasks", () => {
     const hub = withTasks("other", "big");
     for (const id of ["one", "two", "three"]) hub.act(Rules.createTask(hub.state, { title: id, parentId: "big" }, NOW, id));
     hub.act(Rules.putInToday(hub.state, "two", NOW));
-    expect(ids(hub)).toEqual({ next: ["other"], today: ["big"], t3: [], done: [] });
+    expect(ids(hub)).toEqual({ next: ["other"], today: ["big"], t3: [], done: [], canceled: [] });
     hub.act(Rules.start(hub.state, "three"));
     hub.act(Rules.complete(hub.state, "one", NOW));
-    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: ["big"], done: [] });
+    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: ["big"], done: [], canceled: [] });
     hub.act(Rules.putAllBack(hub.state, "big"));
-    expect(ids(hub)).toEqual({ next: ["big", "other"], today: [], t3: [], done: [] });
+    expect(ids(hub)).toEqual({ next: ["big", "other"], today: [], t3: [], done: [], canceled: [] });
     expect(subTasks(hub.state, "big").map((item) => [item.id, item.place])).toEqual([["one", "done"], ["two", "next"], ["three", "next"]]);
     hub.act(Rules.complete(hub.state, "big", NOW));
-    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: [], done: ["big"] });
+    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: [], done: ["big"], canceled: [] });
   });
 });
 
@@ -375,6 +436,30 @@ describe("big tasks", () => {
     hub.act(finish);
     hub.act(Rules.createTask(hub.state, { title: "four", parentId: "big" }, NOW, "four"));
     expect(place("big")).toBe("next");
+  });
+
+  it("doesn't count a sub-task that you canceled, and cancels what's left with it", () => {
+    const { hub } = withBig();
+    const status = (id: string) => statusOf(hub.state, hub.task(id));
+    hub.act(Rules.complete(hub.state, "one", NOW));
+    hub.act(Rules.cancel(hub.state, "two", NOW));
+    expect(progressOf(hub.state, "big")).toEqual({ done: 1, all: 2 });
+    const before = hub.state;
+    hub.act(Rules.complete(hub.state, "three", NOW));
+    expect(mayBeFinished(hub.state, hub.task("big"))).toBe(true);
+    hub.act(Rules.inverse(before, Rules.complete(before, "three", NOW), NOW));
+    hub.act(Rules.cancel(hub.state, "big", NOW));
+    expect(["big", "one", "two", "three"].map(status)).toEqual(["canceled", "done", "canceled", "canceled"]);
+    hub.act(Rules.createTask(hub.state, { title: "four", parentId: "big" }, NOW, "four"));
+    expect(status("big")).toBe("next");
+  });
+
+  it("has nothing to count or to ask when you canceled every sub-task", () => {
+    const { hub } = withBig();
+    for (const id of ["one", "two", "three"]) hub.act(Rules.cancel(hub.state, id, NOW));
+    expect(progressOf(hub.state, "big")).toBeUndefined();
+    expect(mayBeFinished(hub.state, hub.task("big"))).toBe(false);
+    expect(activityOf(hub.state).get("cave")?.open).toBe(3);
   });
 
   it("goes to the bin and to another project with its sub-tasks and plan", () => {

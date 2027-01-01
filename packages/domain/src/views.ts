@@ -15,8 +15,8 @@ import {
   STUCK_ON_DAY,
   todayTasks,
 } from "./rules.ts";
-import type { HubState, Rec } from "./state.ts";
-import { openSubTasks, placeOf, planOf } from "./tasks.ts";
+import { isCanceled, type HubState, type Rec } from "./state.ts";
+import { openSubTasks, placeOf, planOf, statusOf } from "./tasks.ts";
 
 export type TaskRec = Rec<"task">;
 export type ProjectRec = Rec<"project">;
@@ -75,6 +75,7 @@ export const activityOf = (state: HubState): ReadonlyMap<string, Activity> => {
       if (openSubTasks(state, task.id).length === 0) item.open += 1;
       continue;
     }
+    if (isCanceled(task)) continue;
     const at = task.doneAt ?? task.createdAt;
     worked(task.projectId, at);
     item.history.push({
@@ -273,7 +274,7 @@ export const search = (state: HubState, query: string, limit = 30): ReadonlyArra
   }
   for (const task of liveTasks(state)) {
     consider(
-      { kind: "task", id: task.id, title: task.title, projectId: task.projectId, place: placeOf(state, task) },
+      { kind: "task", id: task.id, title: task.title, projectId: task.projectId, place: statusOf(state, task) },
       planOf(state, task),
       task.place === "done" ? 5 : 1,
     );

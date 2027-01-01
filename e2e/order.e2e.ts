@@ -150,6 +150,27 @@ describe("the order of tasks", { timeout: 40_000 }, () => {
     await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
   });
 
+  it("cancels a task, from the keys and its status, and shows it under what's done", async () => {
+    const canceled = page.getByRole("button", { name: "Canceled", exact: true });
+    await row("Bat sprite").hover();
+    await press("x");
+    await canceled.waitFor();
+    await expect.poll(rows).toEqual(["Second cave", "Typo in the menu"]);
+    expect(await page.getByRole("button", { name: "Done", exact: true }).count()).toBe(0);
+    await press("u");
+    await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
+    await row("Bat sprite").click();
+    await page.getByRole("button", { name: "Next", exact: true }).click();
+    await page.getByRole("menuitem", { name: "Canceled" }).click();
+    await page.getByRole("complementary").getByRole("button", { name: "Canceled", exact: true }).waitFor();
+    await press("Escape");
+    await canceled.click();
+    await expect.poll(rows).toEqual(["Second cave", "Typo in the menu", "Bat sprite"]);
+    await page.getByRole("button", { name: "Reopen Bat sprite" }).click();
+    await canceled.waitFor({ state: "detached" });
+    await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
+  });
+
   it("puts sub-tasks in order, right in the project's list", async () => {
     await row("Second cave").click();
     await page.getByLabel("New sub-task").fill("Wet walls");

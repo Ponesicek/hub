@@ -115,6 +115,7 @@ export const createTask = (state: HubState, input: NewTask, now: number, id = ne
       pullRequest: null,
       createdAt: now,
       doneAt: null,
+      canceledAt: null,
       deletedAt: null,
     }),
   ];
@@ -238,9 +239,15 @@ export const start = (state: HubState, id: string): Changes => {
   return [task(id, { place: "t3", todaySince: null, doneAt: null, ...(waits ? { handoff: null } : {}) })];
 };
 
+/** Ends a task, and the sub-tasks of it that are still open. */
+const close = (state: HubState, id: string, now: number, canceledAt: number | null): Changes =>
+  [id, ...openSubTasks(state, id).map((sub) => sub.id)].map((each) => task(each, { place: "done", doneAt: now, canceledAt, todaySince: null }));
+
 /** Finishing a big task finishes what's left of it. */
-export const complete = (state: HubState, id: string, now: number): Changes =>
-  [id, ...openSubTasks(state, id).map((sub) => sub.id)].map((each) => task(each, { place: "done", doneAt: now, todaySince: null }));
+export const complete = (state: HubState, id: string, now: number): Changes => close(state, id, now, null);
+
+/** You won't do it. Of a big task, the sub-tasks that are done stay done. */
+export const cancel = (state: HubState, id: string, now: number): Changes => close(state, id, now, now);
 
 export const editTask = (
   id: string,

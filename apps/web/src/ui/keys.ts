@@ -29,6 +29,7 @@ export const keys = define({
   close: { hotkey: hotkey({ default: "Escape", alternates: ["H"] }), name: "Close, or stop typing" },
 
   done: { hotkey: "Space", name: "Done", needsPlace: true },
+  cancel: { hotkey: "X", name: "Cancel the task" },
   today: { hotkey: "T", name: "Put in Today" },
   start: { hotkey: "W", name: "Put in progress" },
   t3: { hotkey: "A", name: "Give to T3 Code" },

@@ -106,7 +106,9 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 - Ask `placeOf` where a big task is, not its `place`: it's wherever its parts are furthest. Today and the counts hold the parts, never the big task.
 - Its plan is the document `plan:<task id>`, which starts from the task's details and replaces them. A line of it that becomes a task becomes a part.
-- Finishing, deleting or moving it to another project does the same to its parts. When the last part is done the hub only asks; "Not yet" is saved in `keptAt`.
+- Finishing, canceling, deleting or moving it to another project does the same to its parts. When the last part is done the hub only asks; "Not yet" is saved in `keptAt`.
+
+**Canceled tasks.** A canceled task has the place `done`, and a `canceledAt` that equals its `doneAt`. A place of its own would be a new value, which versions before 9 refuse; they show it as done instead. It also means that everything that asks whether a task is still open needs nothing extra. Ask `isCanceled` (`domain/state.ts`) or `statusOf` where the difference matters: it's no work that was done, so history, labels and big tasks don't count it.
 
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.
 
@@ -202,7 +204,7 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 
 - `components/ui` is [shadcn](https://ui.shadcn.com) on [UI SDK](https://ui-sdk.dev), restyled. These files are ours to edit. Running `shadcn add --overwrite` on one throws the styling away.
 - UI SDK is a beta, so both of its packages are pinned to one exact version. Read its changelog before you move them.
-- `components/status-icon.tsx` draws the five places. Their shapes differ, so they work without colour.
+- `components/status-icon.tsx` draws the five places, and canceled. Their shapes differ, so they work without colour.
 - Rows, group headers and buttons share one edge: a row is inset by 8px and its content by another 12px. A project’s mark is as wide as a status icon.
 - The accent is for the main button, focus, and the T3 Code and Done icons. Nothing else.
 

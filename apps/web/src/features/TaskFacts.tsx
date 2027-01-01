@@ -1,9 +1,8 @@
 /** What is known about a task, one fact on each line. Its panel and its page both show these. */
-import type { Place } from "@hub/contracts/model";
 import { isHome, nameOf, titleOf } from "@hub/domain/notes";
 import { isFromThread } from "@hub/domain/pull-requests";
 import type { Rec } from "@hub/domain/state";
-import { isBig, isHandedOver, placeOf } from "@hub/domain/tasks";
+import { isBig, isHandedOver, statusOf, type Status } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { Link } from "@tanstack/react-router";
 import { ArrowUpRight, Bot, Check, FileText, Plus, X } from "lucide-react";
@@ -15,7 +14,7 @@ import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { canMoveOn, dialog, finish, handOver, machinesFor, moveOn, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
+import { cancel, canMoveOn, dialog, finish, handOver, machinesFor, moveOn, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
 import { useHubState } from "../hub.ts";
 import { useMachines } from "../machines.ts";
 import { PullRequestLink } from "./TaskRow.tsx";
@@ -89,20 +88,22 @@ export const TaskPullRequest = ({ task }: { readonly task: TaskRec }) => {
   );
 };
 
-const moveTo: Record<Exclude<Place, "inbox">, (task: TaskRec) => void> = {
+const moveTo: Record<Exclude<Status, "inbox">, (task: TaskRec) => void> = {
   next: (task) => (task.place === "done" ? reopen(task) : task.projectId === null ? dialog.set({ type: "project", taskId: task.id, after: "next" }) : putBack(task)),
   today: (task) => toToday(task),
   t3: (task) => start(task),
   done: (task) => finish(task),
+  canceled: (task) => cancel(task),
 };
-const moveKeys = { next: "putBack", today: "today", t3: "start", done: "done" } as const;
+const moveKeys = { next: "putBack", today: "today", t3: "start", done: "done", canceled: "cancel" } as const;
 
 /** Where the task is, and everywhere it can go. */
 export const TaskStatus = ({ task }: { readonly task: TaskRec }) => {
   const state = useHubState();
-  const now = placeOf(state, task);
+  const now = statusOf(state, task);
+  const isOver = now === "done" || now === "canceled";
   // A big task follows its sub-tasks, so it only goes back to Next when it was put in progress itself.
-  const places = (["next", "today", "t3", "done"] as const).filter((place) => place !== "next" || now === place || now === "done" || !isBig(state, task.id) || task.place === "t3");
+  const places = (["next", "today", "t3", "done", "canceled"] as const).filter((place) => place !== "next" || now === place || isOver || !isBig(state, task.id) || task.place === "t3");
   return (
     <Property label="Status">
       <DropdownMenu>
@@ -114,10 +115,11 @@ export const TaskStatus = ({ task }: { readonly task: TaskRec }) => {
             <DropdownMenuItem key={place} onSelect={() => place !== now && moveTo[place](task)}>
               <StatusIcon place={place} /> <span className="flex-1 pr-6">{placeNames[place]}</span>
               {place === now && <Check className="text-fg-2" />}
-              <KeyHint of={moveKeys[place]} />
+              {/* On a canceled task, that key opens it again. */}
+              {!(now === "canceled" && place === "done") && <KeyHint of={moveKeys[place]} />}
             </DropdownMenuItem>
           ))}
-          {now !== "done" && !isHandedOver(task) && (
+          {!isOver && !isHandedOver(task) && (
             <>
               <DropdownMenuSeparator />
               <DropdownMenuItem onSelect={() => handOver(task)}><Bot className="text-fg-3" /> <span className="flex-1 pr-6">Give to T3 Code</span> <KeyHint of="t3" /></DropdownMenuItem>

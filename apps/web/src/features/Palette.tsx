@@ -1,6 +1,5 @@
-import type { Place } from "@hub/contracts/model";
 import { profilesOf } from "@hub/domain/profiles";
-import { bigOf } from "@hub/domain/tasks";
+import { bigOf, type Status } from "@hub/domain/tasks";
 import { search, visibleProjects, type SearchResult } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { Box, Code, FileText, Inbox, CircleDot, Keyboard, Layers, Moon, Play, Plus, Send, Settings, SquarePen, Trash2, Undo2, X } from "lucide-react";
@@ -118,7 +117,7 @@ const PaletteContent = () => {
     };
     const matches = search(shown, query).map((result): Entry => {
       const project = state.project.get(result.projectId ?? "");
-      const place = result.place as Place;
+      const place = result.place as Status;
       const found = result.kind === "task" ? state.task.get(result.id) : undefined;
       const big = found === undefined ? undefined : bigOf(state, found);
       return {
