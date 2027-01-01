@@ -66,6 +66,7 @@ const layerServer = Layer.effect(
       kind: "device",
       deviceId: config.deviceId,
       accessKey: config.accessKey,
+      saveKey: config.saveKey,
       name: Effect.succeed(config.defaultName),
     });
   }),

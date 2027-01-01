@@ -57,6 +57,13 @@ export class Hub extends DurableObject<Env> {
               } catch {}
             }
           }),
+        hangUp: Effect.sync(() => {
+          for (const socket of ctx.getWebSockets()) {
+            try {
+              socket.close(1000);
+            } catch {}
+          }
+        }),
       }),
     );
     const services = Home.layerItself.pipe(Layer.provideMerge(App.layerServices),Layer.provideMerge(host));

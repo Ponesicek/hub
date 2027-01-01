@@ -201,6 +201,26 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await expect.poll(visible).toHaveLength(1);
   });
 
+  it("stays signed in when the hub gets a new key, here or on another device", async () => {
+    const keyNow = () => (JSON.parse(readFileSync(join(root, "data/identity.json"), "utf8")) as { accessKey: string }).accessKey;
+    const before = keyNow();
+    await main.getByRole("link", { name: "Settings" }).click();
+    await main.getByRole("button", { name: "Rotate key" }).click();
+    await main.getByRole("button", { name: "Sign them out" }).click();
+    await main.getByRole("region", { name: "Notifications" }).getByText("Every other device is signed out").waitFor();
+    const here = keyNow();
+    expect(here).not.toBe(before);
+    const endpoint = Endpoint.endpointOf(service())!;
+    const given = "k".repeat(43);
+    const answer = await Endpoint.ask(endpoint, { path: "/api/rotate-key", method: "POST", headers: { authorization: `Bearer ${here}`, "content-type": "application/json" }, body: JSON.stringify({ key: given }) });
+    expect([answer.status, keyNow()]).toEqual([204, given]);
+    await main.getByRole("link", { name: "Inbox" }).first().click();
+    const records = stamp(createTask(emptyState, { title: "After the new key" }, Date.now(), "afterkey"), makeClock("test"), Date.now());
+    await Endpoint.call(endpoint, given, "Push", { records });
+    await main.getByRole("button", { name: "After the new key" }).waitFor();
+    expect(await main.getByLabel("Key").count()).toBe(0);
+  });
+
   it("starts its server again when that stops", async () => {
     const pid = () => (JSON.parse(readFileSync(join(root, "data/running.json"), "utf8")) as { pid: number }).pid;
     const before = pid();

@@ -118,6 +118,7 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       GetSyncStatus: refuse("GetSyncStatus"),
       ConnectSync: refuse("ConnectSync"),
       ChooseData: refuse("ChooseData"),
+      EnterKey: refuse("EnterKey"),
       DisconnectSync: refuse("DisconnectSync"),
       ListCloudflareAccounts: refuse("ListCloudflareAccounts"),
       SetUpCloudflare: refuse("SetUpCloudflare"),

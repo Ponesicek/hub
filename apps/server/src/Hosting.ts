@@ -45,6 +45,8 @@ export class Hosting extends Context.Service<
     /** Leads a name in one of your domains to the hub at `url`, and returns its address. */
     readonly attach: (url: string, hostname: string, zone: Zone) => Effect.Effect<string, DeviceProblem>;
     readonly detach: (url: string, hostname: string) => Effect.Effect<void, DeviceProblem>;
+    /** Remembers the hub's new key, in case the hub has to be put there again from nothing. */
+    readonly keepKey: (url: string, key: string) => Effect.Effect<void, DeviceProblem>;
     /** Deletes the token, unless it's for the hub at this address. */
     readonly forget: (except?: string) => Effect.Effect<void>;
   }
@@ -210,6 +212,8 @@ const make = Effect.fnUntraced(function* ({ endpoints, built }: Options) {
           }),
         ),
       ),
+    keepKey: (url, key) =>
+      oneAtATime.withPermit(Effect.flatMap(savedFor(url), (found) => (Option.isSome(found) ? save({ ...found.value, key }) : Effect.void))),
     forget: (except) =>
       Effect.flatMap(saved, (value) =>
         Option.isSome(value) && value.value.url === except ? Effect.void : Effect.ignore(fs.remove(file, { force: true })),

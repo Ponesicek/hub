@@ -100,11 +100,19 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin, live = "
   });
 
   /** An RPC can't tell "signed out" from "no connection", so ask the server directly. */
-  const diagnose = http.get(`${origin}/api/whoami`).pipe(
+  const look = http.get(`${origin}/api/whoami`).pipe(
     Effect.timeout("10 seconds"),
     Effect.map((response) => (response.status === 401 ? ("signed-out" as const) : ("offline" as const))),
     Effect.orElseSucceed(() => "offline" as const),
   );
+
+  const diagnose = Effect.gen(function* () {
+    const found = yield* look;
+    if (found === "offline" || store.getSnapshot().connection === "starting") return found;
+    // This browser may just be giving the hub a new key, and its new cookie comes with the answer.
+    yield* Effect.sleep("2 seconds");
+    return yield* look;
+  });
 
   /** A copy from before hubs had an id, or none at all. So hear first whose data is here, and send then. */
   const meet = Effect.gen(function* () {
