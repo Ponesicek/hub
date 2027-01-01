@@ -21,9 +21,10 @@ const sortBy = async (name: string) => {
   await page.getByRole("button", { name: /^Sorted by/ }).click();
   await page.getByRole("menuitem", { name }).click();
 };
-const drag = async (name: string, onto: string) => {
+/** Drags a task onto another one, by its middle or by something in its row. */
+const drag = async (name: string, onto: string, by = row(name)) => {
   await row(name).hover();
-  const from = await page.getByRole("button", { name: `Move ${name}` }).boundingBox();
+  const from = await by.boundingBox();
   const to = await row(onto).boundingBox();
   if (from === null || to === null) throw new Error("Nothing to drag");
   await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
@@ -80,6 +81,13 @@ describe("the order of tasks", { timeout: 40_000 }, () => {
     await expect.poll(rows).toEqual(["Second cave", "Typo in the menu", "Bat sprite"]);
     await drag("Bat sprite", "Second cave");
     await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
+    await drag("Bat sprite", "Second cave", page.getByRole("button", { name: "Move Bat sprite" }));
+    await expect.poll(rows).toEqual(["Second cave", "Bat sprite", "Typo in the menu"]);
+    // Holding the status mark drags too, and doesn't finish the task.
+    await drag("Bat sprite", "Second cave", page.getByRole("button", { name: "Finish Bat sprite" }));
+    await expect.poll(rows).toEqual(["Bat sprite", "Second cave", "Typo in the menu"]);
+    // A drag isn't a click, so nothing opened.
+    expect(new URL(page.url()).search).toBe("");
   });
 
   it("gives a task a priority from the keys and from its panel", async () => {

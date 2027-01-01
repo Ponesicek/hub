@@ -308,6 +308,15 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.getByLabel("Address on GitHub").fill(`${url}/files`);
     await page.keyboard.press("Enter");
     await row("Owls").getByRole("link", { name: "Pull request #7, open" }).waitFor();
+    // Dragging the task by its link doesn't open the link.
+    const held = await row("Owls").getByRole("link", { name: "Pull request #7, open" }).boundingBox();
+    if (held === null) throw new Error("Nothing to drag");
+    const opened = page.context().waitForEvent("page", { timeout: 1000 }).then(() => true, () => false);
+    await page.mouse.move(held.x + held.width / 2, held.y + held.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(held.x + held.width / 2 - 20, held.y + held.height / 2, { steps: 5 });
+    await page.mouse.up();
+    expect(await opened).toBe(false);
     await page.keyboard.press("Control+z");
     await row("Owls").getByRole("link", { name: "Pull request #7" }).waitFor({ state: "detached" });
 
