@@ -129,6 +129,32 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await expect.poll(visible).toHaveLength(1);
   });
 
+  it("leaves no empty space in the capture box where windows come out bigger than asked", async () => {
+    await hub.evaluate(({ BrowserWindow }) => {
+      const window = BrowserWindow.getAllWindows().find((item) => item.webContents.getURL().includes("/capture"))!;
+      const setBounds = window.setBounds.bind(window);
+      window.setBounds = (bounds) => setBounds({ ...bounds, width: bounds.width! + 20, height: bounds.height! + 20 });
+    });
+    const toggle = () => spawnSync(electron, [...args, "--capture"], { env, timeout: 10_000 });
+    const size = () => capture.evaluate(() => [window.innerWidth, window.innerHeight]);
+    const box = capture.getByLabel("What do you want to remember?");
+    toggle();
+    await expect.poll(size).toEqual([640, 104]);
+    await box.fill("a long line ".repeat(20));
+    await expect.poll(async () => (await size())[1]).toBeGreaterThan(104);
+    await sleep(300);
+    expect(await size()).toEqual([640, await capture.evaluate(() => document.querySelector("form")!.offsetHeight + 2)]);
+    await box.fill("");
+    await expect.poll(size).toEqual([640, 104]);
+    toggle();
+    await expect.poll(visible).toHaveLength(1);
+    toggle();
+    await sleep(300);
+    expect(await size()).toEqual([640, 104]);
+    toggle();
+    await expect.poll(visible).toHaveLength(1);
+  });
+
   it("answers its shortcut settings", async () => {
     const shortcut = await main.evaluate(() => (window as unknown as { hubDesktop: { getShortcut: () => Promise<{ shortcut: string }> } }).hubDesktop.getShortcut());
     expect(shortcut.shortcut).toBe("Control+Shift+Space");
