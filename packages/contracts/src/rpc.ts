@@ -192,6 +192,12 @@ export const DeviceRpcs = RpcGroup.make(
     success: Schema.NullOr(Schema.String),
     error: deviceError,
   }),
+  /** Starts a T3 Code thread in the project's folder, without a task. The address is null when T3 Code didn't say it. */
+  Rpc.make("SendPrompt", {
+    payload: { projectId: Id, text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100_000)) },
+    success: Schema.Struct({ threadUrl: Schema.NullOr(Schema.String) }),
+    error: deviceError,
+  }),
   Rpc.make("GetDeviceSettings", { success: DeviceSettings, error: deviceError }),
   Rpc.make("SaveDeviceSettings", { payload: DeviceSettings.fields, error: deviceError }),
   Rpc.make("CheckT3", { success: Schema.Struct({ version: Schema.String }), error: deviceError }),

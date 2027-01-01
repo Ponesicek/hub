@@ -262,6 +262,46 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     }
   });
 
+  it("sends a quick prompt to T3 Code without making a task", async () => {
+    const threads = () => JSON.parse(readFileSync(t3File, "utf8")) as Array<{ message: string }>;
+    const before = threads().length;
+    const field = page.getByLabel("What should T3 Code do?");
+    const dialog = page.getByRole("dialog");
+    await openTab("Tasks");
+    const rows = await row("").count();
+    // On a project's page it goes to that project.
+    await page.keyboard.press("q");
+    await dialog.getByRole("button", { name: "Project: Cave game" }).waitFor();
+    await page.keyboard.type("Merge all open PRs");
+    await page.keyboard.press("Shift+Enter");
+    await page.keyboard.type("but not #42");
+    // Closing keeps the text.
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    await page.keyboard.press("q");
+    expect(await field.inputValue()).toBe("Merge all open PRs\nbut not #42");
+    await page.keyboard.press("Enter");
+    await toast("Sent to T3 Code in Cave game").waitFor();
+    await dialog.waitFor({ state: "hidden" });
+    expect(threads().slice(before).map((thread) => thread.message)).toEqual(["Merge all open PRs\nbut not #42"]);
+    expect(await row("").count()).toBe(rows);
+
+    // Elsewhere it asks, and sends nothing until you've chosen.
+    await go("Settings");
+    await page.keyboard.press("q");
+    expect(await field.inputValue()).toBe("");
+    await page.keyboard.type("Release it");
+    await page.keyboard.press("Enter");
+    await dialog.getByRole("button", { name: "Cave game" }).waitFor();
+    await page.keyboard.type("ca");
+    await page.keyboard.press("Tab");
+    await dialog.getByRole("button", { name: "Project: Cave game" }).waitFor();
+    await page.keyboard.press("Enter");
+    await dialog.waitFor({ state: "hidden" });
+    expect(threads().slice(before + 1).map((thread) => thread.message)).toEqual(["Release it"]);
+    await page.getByRole("link", { name: "Cave game" }).click();
+  });
+
   it("asks for a full stop instead when Settings say so", async () => {
     await go("Settings");
     const choice = page.getByRole("radiogroup", { name: "How far an agent goes on its own" });

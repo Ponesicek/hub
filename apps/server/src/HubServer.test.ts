@@ -217,6 +217,27 @@ describe("a hub on a computer", () => {
   );
 
   it.live(
+    "sends a prompt to T3 Code as it is, without making a task",
+    () =>
+      Effect.gen(function* () {
+        const hub = yield* makeHub("pcpc");
+        const folder = yield* temporaryFolder;
+        const t3 = fakeT3(folder);
+        yield* hub.client.SaveDeviceSettings({ name: "PC", editorCommand: "true", t3Command: t3.command, t3Model: "" });
+        yield* hub.act(Rules.createProject(emptyState, { name: "Cave", color: "coral", asksForPullRequest: true }, Date.now(), "cave"));
+        const prompt = { projectId: "cave", text: 'Merge all "open" PRs\n%PATH%' };
+        const refused = yield* Effect.flip(hub.client.SendPrompt(prompt));
+        assert.strictEqual(refused._tag === "DeviceProblem" ? refused.reason : "", "no-folder");
+
+        yield* hub.act(Rules.chooseFolder("cave", hub.deviceId, folder, Date.now()));
+        assert.deepStrictEqual(yield* hub.client.SendPrompt(prompt), { threadUrl: "https://app.t3.codes/threads/x/thread-1" });
+        assert.deepStrictEqual(t3.threads().map((thread) => thread.message), [prompt.text]);
+        assert.strictEqual((yield* hub.state).task.size, 0);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
     "starts a thread in a worktree from the remote's main branch, and as a full send, when you ask for it",
     () =>
       Effect.gen(function* () {

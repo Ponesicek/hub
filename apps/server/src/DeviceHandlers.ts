@@ -80,6 +80,13 @@ export const layer = DeviceRpcs.toLayer(
         const commits = yield* git.commits(yield* folderOf(projectId), 14, 1);
         return commits[0]?.subject ?? null;
       }),
+      SendPrompt: Effect.fnUntraced(function* ({ projectId, text }) {
+        const folder = yield* folderOf(projectId);
+        const threadId = yield* t3.start(folder, text);
+        // The thread runs by now, so not finding its address is no reason to say that it failed.
+        const threads = yield* Effect.orElseSucceed(t3.threads(folder), () => []);
+        return { threadUrl: threads.find((thread) => thread.threadId === threadId)?.url ?? null };
+      }),
       GetDeviceSettings: () => storage(preferences.get),
       SaveDeviceSettings: (settings) => storage(preferences.save(settings)),
       CheckT3: () => Effect.map(t3.version, (version) => ({ version })),

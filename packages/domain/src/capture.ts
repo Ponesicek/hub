@@ -26,15 +26,27 @@ export interface Captured {
   readonly links: ReadonlyArray<string>;
 }
 
-export const parseCapture = (state: HubState, text: string): Captured => {
-  const links = text.match(link) ?? [];
+/** Takes the first `#cave` that names a project out of a text. */
+const takeTag = (state: HubState, text: string): { readonly rest: string; readonly projectId: string | null } => {
   let projectId: string | null = null;
-  const withoutTag = text.replace(link, " ").replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (whole, space, tag) => {
+  const rest = text.replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (whole, space, tag) => {
     const project = projectId === null ? projectForTag(state, tag) : undefined;
     if (project === undefined) return whole;
     projectId = project.id;
     return space;
   });
+  return { rest, projectId };
+};
+
+/** A prompt as it goes to T3 Code: what you wrote, without the project you named in it. */
+export const parsePrompt = (state: HubState, text: string): { readonly prompt: string; readonly projectId: string | null } => {
+  const { rest, projectId } = takeTag(state, text);
+  return { prompt: rest.trim(), projectId };
+};
+
+export const parseCapture = (state: HubState, text: string): Captured => {
+  const links = text.match(link) ?? [];
+  const { rest: withoutTag, projectId } = takeTag(state, text.replace(link, " "));
   const title = withoutTag.replace(/\s+/g, " ").trim();
   return {
     title: title === "" ? (links[0] ?? "") : title.charAt(0).toUpperCase() + title.slice(1),

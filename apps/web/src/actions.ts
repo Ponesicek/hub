@@ -1,6 +1,6 @@
 import type { Priority, TaskSort } from "@hub/contracts/model";
 import type { Column } from "@hub/domain/board";
-import { suggestProject } from "@hub/domain/capture";
+import { openProjects, suggestProject } from "@hub/domain/capture";
 import { untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
 import { readPullRequest } from "@hub/domain/pull-requests";
@@ -13,6 +13,7 @@ import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { authorName, hub, serverInfo } from "./hub.ts";
 
 import { moveInList } from "./ui/arrange.ts";
+import { currentId } from "./ui/cursor.ts";
 import { count } from "./ui/format.ts";
 import { keys, type KeyId } from "./ui/keys.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
@@ -23,11 +24,13 @@ export type AfterProject = "next" | "today" | "start" | "t3" | "note";
 
 export type DialogState =
   | { readonly type: "capture" }
+  /** `projectId` is where it goes unless you name another project in it. */
+  | { readonly type: "prompt"; readonly projectId: string | null }
   | { readonly type: "keys" }
   | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string; readonly order?: Rules.Changes }
   | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject; readonly wishes?: Rules.HandoffWishes }
   | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject; readonly wishes?: Rules.HandoffWishes | undefined }
-  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes }
+  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes; /** Goes back to the prompt that needs the folder. */ readonly prompt?: true }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
   | { readonly type: "into"; readonly taskId: string }
@@ -237,6 +240,24 @@ export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, proje
   const name = state().device.get(deviceId)?.name;
   const where = deviceId === info?.deviceId || name === undefined ? "T3 Code" : `T3 Code on ${name}`;
   say(`${wishes.until === undefined ? "Given" : `${untilNames[wishes.until]}: given`} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}`);
+};
+
+/** The project of whatever has this id. */
+const projectBehind = (id = ""): string | null =>
+  state().project.has(id) ? id : ((state().task.get(id) ?? state().note.get(id))?.projectId ?? null);
+
+/** Asks for a prompt, for the project of what the cursor is on or of this page. */
+export const openPrompt = (): void => {
+  if (serverInfo()?.kind === "cloud") return say("Only the hub on your computer can send a prompt to T3 Code.");
+  if (openProjects(state()).length === 0) return say("Add a project first. T3 Code works in its code folder.");
+  const page = decodeURIComponent(window.location.pathname.split("/")[2] ?? "");
+  dialog.set({ type: "prompt", projectId: projectBehind(currentId()) ?? projectBehind(page) });
+};
+
+/** Starts a T3 Code thread that no task knows about. */
+export const sendPrompt = async (project: ProjectRec, text: string): Promise<void> => {
+  const { threadUrl } = await hub.call((rpc) => rpc.SendPrompt({ projectId: project.id, text }));
+  say(`Sent to T3 Code in ${project.name}`, threadUrl === null ? undefined : { label: "Open", run: () => void window.open(threadUrl, "_blank", "noreferrer") });
 };
 
 /** For the button of a task. When a thread didn't start, it asks for the same as before. */
