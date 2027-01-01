@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -23,8 +23,15 @@ const WebUrl = Schema.String.check(Schema.isPattern(/^(https?:\/\/\S+)?$/i), Sch
 const Name = Schema.String.check(Schema.isMaxLength(2000));
 const Text = Schema.String.check(Schema.isMaxLength(1_000_000));
 
+/** The ones to choose from. Each has a shade for light and one for dark. */
+export const NamedColor = Schema.Literals(["coral", "gold", "mint", "sky", "pink", "violet"]);
+export type NamedColor = typeof NamedColor.Type;
+/** Any other one, `#rrggbb`. It ends up in a style, so nothing else may be in it. */
+export const CustomColor = Schema.TemplateLiteral(["#", Schema.String]).check(Schema.isPattern(/^#[0-9a-f]{6}$/));
+export type CustomColor = typeof CustomColor.Type;
+
 /** Of a project or a label. */
-export const ProjectColor = Schema.Literals(["coral", "gold", "mint", "sky", "pink", "violet"]);
+export const ProjectColor = Schema.Union([NamedColor, CustomColor]);
 export type ProjectColor = typeof ProjectColor.Type;
 
 export const ProjectStatus = Schema.Literals(["active", "paused", "dropped"]);

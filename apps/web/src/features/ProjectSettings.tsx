@@ -1,10 +1,12 @@
-import type { ProjectColor } from "@hub/contracts/model";
+import type { CustomColor, NamedColor, ProjectColor } from "@hub/contracts/model";
 import * as Rules from "@hub/domain/rules";
 import type { ProjectRec } from "@hub/domain/views";
+import { cn } from "cn";
+import { Plus } from "lucide-react";
 import { useState } from "react";
 
 import { Field, Modal, Toggle } from "~/components/form.tsx";
-import { colorOf, colors } from "~/components/project-mark.tsx";
+import { colorOf, colors, isCustom } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
 
@@ -12,19 +14,53 @@ import { desktop } from "../desktop.ts";
 import { hub, useHubState, useServer } from "../hub.ts";
 import { sayProblem } from "../ui/toast.ts";
 
-export const ColorPicker = ({ value, onChange, round = false }: { readonly value: ProjectColor; readonly onChange: (color: ProjectColor) => void; /** Labels are dots, projects are squares. */ readonly round?: boolean }) => (
-  <fieldset>
-    <legend className="mb-1.5 font-medium">Colour</legend>
-    <div className="-ml-1.5 flex">
-      {colors.map((color) => (
-        <label key={color} className="grid size-8 place-items-center rounded-md hover:bg-hover has-checked:bg-selected has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-11">
-          <input type="radio" name="color" className="sr-only" aria-label={color} checked={color === value} onChange={() => onChange(color)} />
-          <span className={`size-3.5 ${round ? "rounded-full" : "rounded-[4px]"}`} style={{ background: colorOf(color) }} />
+interface ColorPickerProps {
+  readonly value: ProjectColor;
+  readonly onChange: (color: ProjectColor) => void;
+  /** Labels are dots, projects are squares. */
+  readonly round?: boolean;
+}
+
+const swatch = "relative grid size-8 place-items-center rounded-md hover:bg-hover has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:size-11";
+
+const hexOf = (color: NamedColor) => getComputedStyle(document.documentElement).getPropertyValue(`--${color}`).trim();
+
+export const ColorPicker = ({ value, onChange, round = false }: ColorPickerProps) => {
+  // Stays there after you try one of the others.
+  const [custom, setCustom] = useState<CustomColor | null>(isCustom(value) ? value : null);
+  const shape = `size-3.5 ${round ? "rounded-full" : "rounded-[4px]"}`;
+  return (
+    <fieldset>
+      <legend className="mb-1.5 font-medium">Colour</legend>
+      <div className="-ml-1.5 flex flex-wrap">
+        {colors.map((color) => (
+          <label key={color} className={cn(swatch, "has-checked:bg-selected")}>
+            <input type="radio" name="color" className="sr-only" aria-label={color} checked={color === value} onChange={() => onChange(color)} />
+            <span className={shape} style={{ background: colorOf(color) }} />
+          </label>
+        ))}
+        <label className={cn(swatch, isCustom(value) && "bg-selected")} title="Custom colour">
+          {/* The system's own picker opens next to it, so it's as big as the button. */}
+          <input
+            type="color"
+            className="absolute inset-0 size-full opacity-0"
+            aria-label="Custom colour"
+            value={isCustom(value) ? value : (custom ?? hexOf(value))}
+            onClick={() => custom !== null && onChange(custom)}
+            onChange={(event) => {
+              const color = event.target.value as CustomColor;
+              // Closing the picker with Escape gives back the colour it started with.
+              const named = colors.find((item) => hexOf(item) === color);
+              setCustom(named === undefined ? color : null);
+              onChange(named ?? color);
+            }}
+          />
+          {custom === null ? <Plus aria-hidden className="size-3.5 text-fg-3" /> : <span className={shape} style={{ background: colorOf(custom) }} />}
         </label>
-      ))}
-    </div>
-  </fieldset>
-);
+      </div>
+    </fieldset>
+  );
+};
 
 /** Asks for the project's folder on this computer. The desktop app can show a folder window. */
 export const FolderField = ({ value, onChange }: { readonly value: string; readonly onChange: (path: string) => void }) => (
