@@ -240,7 +240,8 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     for (const [key, name, isWorktree, isFullSend] of [
       ["Shift+A", "Moss", true, false],
       ["Control+a", "Fern", false, true],
-      ["Control+Shift+A", "Lichen", true, true],
+      ["Alt+Shift+A", "Lichen", true, true],
+      ["Control+Shift+A", "Liverwort", true, true],
     ] as const) {
       await page.keyboard.press("c");
       const line = page.getByLabel("What do you want to remember?");
