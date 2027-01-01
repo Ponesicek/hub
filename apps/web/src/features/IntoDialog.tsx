@@ -4,12 +4,14 @@ import { CornerLeftUp } from "lucide-react";
 
 import { putInto } from "../actions.ts";
 import { useHubState } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { PickDialog } from "./DocumentDialogs.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
 
 /** Chooses the bigger task that a task is part of. The big ones of its own project come first. */
 export const IntoDialog = ({ taskId, onClose }: { readonly taskId: string; readonly onClose: () => void }) => {
-  const state = useHubState();
+  const projectId = useHubState().task.get(taskId)?.projectId;
+  const state = useShownState(projectId);
   const task = state.task.get(taskId);
   if (task === undefined) return null;
   const now = bigOf(state, task);

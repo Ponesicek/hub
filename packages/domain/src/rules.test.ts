@@ -9,6 +9,7 @@ import { exportFiles } from "./export.ts";
 import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
 import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
+import { profilesOf, removeProfile, saveProfile, shownIn } from "./profiles.ts";
 import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "./state.ts";
@@ -64,6 +65,66 @@ describe("capture", () => {
   it("suggests the project a task mentions", () => {
     expect(suggestProject(state, "Emails with pictures open slowly")?.id).toBe("email");
     expect(suggestProject(state, "buy milk")).toBeUndefined();
+  });
+});
+
+describe("profiles", () => {
+  const withProfiles = () => {
+    const hub = withTasks("cave task");
+    hub.act(Rules.createTask(hub.state, { title: "Wrap long mails", projectId: "email" }, NOW, "mail task"));
+    hub.act(Rules.createTask(hub.state, { title: "Buy a cable" }, NOW, "loose"));
+    hub.act(Rules.createNote("email", "Mail plans", "", "PC", NOW, "mail note"));
+    hub.act(Rules.createNote(null, "Reading", "", "PC", NOW, "loose note"));
+    hub.act(saveProfile(hub.state, { id: "main", name: "Main" }, ["cave", "email"]));
+    hub.act(saveProfile(hub.state, { id: "job", name: "Job" }, ["email"]));
+    return hub;
+  };
+  const projectsIn = (hub: ReturnType<typeof makeHub>, id: string | null, also?: string) => [...shownIn(hub.state, id, also).project.keys()];
+
+  it("shows only its projects, and what has no project", () => {
+    const hub = withProfiles();
+    const job = shownIn(hub.state, "job");
+    expect([...job.project.keys()]).toEqual(["email"]);
+    expect([...job.task.keys()]).toEqual(["mail task", "loose"]);
+    expect(search(job, "cave")).toEqual([]);
+    expect(projectsIn(hub, "main")).toEqual(["cave", "email"]);
+    expect([...documentsOf(shownIn(hub.state, "job")).byId.keys()]).toEqual(["mail note", "loose note"]);
+    hub.act(saveProfile(hub.state, { id: "job", name: "Work" }, ["cave"]));
+    expect(profilesOf(hub.state)).toEqual([{ id: "main", name: "Main" }, { id: "job", name: "Work" }]);
+    expect([...documentsOf(shownIn(hub.state, "job")).byId.keys()]).toEqual(["loose note"]);
+    expect(hub.state.project.get("email")?.profileIds).toEqual(["main"]);
+  });
+
+  it("shows everything without a profile or with one that's gone, and keeps what you have open", () => {
+    const hub = withProfiles();
+    expect(shownIn(hub.state, null)).toBe(hub.state);
+    expect(projectsIn(hub, "job", "cave")).toEqual(["cave", "email"]);
+    hub.act(removeProfile(hub.state, "job"));
+    expect(shownIn(hub.state, "job")).toBe(hub.state);
+    expect(profilesOf(hub.state).map((item) => item.name)).toEqual(["Main"]);
+  });
+
+  it("counts only its own tasks in Today", () => {
+    const hub = withProfiles();
+    hub.act(Rules.editSettings(hub.state, { todayLimit: 1 }));
+    hub.act(Rules.putInToday(hub.state, "cave task", NOW));
+    expect(Rules.todayIsFull(hub.state)).toBe(true);
+    expect(Rules.todayIsFull(shownIn(hub.state, "job"))).toBe(false);
+  });
+
+  it("can be undone, also when nothing was set before", () => {
+    const hub = makeHub();
+    const changes = saveProfile(hub.state, { id: "job", name: "Job" }, ["email"]);
+    const back = Rules.inverse(hub.state, changes, NOW);
+    hub.act(changes);
+    hub.act(back);
+    expect(profilesOf(hub.state)).toEqual([]);
+    expect(hub.state.project.get("email")?.profileIds).toEqual([]);
+  });
+
+  it("changes only the settings you changed", () => {
+    const hub = withProfiles();
+    expect(Rules.editSettings(hub.state, { todayLimit: null })).toEqual([{ kind: "settings", id: "settings", fields: { todayLimit: null } }]);
   });
 });
 

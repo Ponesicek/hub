@@ -7,7 +7,7 @@ import { Button } from "~/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog.tsx";
 
 import { picturesFrom, saveCapture } from "../actions.ts";
-import { useHubState } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { sayProblem } from "../ui/toast.ts";
 import { ProjectTagsBar, useProjectTags } from "./ProjectTags.tsx";
 
@@ -21,7 +21,7 @@ interface CaptureBoxProps {
 
 /** One line in, one task out. Closing halfway keeps the text for next time. */
 export const CaptureBox = ({ onDone, shared }: CaptureBoxProps) => {
-  const state = useHubState();
+  const state = useShownState();
   const [text, setText] = useState(() => shared?.text ?? localStorage.getItem(DRAFT) ?? "");
   const [pictures, setPictures] = useState<ReadonlyArray<File>>(shared?.pictures ?? []);
   const [saving, setSaving] = useState(false);

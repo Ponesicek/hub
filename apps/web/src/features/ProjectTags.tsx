@@ -7,7 +7,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { useHubState } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 
 /** A project's name as you'd type it after `#`. */
 const tagFor = (name: string): string => name.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
@@ -26,7 +26,7 @@ interface ProjectTags {
 
 /** While you type `#ca`, knows which projects that could be. */
 export const useProjectTags = (text: string, setText: (text: string) => void, input: RefObject<HTMLTextAreaElement | null>): ProjectTags => {
-  const state = useHubState();
+  const state = useShownState();
   const [marked, setMarked] = useState({ text, index: 0 });
   const tag = /(?:^|\s)#([\p{L}\p{N}_-]*)$/u.exec(text)?.[1];
   const matches = tag === undefined ? [] : openProjects(state).filter((item) => tagFor(item.name) !== "" && (tag === "" || item.name.toLowerCase().split(/[^\p{L}\p{N}]+/u).some((word) => word.startsWith(tag.toLowerCase()))));
