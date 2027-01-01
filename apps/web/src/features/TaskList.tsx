@@ -1,4 +1,4 @@
-import { closestCenter, DndContext, KeyboardSensor, PointerSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
+import { closestCenter, DndContext, KeyboardSensor, MouseSensor, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import * as Rules from "@hub/domain/rules";
@@ -108,23 +108,26 @@ export const TaskLine = ({ task, handle, actions = true }: TaskLineProps) => {
 type RenderTask = (task: TaskRec, handle?: ReactNode) => ReactNode;
 
 const SortableTask = ({ task, children }: { readonly task: TaskRec; readonly children: RenderTask }) => {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
       ref={setNodeRef}
+      {...listeners}
       style={{ transform: CSS.Translate.toString(transform), transition }}
-      className={isDragging ? "relative z-20 mx-2 rounded-md bg-popover shadow-popover [&_[data-row]]:mx-0" : ""}
+      // The row stays under the mouse, so a link you drag it by would open when you let go.
+      className={`select-none ${isDragging ? "relative z-20 mx-2 rounded-md bg-popover shadow-popover [&_a]:pointer-events-none [&_[data-row]]:mx-0" : ""}`}
     >
       {children(
         task,
+        // The mouse can hold the row anywhere. This shows that it can, and is where dnd-kit's own keys work.
         <button
+          ref={setActivatorNodeRef}
           type="button"
           {...attributes}
-          {...listeners}
           tabIndex={-1}
           aria-label={`Move ${task.title}`}
           onClick={(event) => event.stopPropagation()}
-          className="absolute -left-1.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
+          className="absolute -left-1.5 grid h-full w-4 cursor-grab place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
         >
           <GripVertical size={13} />
         </button>,
@@ -147,7 +150,8 @@ export const SortableTasks = ({ tasks, onMove, fixed, children }: SortableTasksP
   const ids = tasks.map((task) => task.id);
   useArrangeable({ ids, move: onMove, fixed });
   const sensors = useSensors(
-    useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
+    // Only the mouse: on a phone you hold a task for its menu, and swipe to scroll.
+    useSensor(MouseSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
   if (fixed !== undefined) return tasks.map((task) => <Fragment key={task.id}>{children(task)}</Fragment>);
