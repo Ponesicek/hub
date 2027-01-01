@@ -13,7 +13,7 @@ const maybe = Schema.optionalKey;
 const about = <S extends Schema.Top>(schema: S, description: string): S["Rebuild"] => schema.annotate({ description });
 
 /** The model calls it `t3`, from when only T3 Code could be working on something. */
-export const places = ["inbox", "next", "today", "in_progress", "done"] as const;
+export const places = ["inbox", "next", "today", "in_progress", "done", "canceled"] as const;
 const Place = Schema.Literals(places);
 
 // ---- What comes out -----------------------------------------------------------------------------
@@ -47,6 +47,7 @@ const TaskInFull = Schema.Struct({
   thread: maybe(Schema.String),
   addedOn: Schema.String,
   doneOn: maybe(Schema.String),
+  canceledOn: maybe(Schema.String),
 });
 
 const projectFields = {
@@ -120,7 +121,7 @@ export const tools = Toolkit.make(
   ),
   reads(
     Tool.make("list_tasks", {
-      description: "Tasks in the user's order, or in a project the order its Next list is sorted by. Without a place, every task that isn't done. Finished ones come last done first.",
+      description: "Tasks in the user's order, or in a project the order its Next list is sorted by. Without a place, every task that's still open. Finished and canceled ones come with the latest first.",
       parameters: Schema.Struct({
         project: maybe(ProjectRef),
         place: maybe(Place),
@@ -169,7 +170,7 @@ export const tools = Toolkit.make(
   ),
   replaces(
     Tool.make("update_task", {
-      description: "Changes what you name and leaves the rest. Lists such as links and labels are replaced as a whole. To finish or start a task, use move_task.",
+      description: "Changes what you name and leaves the rest. Lists such as links and labels are replaced as a whole. To start, finish or cancel a task, use move_task.",
       parameters: Schema.Struct({
         id: TaskRef,
         title: maybe(Title),
@@ -195,10 +196,10 @@ export const tools = Toolkit.make(
   adds(
     Tool.make("move_task", {
       description:
-        "Moves a task: next (waiting), today (the few the user chose for today), in_progress (someone works on it now) or done. Finishing a big task finishes its sub-tasks. Moving a finished task reopens it.",
+        "Moves a task: next (waiting), today (the few the user chose for today), in_progress (someone works on it now), done or canceled (nobody will do it). Finishing or canceling a big task does the same to its open sub-tasks. Moving a finished or canceled task reopens it.",
       parameters: Schema.Struct({
         id: TaskRef,
-        place: Schema.Literals(["next", "today", "in_progress", "done"]),
+        place: Schema.Literals(["next", "today", "in_progress", "done", "canceled"]),
         swapWith: maybe(about(Schema.String, "When Today is full: the id of the task there that goes back to Next. Ask the user which.")),
       }),
       success: TaskLine,
@@ -207,7 +208,7 @@ export const tools = Toolkit.make(
   ),
   replaces(
     Tool.make("delete_task", {
-      description: "Puts a task and its sub-tasks in the bin. The user can bring them back from there for 30 days. For finished work use move_task.",
+      description: "Puts a task and its sub-tasks in the bin. The user can bring them back from there for 30 days. For work that's finished or that nobody will do, use move_task.",
       parameters: Schema.Struct({ id: TaskRef }),
       success: Schema.Struct({ deleted: Schema.Array(Schema.String) }),
       failure,
@@ -282,6 +283,6 @@ export const tools = Toolkit.make(
 
 export const instructions = `The Hub is where the user keeps the tasks and documents for all their projects.
 
-A task is in one place: the Inbox (no project yet), Next (waiting, in order), Today (the few the user chose for today), in progress, or done. A task with sub-tasks is a big one, and its details are its plan. Documents are Markdown, or HTML for what has to be seen and not only read.
+A task is in one place: the Inbox (no project yet), Next (waiting, in order), Today (the few the user chose for today), in progress, done, or canceled. A task with sub-tasks is a big one, and its details are its plan. Documents are Markdown, or HTML for what has to be seen and not only read.
 
-Most tools want an id: get it from list_tasks, search or get_project. Move a task to in_progress when you start on it and to done only when it's really finished. Today is the user's own choice, so put something there only when they ask.`;
+Most tools want an id: get it from list_tasks, search or get_project. Move a task to in_progress when you start on it and to done only when it's really finished. Cancel one only when the user decided against it. Today is the user's own choice, so put something there only when they ask.`;

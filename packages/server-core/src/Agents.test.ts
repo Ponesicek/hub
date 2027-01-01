@@ -11,6 +11,7 @@ import * as TestClock from "effect/testing/TestClock";
 
 import { Agents } from "./Agents.ts";
 import * as App from "./App.ts";
+import { Auth } from "./Auth.ts";
 import * as Handlers from "./Handlers.ts";
 import * as Home from "./Home.ts";
 import * as ObjectStore from "./ObjectStore.ts";
@@ -28,7 +29,7 @@ const hostWith = (key: string, database: Layer.Layer<SqlClient.SqlClient>) =>
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.succeed(Server, { kind: "cloud", deviceId: null, name: Effect.succeed("Test"), accessKey: Redacted.make(key) }),
-        Layer.succeed(Announcer, { announce: () => Effect.void }),
+        Layer.succeed(Announcer, { announce: () => Effect.void, hangUp: Effect.void }),
         database,
         ObjectStore.layerMemory,
         FetchHttpClient.layer,
@@ -170,6 +171,19 @@ describe("letting an agent in", () => {
       assert.deepStrictEqual(yield* check.pipe(Effect.provide(hostWith(KEY, database))), [true, 1]);
       assert.deepStrictEqual(yield* check.pipe(Effect.provide(hostWith("another-key-that-is-long-enough", database))), [false, 0]);
     }).pipe(Effect.provide(Layer.orDie(SqliteClient.layer({ filename: ":memory:" })))),
+  );
+
+  it.effect("ends when the hub gets a new key while it runs", () =>
+    withServices(
+      Effect.gen(function* () {
+        const { agents, clientId, code } = yield* allowed;
+        const tokens = yield* agents.exchange(codeForm(clientId, code), ORIGIN);
+        yield* (yield* Auth).replaceKey("another-key-that-is-long-enough");
+        assert.isFalse(yield* agents.isToken(tokens.access_token));
+        yield* agents.forgetOld;
+        assert.deepStrictEqual(yield* agents.list, []);
+      }),
+    ),
   );
 
   it.live("shows a refused client the way, over HTTP", () =>

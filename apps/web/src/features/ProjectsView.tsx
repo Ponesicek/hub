@@ -12,9 +12,11 @@ import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
 import { carryOn, dialog, drop, resume } from "../actions.ts";
-import { useHubState, useToday } from "../hub.ts";
+import { useToday } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { count, dayLabel } from "../ui/format.ts";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
+import { PageProfile, useEmptyProfile } from "./Profiles.tsx";
 
 const columns = "grid grid-cols-[minmax(0,1fr)_4rem_5rem_7rem_7.5rem_8rem] items-center gap-x-4 mx-2 px-3 max-lg:grid-cols-[minmax(0,1fr)_4rem_7rem_7.5rem_5rem] max-md:flex max-md:px-2";
 
@@ -32,7 +34,8 @@ const Weeks = ({ weeks, most }: { readonly weeks: ReadonlyArray<number>; readonl
 );
 
 export const ProjectsView = () => {
-  const state = useHubState();
+  const state = useShownState();
+  const emptyProfile = useEmptyProfile();
   const today = useToday();
   const navigate = useNavigate();
   const [showsDropped, setShowsDropped] = useState(false);
@@ -88,9 +91,9 @@ export const ProjectsView = () => {
   return (
     <Page
       title={<PageTitle>Projects</PageTitle>}
-      actions={<Button size="sm" variant="outline" onClick={() => dialog.set({ type: "new-project" })}><Plus /> New project</Button>}
+      actions={<><PageProfile /><Button size="sm" variant="outline" onClick={() => dialog.set({ type: "new-project" })}><Plus /> New project</Button></>}
     >
-      {projects.length === 0 ? (
+      {emptyProfile ?? (projects.length === 0 ? (
         <Empty title="No projects yet">
           <p>A project holds its tasks, documents and history.</p>
           <Button className="mt-4" onClick={() => dialog.set({ type: "new-project" })}>New project</Button>
@@ -111,7 +114,7 @@ export const ProjectsView = () => {
             </>
           )}
         </div>
-      )}
+      ))}
     </Page>
   );
 };

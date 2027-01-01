@@ -1,5 +1,6 @@
 /** A line that is a task of the hub: `- [ ] Text ^id` in Markdown, and a chip after the text here. */
-import { placeOf } from "@hub/domain/tasks";
+import { isCanceled } from "@hub/domain/state";
+import { statusOf } from "@hub/domain/tasks";
 import {
   type Editor,
   type ElementNode,
@@ -76,7 +77,7 @@ const TaskChip = (props: EditorElementProps) => {
         onClick={() => onOpen(id)}
         className="ml-2 rounded-sm bg-selected px-1.5 align-[0.08em] text-xs leading-5 text-fg-3 select-none enabled:hover:text-foreground"
       >
-        {task === undefined ? "Deleted" : placeNames[placeOf(state, task)]}
+        {task === undefined ? "Deleted" : placeNames[statusOf(state, task)]}
       </button>
       {props.children}
     </EditorElement>
@@ -140,23 +141,24 @@ export const CheckMark = ({ block, checked, onCheck }: { readonly block: Element
   const { onToggle } = useEditorActions();
   const readOnly = useEditorReadOnly();
   const isDone = taskId === undefined ? checked : task?.place === "done";
+  const wasCanceled = task !== undefined && isCanceled(task);
   const name = nodeText(block).trim();
   return (
     <span contentEditable={false} className="absolute -left-6 flex h-[1lh] items-center select-none">
       <button
         type="button"
         role="checkbox"
-        aria-checked={isDone}
-        aria-label={`Done: ${name || "empty line"}`}
+        aria-checked={isDone && !wasCanceled}
+        aria-label={`${wasCanceled ? "Canceled" : "Done"}: ${name || "empty line"}`}
         tabIndex={-1}
         disabled={readOnly || (taskId !== undefined && (task === undefined || task.deletedAt !== null))}
         onMouseDown={(event) => event.preventDefault()}
         onClick={() => (taskId === undefined ? onCheck() : onToggle(taskId))}
-        className={`${mark} relative after:absolute after:-inset-2 ${taskId === undefined ? "rounded-[3px]" : "rounded-full"}`}
+        className={`${mark} relative after:absolute after:-inset-2 ${taskId === undefined ? "rounded-[3px]" : "rounded-full"} ${wasCanceled ? "border-fg-4 bg-fg-4 text-background" : ""}`}
       >
         {isDone && (
           <svg viewBox="1.5 1.5 11 11" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" className="size-full" aria-hidden>
-            <path d="m4.4 7.2 1.8 1.8 3.5-3.7" />
+            <path d={wasCanceled ? "m4.9 4.9 4.2 4.2m0-4.2-4.2 4.2" : "m4.4 7.2 1.8 1.8 3.5-3.7"} />
           </svg>
         )}
       </button>
@@ -164,7 +166,7 @@ export const CheckMark = ({ block, checked, onCheck }: { readonly block: Element
   );
 };
 
-/** Whether a line shows as done, for its text. */
+/** Whether a line shows as over, for its text. */
 export const useIsDone = (block: ElementNode): boolean => {
   const taskId = taskIdOf(block);
   const task = useHubState().task.get(taskId ?? "");

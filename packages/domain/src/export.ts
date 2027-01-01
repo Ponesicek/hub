@@ -2,8 +2,8 @@ import { dayOf } from "./days.ts";
 import { labelsOf } from "./labels.ts";
 import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, plainText, planId, titleOf, type DocumentNode } from "./notes.ts";
 import { liveTasks, projectLinks } from "./rules.ts";
-import type { HubState } from "./state.ts";
-import { bigOf, placeOf, plainPlan } from "./tasks.ts";
+import { isCanceled, type HubState } from "./state.ts";
+import { bigOf, plainPlan, statusOf } from "./tasks.ts";
 import { visibleProjects } from "./views.ts";
 
 /** Quotes a cell. The apostrophe stops spreadsheets from running text that starts like a formula. */
@@ -59,11 +59,11 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
         .map((task) => [
           task.title,
           plainPlan(state, task, (hash) => pictureFrom(hash, projectId === null ? 0 : 1)),
-          { inbox: "Inbox", next: "Next", today: "Today", t3: "In progress", done: "Done" }[placeOf(state, task)],
+          { inbox: "Inbox", next: "Next", today: "Today", t3: "In progress", done: "Done", canceled: "Canceled" }[statusOf(state, task)],
           task.date ?? "",
           task.links.join(" "),
           day(task.createdAt),
-          day(task.doneAt),
+          day(isCanceled(task) ? null : task.doneAt),
           task.handoff?.threadUrl ?? "",
           task.pullRequest?.url ?? "",
           bigOf(state, task)?.title ?? "",

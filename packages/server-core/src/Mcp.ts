@@ -7,8 +7,8 @@ import { documentsOf, homeId, isHome, isOwned, isPlan, nameOf, noteBody, noteVer
 import { isFromThread, readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { sortOf, sortTasks } from "@hub/domain/sorts";
-import type { HubState, Rec } from "@hub/domain/state";
-import { bigOf, isBig, openSubTasks, placeOf, planOf, progressOf, subTasks } from "@hub/domain/tasks";
+import { isCanceled, type HubState, type Rec } from "@hub/domain/state";
+import { bigOf, isBig, openSubTasks, placeOf, planOf, progressOf, statusOf, subTasks, type Status } from "@hub/domain/tasks";
 import { activityOf, freeColor, inboxView, search, taskAttachments, visibleProjects } from "@hub/domain/views";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -97,7 +97,7 @@ const documentIn = (state: HubState, id: string): Document => {
 
 // ---- What the agent sees ------------------------------------------------------------------------
 
-const placeName = (place: Task["place"]): (typeof places)[number] => (place === "t3" ? "in_progress" : place);
+const placeName = (place: Status): (typeof places)[number] => (place === "t3" ? "in_progress" : place);
 
 const projectName = (state: HubState, projectId: string | null): { readonly project?: string } => {
   const name = projectId === null ? undefined : state.project.get(projectId)?.name;
@@ -112,7 +112,7 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
   return {
     id: task.id,
     title: task.title,
-    place: placeName(placeOf(state, task)),
+    place: placeName(statusOf(state, task)),
     ...projectName(state, task.projectId),
     ...(big === undefined ? {} : { partOf: { id: big.id, title: big.title } }),
     ...(labels.length === 0 ? {} : { labels }),
@@ -136,7 +136,7 @@ const taskInFull = (state: HubState, task: Task) => ({
   pictures: taskAttachments(state, task.id).length,
   ...(task.handoff?.threadUrl == null ? {} : { thread: task.handoff.threadUrl }),
   addedOn: dayOf(task.createdAt),
-  ...(task.doneAt === null ? {} : { doneOn: dayOf(task.doneAt) }),
+  ...(task.doneAt === null ? {} : { [isCanceled(task) ? "canceledOn" : "doneOn"]: dayOf(task.doneAt) }),
 });
 
 const projectLine = (state: HubState, project: Project) => {
@@ -191,16 +191,17 @@ const listTasks = (
     (label === undefined || labelsOf(state, task).some((item) => item.name.toLowerCase() === label.trim().toLowerCase()));
   if (place === "today") return Rules.todayTasks(state).filter(fits);
   if (place === "inbox") return inboxView(state, today).tasks.filter(fits);
-  const found = Rules.liveTasks(state).filter((task) => fits(task) && (place === undefined ? placeOf(state, task) !== "done" : placeName(placeOf(state, task)) === place));
-  return place === "done" ? [...found].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : projectId === undefined ? found : sortTasks(state, found, sortOf(state, projectId));
+  const found = Rules.liveTasks(state).filter((task) => fits(task) && (place === undefined ? placeOf(state, task) !== "done" : placeName(statusOf(state, task)) === place));
+  return place === "done" || place === "canceled" ? [...found].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : projectId === undefined ? found : sortTasks(state, found, sortOf(state, projectId));
 };
 
 // ---- What the agent changes ---------------------------------------------------------------------
 
 /** The same rules as in the interface. Where that would ask something, this says what to decide. */
-const moveTask = (state: HubState, now: number, id: string, place: "next" | "today" | "in_progress" | "done", swapWith: string | undefined): Rules.Changes => {
+const moveTask = (state: HubState, now: number, id: string, place: "next" | "today" | "in_progress" | "done" | "canceled", swapWith: string | undefined): Rules.Changes => {
   const task = taskIn(state, id);
-  if (place === "done") return task.place === "done" ? [] : Rules.complete(state, id, now);
+  if (place === "done") return task.place === "done" && !isCanceled(task) ? [] : Rules.complete(state, id, now);
+  if (place === "canceled") return isCanceled(task) ? [] : Rules.cancel(state, id, now);
   if (task.projectId === null) return refuse("This task is in the Inbox. Give it a project with update_task first; it then goes to Next.");
   if (place === "next") return task.place === "next" ? [] : Rules.putBack(state, id);
   if (place === "in_progress") return task.place === "t3" ? [] : Rules.start(state, id);
@@ -304,7 +305,7 @@ const handlers = tools.toLayer(
               id,
               title,
               ...(kind === "project" ? {} : projectName(state, projectId)),
-              ...(task === undefined ? {} : { place: placeName(placeOf(state, task)) }),
+              ...(task === undefined ? {} : { place: placeName(statusOf(state, task)) }),
             };
           }),
         })),

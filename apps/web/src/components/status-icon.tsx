@@ -1,12 +1,13 @@
-import type { Place } from "@hub/contracts/model";
+import type { Status } from "@hub/domain/tasks";
 
-export const placeNames: Record<Place, string> = {
+export const placeNames: Record<Status, string> = {
   inbox: "Inbox",
   next: "Next",
   today: "Today",
   // T3 Code is who does it; this is what that means for the task.
   t3: "In progress",
   done: "Done",
+  canceled: "Canceled",
 };
 
 const RING = 5.75;
@@ -40,7 +41,7 @@ export const ProgressIcon = ({ done, all }: { readonly done: number; readonly al
 };
 
 interface StatusIconProps {
-  readonly place: Place;
+  readonly place: Status;
   readonly failed?: boolean;
   readonly className?: string;
 }
@@ -49,13 +50,13 @@ interface StatusIconProps {
 export const StatusIcon = ({ place, failed = false, className = "" }: StatusIconProps) => {
   const color = failed
     ? "var(--destructive)"
-    : { inbox: "var(--fg-4)", next: "var(--fg-3)", today: "var(--amber)", t3: "var(--accent-text)", done: "var(--primary)" }[place];
+    : { inbox: "var(--fg-4)", next: "var(--fg-3)", today: "var(--amber)", t3: "var(--accent-text)", done: "var(--primary)", canceled: "var(--fg-4)" }[place];
   return (
     <svg viewBox="0 0 14 14" aria-hidden className={`size-3.5 shrink-0 ${className}`} stroke={color} fill="none" strokeWidth="1.5">
-      {place === "done" ? (
+      {place === "done" || place === "canceled" ? (
         <>
           <circle cx="7" cy="7" r="6.5" fill={color} stroke="none" />
-          <path d="m4.4 7.2 1.8 1.8 3.5-3.7" stroke="#fff" strokeLinecap="round" strokeLinejoin="round" />
+          <path d={place === "done" ? "m4.4 7.2 1.8 1.8 3.5-3.7" : "m4.9 4.9 4.2 4.2m0-4.2-4.2 4.2"} stroke={place === "done" ? "#fff" : "var(--background)"} strokeLinecap="round" strokeLinejoin="round" />
         </>
       ) : (
         <>

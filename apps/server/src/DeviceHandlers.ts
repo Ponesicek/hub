@@ -97,6 +97,7 @@ export const layer = DeviceRpcs.toLayer(
       ConnectSync: ({ url, key, choice }) =>
         sync.connect(url, key, choice).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       ChooseData: ({ choice }) => sync.chooseData(choice).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      EnterKey: ({ key }) => sync.enterKey(key).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       DisconnectSync: () => storage(sync.disconnect),
       ListCloudflareAccounts: ({ token }) => hosting.accounts(token),
       SetUpCloudflare: ({ token, accountId }) =>

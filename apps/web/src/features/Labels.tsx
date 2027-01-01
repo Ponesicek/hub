@@ -129,7 +129,7 @@ export const LabelBar = ({ projectId, readOnly }: { readonly projectId: string; 
           <span className="h-1 w-32 shrink-0 overflow-hidden rounded-full bg-selected max-md:w-20" aria-hidden>
             <span className="block h-full rounded-full" style={{ background: colorOf(label.color), width: `${progress.all === 0 ? 0 : (100 * progress.done) / progress.all}%` }} />
           </span>
-          <span className="shrink-0">{progress.all === 0 ? "No tasks yet" : `${progress.done} of ${progress.all} done`}</span>
+          <span className="shrink-0">{progress.all === 0 ? (progress.finished ? "Everything canceled" : "No tasks yet") : `${progress.done} of ${progress.all} done`}</span>
           {label.date !== null && (
             <span className="min-w-0 truncate">
               <span className="max-md:hidden">{longDay(label.date)}, </span>

@@ -59,12 +59,17 @@ export const Project = Schema.Struct({
   sort: TaskSort,
   /** The machine that T3 Code works on, if it's on. */
   usualDeviceId: Schema.NullOr(Id),
+  /** The profiles that show it. One that isn't in the settings any more means nothing. */
+  profileIds: Schema.Array(Id),
   createdAt: Instant,
   deletedAt: Schema.NullOr(Instant),
 });
 export type Project = typeof Project.Type;
 
-/** `t3` is "in progress", from when only T3 Code could be working on something. */
+/**
+ * `t3` is "in progress", from when only T3 Code could be working on something. A canceled task is in
+ * `done` too, and `canceledAt` says so: versions before 9 refuse a place that they don't know.
+ */
 export const Place = Schema.Literals(["inbox", "next", "today", "t3", "done"]);
 export type Place = typeof Place.Type;
 
@@ -134,7 +139,10 @@ export const Task = Schema.Struct({
   handoff: Schema.NullOr(Handoff),
   pullRequest: Schema.NullOr(PullRequest),
   createdAt: Instant,
+  /** When it was finished or canceled. */
   doneAt: Schema.NullOr(Instant),
+  /** The same moment as `doneAt` if it was canceled. Ask `isCanceled`: an older version can reopen and finish it, and leaves this as it was. */
+  canceledAt: Schema.NullOr(Instant),
   deletedAt: Schema.NullOr(Instant),
 });
 export type Task = typeof Task.Type;
@@ -236,12 +244,18 @@ export const Commit = Schema.Struct({
 });
 export type Commit = typeof Commit.Type;
 
+/** A choice of projects to look at together. The projects say which ones they're in. */
+export const Profile = Schema.Struct({ id: Id, name: Name });
+export type Profile = typeof Profile.Type;
+
 export const Settings = Schema.Struct({
   /** How many tasks fit in Today. Null removes the limit. */
   todayLimit: Schema.NullOr(Schema.Int),
   asksAboutQuietProjects: Schema.Boolean,
   /** What Ctrl A asks an agent for. */
   goesUntil: GoesUntil,
+  /** In here and not records of their own, because versions before 9 refuse a kind they don't know. */
+  profiles: Schema.Array(Profile),
 });
 export type Settings = typeof Settings.Type;
 export const SETTINGS_ID = "settings";
@@ -282,12 +296,12 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  * complete without them; every other field has to be there.
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
-  project: { sort: "manual", usualDeviceId: null },
-  task: { documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
+  project: { sort: "manual", usualDeviceId: null, profileIds: [] },
+  task: { canceledAt: null, documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
   note: { parentId: null, taskId: null, template: false, format: "markdown" },
   attachment: { noteId: null },
   device: { hiddenAt: null },
-  settings: { goesUntil: "merged" },
+  settings: { goesUntil: "merged", profiles: [] },
 };
 
 const delta = <const K extends Kind, F extends Schema.Struct.Fields>(kind: K, struct: Schema.Struct<F>) =>

@@ -13,6 +13,7 @@ import { Input } from "~/components/ui/input.tsx";
 import { desktop } from "../desktop.ts";
 import { hub, useHubState, useServer } from "../hub.ts";
 import { sayProblem } from "../ui/toast.ts";
+import { ProfilePicks } from "./Profiles.tsx";
 
 interface ColorPickerProps {
   readonly value: ProjectColor;
@@ -115,13 +116,14 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
   const [siteUrl, setSiteUrl] = useState(project.siteUrl);
   const [asks, setAsks] = useState(project.asksForPullRequest);
   const [folder, setFolder] = useState(saved);
+  const [profileIds, setProfileIds] = useState(project.profileIds);
   const [usual, setUsual] = useState(project.usualDeviceId);
   const machines = Rules.devicesFor(state, project.id).flatMap((id) => state.device.get(id) ?? []);
 
   const submit = async () => {
     const urls = { repoUrl: asUrl(repoUrl), siteUrl: asUrl(siteUrl) };
     if (Object.values(urls).some((url) => url !== "" && (!URL.canParse(url) || /\s/.test(url)))) return sayProblem("One of the links isn't a web address.");
-    hub.act(Rules.editProject(project.id, { name: name.trim() || project.name, color, ...urls, asksForPullRequest: asks, usualDeviceId: usual }), `Changed ${project.name}`);
+    hub.act(Rules.editProject(project.id, { name: name.trim() || project.name, color, ...urls, asksForPullRequest: asks, usualDeviceId: usual, profileIds }), `Changed ${project.name}`);
     if (deviceId !== null && folder.trim() !== saved && !(await saveFolder(project.id, deviceId, folder.trim()))) return;
     onClose();
   };
@@ -137,6 +139,7 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
       >
         <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} />
         <ColorPicker value={color} onChange={setColor} />
+        <ProfilePicks value={profileIds} onChange={setProfileIds} />
         {deviceId !== null && <FolderField value={folder} onChange={setFolder} />}
         <Field label="Repository" value={repoUrl} onChange={(event) => setRepoUrl(event.target.value)} inputMode="url" placeholder="https://github.com/you/project" />
         <Field label="Website" value={siteUrl} onChange={(event) => setSiteUrl(event.target.value)} inputMode="url" />

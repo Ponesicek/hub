@@ -12,7 +12,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
-import { StatusIcon } from "~/components/status-icon.tsx";
+import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
@@ -156,8 +156,8 @@ const makeSwitch = (key: string) => {
 };
 /** Whether a project's tasks are a board. */
 const showsBoard = makeSwitch("hub.board");
-/** Whether the list also shows what's done. */
-const showsDone = makeSwitch("hub.done");
+/** Whether the list also shows what's done, and what was canceled. */
+const showsOver = { done: makeSwitch("hub.done"), canceled: makeSwitch("hub.canceled") };
 
 /** Switches between the list and the board. */
 const ViewSwitch = () => {
@@ -278,15 +278,15 @@ const SortMenu = ({ project }: { readonly project: ProjectRec }) => (
   </DropdownMenu>
 );
 
-/** What's done, with the latest first. It's folded away until you ask for it. */
-const DoneTasks = ({ tasks, readOnly }: { readonly tasks: ReadonlyArray<TaskRec>; readonly readOnly: boolean }) => {
+/** What's done or canceled, with the latest first. It's folded away until you ask for it. */
+const TasksThatAreOver = ({ status, tasks, readOnly }: { readonly status: "done" | "canceled"; readonly tasks: ReadonlyArray<TaskRec>; readonly readOnly: boolean }) => {
   const state = useHubState();
   const today = useToday();
-  const isOpen = showsDone.use();
+  const isOpen = showsOver[status].use();
   const [shown, setShown] = useState(DONE_PAGE);
   if (tasks.length === 0) return null;
   return (
-    <Group icon={<StatusIcon place="done" />} title="Done" count={tasks.length} fold={{ isOpen, onToggle: () => showsDone.set(!isOpen) }}>
+    <Group icon={<StatusIcon place={status} />} title={placeNames[status]} count={tasks.length} fold={{ isOpen, onToggle: () => showsOver[status].set(!isOpen) }}>
       <div data-finished>
         {tasks.slice(0, shown).map((task) => (
           <TaskRow
@@ -320,7 +320,7 @@ export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
         const addLine = !readOnly && <AddLine label="New task" placeholder={label === undefined ? "Add a task" : `Add a task to ${label.name}`} onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId, labelIds: label === undefined ? [] : [label.id] }, Date.now()), `Added ${title}`)} />;
         // With a scope of its own, `h` goes a column to the left and doesn't also close the label.
         if (isBoard) return <>{labelBar}<HotkeysProvider scope="board"><Board tasks={tasks} readOnly={readOnly} fixed={fixed} sortMenu={sortMenu} addLine={addLine} /></HotkeysProvider></>;
-        const { next, today, t3, done } = tasks;
+        const { next, today, t3, done, canceled } = tasks;
         const row = (task: TaskRec) => <TaskLine key={task.id} task={task} actions={!readOnly} />;
         return (
           <div className="pb-6">
@@ -331,7 +331,8 @@ export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
               {readOnly ? next.map(row) : <TaskList tasks={next} fixed={fixed} />}
               {addLine}
             </Group>
-            <DoneTasks tasks={done} readOnly={readOnly} />
+            <TasksThatAreOver status="done" tasks={done} readOnly={readOnly} />
+            <TasksThatAreOver status="canceled" tasks={canceled} readOnly={readOnly} />
           </div>
         );
       }}

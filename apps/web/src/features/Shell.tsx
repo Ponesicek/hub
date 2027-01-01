@@ -1,3 +1,4 @@
+import { isCanceled } from "@hub/domain/state";
 import { bigOf, isBig, isHandedOver } from "@hub/domain/tasks";
 import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain/views";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
@@ -11,10 +12,11 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { useFreshMachines } from "../machines.ts";
+import { useShownState } from "../profile.ts";
 import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { isInOrder } from "../ui/arrange.ts";
 import { useKeys, type Binding } from "../ui/keys.ts";
@@ -23,6 +25,7 @@ import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
 import { preloadEditor } from "./DocumentBody.tsx";
 import { openPalette, Palette } from "./Palette.tsx";
+import { SidebarProfile } from "./Profiles.tsx";
 import { Reminders } from "./Reminders.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
 import { toggleFold } from "./TaskList.tsx";
@@ -89,7 +92,7 @@ const UpdateNote = () => {
 };
 
 const Sidebar = () => {
-  const state = useHubState();
+  const state = useShownState();
   const today = useToday();
   const inbox = useMemo(() => inboxView(state, today).tasks.length, [state, today]);
   const projects = useMemo(() => activeProjects(state, today), [state, today]);
@@ -97,8 +100,7 @@ const Sidebar = () => {
   return (
     <nav aria-label="Main" className="hidden w-61 shrink-0 flex-col px-3 pt-2.5 pb-2 md:flex">
       <div className="mb-3 flex h-7 items-center gap-0.5 pl-1.5">
-        <img src="/icon.svg" alt="" className="mr-2 size-5" />
-        <span className="flex-1 font-semibold">Hub</span>
+        <SidebarProfile />
         <IconButton label="Search" shortcut="search" onClick={() => openPalette()}><Search /></IconButton>
         <IconButton label="Add" shortcut="capture" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
       </div>
@@ -201,6 +203,7 @@ const useHubKeys = () => {
     }],
 
     ["done", act((task) => { if (task.place === "done") return reopen(task); openTask(undefined); finish(task); }), is(() => true)],
+    ["cancel", act((task) => { openTask(undefined); cancel(task); }), is((task) => !isCanceled(task))],
     ["today", act(toToday), is((task) => task.place !== "today")],
     ["start", act((task) => start(task)), is((task) => task.place !== "done" && task.place !== "t3")],
     ...t3Keys.map((key): Binding => [key, act((task) => handOver(task, wishesOf(key))), canHandOver]),
@@ -226,6 +229,7 @@ const useHubKeys = () => {
     ["goProjects", () => void navigate({ to: "/projects" })],
     ["goDocuments", () => void navigate({ to: "/documents" })],
     ["goSettings", () => void navigate({ to: "/settings" })],
+    ["goProfile", () => dialog.set({ type: "profiles" })],
     ["back", () => window.history.back()],
     ["forward", () => window.history.forward()],
 

@@ -47,6 +47,8 @@ const OWN_ADDRESS = "sync.address";
 const RETRY_ADDRESS_MS = 5 * 60_000;
 /** Which database the other hub has. Another one has to hear everything again. */
 const DATABASE = "sync.database";
+/** A key that we gave the home hub, until it's sure that it got it. Nobody else has it, so it can't be lost. */
+const NEXT_KEY = "sync.nextKey";
 /** A name that Cloudflare should still forget. */
 const DETACHES = "sync.detach";
 const RETRY_DETACH_MS = 5 * 60_000;
@@ -85,6 +87,10 @@ export class Sync extends Context.Service<
     /** Fails with "other-hub" when both have data and there's no choice yet. Nothing has changed then. */
     readonly connect: (url: string, key: string, choice?: DataChoice) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly chooseData: (choice: DataChoice) => Effect.Effect<void, DeviceProblem | SqlError>;
+    /** Gives the home hub a new key, which signs out everyone else there. Does nothing when this computer is the home hub. */
+    readonly replaceKey: Effect.Effect<void, DeviceProblem | SqlError>;
+    /** Goes on with the key that someone else gave the home hub. */
+    readonly enterKey: (key: string) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly disconnect: Effect.Effect<void, SqlError>;
     /** Whether only a hub that this computer has left since can say who starts it. */
     readonly isFromElsewhere: (claim: Claim) => Effect.Effect<boolean, SqlError>;
@@ -95,6 +101,8 @@ export class Sync extends Context.Service<
     /** The home hub's address with the key in it, for opening it on a phone. */
     readonly phoneLink: Effect.Effect<string | null, SqlError>;
     readonly syncNow: Effect.Effect<void>;
+    /** The home hub's version, and each new one. */
+    readonly homeVersions: Stream.Stream<string>;
     readonly atHome: <A, E>(
       ask: (rpc: RpcClient.RpcClient<RpcGroup.Rpcs<typeof CoreRpcs>, RpcClientError>) => Effect.Effect<A, E>,
       here: Effect.Effect<A, HomeProblem | SqlError>,
@@ -108,8 +116,8 @@ export class Sync extends Context.Service<
   }
 >()("@hub/server/Sync") {}
 
-type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem" | "version" | "asksAboutData">;
-const off: Progress = { state: "off", lastSyncedAt: null, problem: null, version: null, asksAboutData: false };
+type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem" | "version" | "asksAboutData" | "asksForKey">;
+const off: Progress = { state: "off", lastSyncedAt: null, problem: null, version: null, asksAboutData: false, asksForKey: false };
 const decodeLive = Schema.decodeUnknownResult(Schema.fromJsonString(LiveMessage));
 
 const unreachable = () =>
@@ -407,8 +415,9 @@ const make = Effect.gen(function* () {
     }).pipe(Effect.scoped);
 
 
-  const toProblem = (error: unknown): Pick<Progress, "state" | "problem" | "asksAboutData"> => ({
+  const toProblem = (error: unknown): Pick<Progress, "state" | "problem" | "asksAboutData" | "asksForKey"> => ({
     ...describe(error),
+    asksForKey: error instanceof DeviceProblem && error.reason === "wrong-key",
     asksAboutData: error instanceof DeviceProblem && error.reason === "other-hub",
   });
   const describe = (error: unknown): Pick<Progress, "state" | "problem"> => {
@@ -435,9 +444,9 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "syncing" as const }));
       // Whoever disconnects doesn't wait for a hub that doesn't answer.
       const left = SubscriptionRef.changes(connection).pipe(Stream.filter(Option.isNone), Stream.runHead);
-      if (Option.isSome(yield* Effect.raceFirst(Effect.as(exchange(target.value), Option.none()), left))) return;
+      if (Option.isSome(yield* Effect.raceFirst(Effect.as(Effect.flatMap(settleKey(target.value), exchange), Option.none()), left))) return;
       const now = yield* Clock.currentTimeMillis;
-      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "synced" as const, lastSyncedAt: now, problem: updateProblem, asksAboutData: false }));
+      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "synced" as const, lastSyncedAt: now, problem: updateProblem, asksAboutData: false, asksForKey: false }));
     }).pipe(
       Effect.catch((error) =>
         Effect.logDebug("Sync failed", error).pipe(
@@ -451,6 +460,63 @@ const make = Effect.gen(function* () {
       ),
     ),
   );
+
+  /** Goes on with a key that the home hub is known to have. */
+  const takeKey = Effect.fnUntraced(function* (target: Address, key: string) {
+    yield* records.setMeta("sync.key", key);
+    yield* records.setMeta(NEXT_KEY, "");
+    yield* hosting.keepKey(target.url, key).pipe(Effect.catch((error) => Effect.logWarning("Couldn't keep the hub's new key with its token", error)));
+    const next = { ...target, key };
+    // Someone may be disconnecting right now.
+    yield* SubscriptionRef.update(connection, Option.map(() => next));
+    return next;
+  });
+  /** Finds out whether a new key reached the home hub, when its answer didn't reach us. */
+  const settleKey = Effect.fnUntraced(function* (target: Address) {
+    const next = yield* textOf(NEXT_KEY);
+    return next !== "" && (yield* whoIsAt(target.url, next)) === "ours" ? yield* takeKey(target, next) : target;
+  });
+
+  const replaceKey = oneAtATime.withPermit(
+    Effect.gen(function* () {
+      const known = yield* remote;
+      if (Option.isNone(known)) return;
+      const target = yield* settleKey(known.value);
+      // The last try worked after all.
+      if (target.key !== known.value.key) return;
+      const at = yield* reach(target);
+      // A request that we gave up on may still arrive, so trying again sends the same key.
+      const next = (yield* textOf(NEXT_KEY)) || randomKey();
+      yield* records.setMeta(NEXT_KEY, next);
+      const answer = yield* clientFor(at).post("/api/rotate-key", { body: HttpBody.jsonUnsafe({ key: next }) }).pipe(
+        Effect.timeout(REQUEST_TIMEOUT),
+        Effect.option,
+        Effect.scoped,
+      );
+      const status = Option.isSome(answer) ? answer.value.status : 0;
+      if (status === 204) return yield* Effect.asVoid(takeKey(target, next));
+      if (status === 401 || status === 404 || status === 405) {
+        yield* records.setMeta(NEXT_KEY, "");
+        if (status === 401) return yield* wrongKey();
+        return yield* new DeviceProblem({ reason: "server-too-old", message: "The hub you're connected to is too old for this. Update it first, on the computer that set it up." });
+      }
+      if ((yield* settleKey(target)).key === next) return;
+      return yield* new DeviceProblem({ reason: "unreachable", message: "Couldn't reach your hub, so your other devices may still be signed in. Try again when it's back." });
+    }),
+  ).pipe(Effect.ensuring(Queue.offer(wake, undefined)), Effect.withSpan("Sync.replaceKey"));
+
+  const enterKey = Effect.fn("Sync.enterKey")(function* (key: string) {
+    yield* oneAtATime.withPermit(
+      Effect.gen(function* () {
+        const target = yield* remote;
+        if (Option.isNone(target)) return;
+        const next = key.trim();
+        yield* check({ ...target.value, key: next });
+        yield* takeKey(target.value, next);
+      }),
+    );
+    yield* Queue.offer(wake, undefined);
+  });
 
   const needsHub = new DeviceProblem({ reason: "cloudflare", message: "This needs a hub on Cloudflare, connected with its token on this computer." });
   const current = Effect.flatMap(remote, Option.match({ onNone: () => Effect.fail(needsHub), onSome: Effect.succeed }));
@@ -550,6 +616,7 @@ const make = Effect.gen(function* () {
       [CURSOR]: "0",
       "sync.files": "[]",
       "sync.key": target.key,
+      [NEXT_KEY]: "",
       "sync.url": target.url,
       [OWN_ADDRESS]: "",
       ...(moves ? { [DETACHES]: "" } : {}),
@@ -619,7 +686,7 @@ const make = Effect.gen(function* () {
       Effect.gen(function* () {
         const target = yield* remote;
         if (Option.isSome(target)) yield* leaveHandoffs(target.value);
-        for (const key of ["sync.url", "sync.key", OWN_ADDRESS, DETACHES, DATABASE]) yield* records.setMeta(key, "");
+        for (const key of ["sync.url", "sync.key", NEXT_KEY, OWN_ADDRESS, DETACHES, DATABASE]) yield* records.setMeta(key, "");
         yield* SubscriptionRef.set(progress, off);
         yield* hosting.forget();
       }),
@@ -742,7 +809,13 @@ const make = Effect.gen(function* () {
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ isFromElsewhere, status, connect, chooseData, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
+  const homeVersions = SubscriptionRef.changes(progress).pipe(
+    Stream.map(({ version }) => version),
+    Stream.filter((version) => version !== null),
+    Stream.changes,
+  );
+
+  return Sync.of({ homeVersions, isFromElsewhere, status, connect, chooseData, replaceKey, enterKey, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));

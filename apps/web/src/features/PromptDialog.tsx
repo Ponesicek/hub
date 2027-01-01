@@ -5,7 +5,8 @@ import { Button } from "~/components/ui/button.tsx";
 import { Dialog, DialogContent, DialogTitle } from "~/components/ui/dialog.tsx";
 
 import { dialog, sendPrompt, type DialogState } from "../actions.ts";
-import { serverInfo, useHubState } from "../hub.ts";
+import { serverInfo } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { sayProblem } from "../ui/toast.ts";
 import { ProjectTagsBar, useProjectTags } from "./ProjectTags.tsx";
 
@@ -13,7 +14,7 @@ const DRAFT = "hub.prompt-draft";
 
 /** Sends what you write to T3 Code as it is. Closing halfway keeps the text for next time. */
 export const PromptDialog = ({ projectId, onClose }: Extract<DialogState, { type: "prompt" }> & { readonly onClose: () => void }) => {
-  const state = useHubState();
+  const state = useShownState(projectId);
   const [text, setText] = useState(() => localStorage.getItem(DRAFT) ?? "");
   const [sending, setSending] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);

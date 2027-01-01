@@ -1,6 +1,6 @@
 import type { ServerInfo } from "@hub/contracts/rpc";
 import type { Delta } from "@hub/contracts/model";
-import { newId } from "@hub/domain/ids";
+import { newId, newKey } from "@hub/domain/ids";
 import { mergeEntry } from "@hub/domain/merge";
 import { entryKey } from "@hub/domain/state";
 import * as Cause from "effect/Cause";
@@ -26,6 +26,8 @@ export interface Hub {
   /** A picture's address, or a local one while it waits to be sent. */
   readonly pictureUrl: (hash: string) => string;
   readonly signIn: (key: string) => Promise<"ok" | "wrong-key" | "unreachable">;
+  /** Gives the hub a new key and returns it. Everyone else is signed out. Rejects like `call`. */
+  readonly rotateKey: () => Promise<string>;
   readonly signOut: () => Promise<void>;
   /** Changes that wait to be sent, of this tab and of every other one in this browser. */
   readonly unsentChanges: () => Promise<ReadonlyArray<Delta>>;
@@ -75,6 +77,19 @@ export const makeHub = ({ origin, persistence: makePersistence, live = "socket" 
     throw messageOf(exit.cause);
   };
 
+  const signIn: Hub["signIn"] = async (key) => {
+    try {
+      const response = await fetch(`${origin}/api/session`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key }),
+      });
+      return response.ok ? "ok" : response.status === 401 ? "wrong-key" : "unreachable";
+    } catch {
+      return "unreachable";
+    }
+  };
+
   return {
     store,
     act: store.act,
@@ -91,17 +106,21 @@ export const makeHub = ({ origin, persistence: makePersistence, live = "socket" 
       return hash;
     },
     pictureUrl: (hash) => local.get(hash) ?? `${origin}/api/files/${hash}`,
-    signIn: async (key) => {
-      try {
-        const response = await fetch(`${origin}/api/session`, {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ key }),
-        });
-        return response.ok ? "ok" : response.status === 401 ? "wrong-key" : "unreachable";
-      } catch {
-        return "unreachable";
-      }
+    signIn,
+    rotateKey: async () => {
+      const key = newKey();
+      const response = await fetch(`${origin}/api/rotate-key`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ key }),
+        // Also when you close the page now. Otherwise the cookie could get lost, and nobody would have the key.
+        keepalive: true,
+      }).catch(() => undefined);
+      if (response?.ok === true) return key;
+      // Only its answer may have got lost, and then the key is the way back in.
+      if (response === undefined && (await signIn(key)) === "ok") return key;
+      const { message } = ((await response?.json().catch(() => undefined)) ?? {}) as { message?: string };
+      throw new Error(message ?? "The hub didn't answer. Check the connection and try again.");
     },
     signOut: async () => {
       await fetch(`${origin}/api/session`, { method: "DELETE" }).catch(() => undefined);

@@ -22,7 +22,7 @@ const project = (id: string, fields: Partial<Project>): Change => ({ kind: "proj
 // ---- Lists --------------------------------------------------------------------------------------
 
 export const settingsOf = (state: HubState): Settings =>
-  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged" };
+  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged", profiles: [] };
 
 export const liveTasks = (state: HubState): ReadonlyArray<Rec<"task">> => {
   const known = live.get(state.task);
@@ -115,6 +115,7 @@ export const createTask = (state: HubState, input: NewTask, now: number, id = ne
       pullRequest: null,
       createdAt: now,
       doneAt: null,
+      canceledAt: null,
       deletedAt: null,
     }),
   ];
@@ -238,9 +239,15 @@ export const start = (state: HubState, id: string): Changes => {
   return [task(id, { place: "t3", todaySince: null, doneAt: null, ...(waits ? { handoff: null } : {}) })];
 };
 
+/** Ends a task, and the sub-tasks of it that are still open. */
+const close = (state: HubState, id: string, now: number, canceledAt: number | null): Changes =>
+  [id, ...openSubTasks(state, id).map((sub) => sub.id)].map((each) => task(each, { place: "done", doneAt: now, canceledAt, todaySince: null }));
+
 /** Finishing a big task finishes what's left of it. */
-export const complete = (state: HubState, id: string, now: number): Changes =>
-  [id, ...openSubTasks(state, id).map((sub) => sub.id)].map((each) => task(each, { place: "done", doneAt: now, todaySince: null }));
+export const complete = (state: HubState, id: string, now: number): Changes => close(state, id, now, null);
+
+/** You won't do it. Of a big task, the sub-tasks that are done stay done. */
+export const cancel = (state: HubState, id: string, now: number): Changes => close(state, id, now, now);
 
 export const editTask = (
   id: string,
@@ -408,8 +415,10 @@ export const chooseFolder = (projectId: string, deviceId: string, path: string, 
 ];
 
 export const editSettings = (state: HubState, fields: Partial<Settings>): Changes => {
+  // The first time it needs all of them. After that the others stay out of it, or this would undo what another device just changed.
   const { todayLimit, asksAboutQuietProjects, goesUntil } = settingsOf(state);
-  return [{ kind: "settings", id: SETTINGS_ID, fields: { todayLimit, asksAboutQuietProjects, goesUntil, ...fields } }];
+  const first = state.settings.has(SETTINGS_ID) ? {} : { todayLimit, asksAboutQuietProjects, goesUntil };
+  return [{ kind: "settings", id: SETTINGS_ID, fields: { ...first, ...fields } }];
 };
 
 export const createLink = (
@@ -587,7 +596,8 @@ export const markReminded = (items: ReadonlyArray<Rec<"task">>): Changes =>
 /** Changes that put everything back. New records go to the bin, because others may have seen them. */
 export const inverse = (state: HubState, changes: Changes, now: number): Changes =>
   changes.flatMap((change): Changes => {
-    const before = state[change.kind].get(change.id) as Record<string, unknown> | undefined;
+    // Settings that nobody changed yet aren't stored, but they do have values.
+    const before = (change.kind === "settings" ? settingsOf(state) : state[change.kind].get(change.id)) as Record<string, unknown> | undefined;
     if (before !== undefined) {
       const fields = Object.fromEntries(Object.keys(change.fields).map((name) => [name, before[name]]));
       return [{ ...change, fields } as Change];

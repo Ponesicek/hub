@@ -12,9 +12,17 @@ import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 
 import * as DeviceConfig from "./DeviceConfig.ts";
+import * as Program from "./Program.ts";
 import * as Service from "./Service.ts";
 
-const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
+interface Options {
+  readonly directory: string;
+  readonly usualPort: number;
+  /** The address of the hub to connect to. Then it only asks for the key, and keeps running in the background. */
+  readonly home?: string;
+}
+
+const ask = Effect.fnUntraced(function* ({ directory, usualPort, home }: Options) {
   const path = yield* Path.Path;
   const { endpoint, key: accessKey, running } = yield* Service.ensure(directory, usualPort);
   const at = "port" in endpoint ? `127.0.0.1:${endpoint.port}` : "localhost";
@@ -30,7 +38,7 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
   );
   const hub = yield* RpcClient.make(HubRpcs).pipe(Effect.provide(connection));
 
-  const place = yield* Prompt.run(
+  const place = home !== undefined ? "connect" : yield* Prompt.run(
     Prompt.Select({
       message: "Where is your hub?",
       choices: [
@@ -62,8 +70,8 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
     yield* Console.log(`Your hub is at ${url}\nThe key is ${key}\nKeep it in your password manager: it opens everything in the hub.`);
   }
   if (place === "connect") {
-    const connect: Effect.Effect<void, unknown, Prompt.Environment> = Effect.gen(function* () {
-      const url = yield* Prompt.run(Prompt.String({ message: "Its address" }));
+    const connect = (known?: string): Effect.Effect<void, unknown, Prompt.Environment> => Effect.gen(function* () {
+      const url = known ?? (yield* Prompt.run(Prompt.String({ message: "Its address" })));
       const key = yield* Prompt.run(Prompt.Password({ message: "Its key" }));
       const address = { url, key: Redacted.value(key) };
       yield* hub.ConnectSync(address).pipe(
@@ -83,10 +91,10 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
               (choice) => hub.ConnectSync({ ...address, choice }),
             ),
         ),
-        Effect.catchTags({ DeviceProblem: (problem) => Effect.andThen(Console.log(problem.message), connect) }),
+        Effect.catchTags({ DeviceProblem: (problem) => Effect.andThen(Console.log(problem.message), connect(problem.reason === "wrong-key" ? url : undefined)) }),
       );
     });
-    yield* connect;
+    yield* connect(home);
     yield* Console.log("Connected.");
   }
   if (place === "host") {
@@ -100,7 +108,7 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
   const isService = running.background === true;
   const wants =
     background.supported &&
-    (yield* Prompt.run(Prompt.Confirm({ message: "Keep it running in the background, from login on?", initial: true })));
+    (home !== undefined || (yield* Prompt.run(Prompt.Confirm({ message: "Keep it running in the background, from login on?", initial: true }))));
   if (background.supported && wants !== background.on) yield* hub.SetBackground({ on: wants });
   // Without the desktop app, your browser is the only way to see it.
   const { local } = isService ? yield* hub.SetLocalPort({ on: true }) : yield* hub.GetSetup();
@@ -108,7 +116,8 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
   // From now on the system runs it, and starts it again if it stops.
   if (wants && isService) yield* Service.ensure(directory, usualPort, { again: true });
   const isUsual = path.resolve(directory) === path.resolve(DeviceConfig.defaultDirectory());
-  const again = ["node", path.relative(process.cwd(), process.argv[1] ?? ""), "start", ...(isUsual ? [] : ["--data", directory])].join(" ");
+  const program = Program.installation() === undefined ? ["node", path.relative(process.cwd(), process.argv[1] ?? "")] : ["hub"];
+  const again = [...program, "start", ...(isUsual ? [] : ["--data", directory])].join(" ");
   yield* Console.log(`Done. Open http://localhost:${local.port}/#key=${encodeURIComponent(accessKey)}`);
   if (!wants) yield* Console.log(`It runs until you restart the computer. Start it again with: ${again}`);
   if (wants && process.platform === "linux") {
@@ -117,4 +126,4 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
 });
 
 /** The questions of the first start, in a terminal. */
-export const run = (options: { readonly directory: string; readonly usualPort: number }) => Effect.scoped(ask(options.directory, options.usualPort));
+export const run = (options: Options) => Effect.scoped(ask(options));

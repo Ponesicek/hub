@@ -8,6 +8,9 @@ export type Rec<K extends Kind> = Models[K] & { readonly id: string };
 /** Everything the hub knows, as immutable maps. A kind's map is replaced only when it changes. */
 export type HubState = { readonly [K in Kind]: ReadonlyMap<string, Rec<K>> };
 
+/** You decided not to do it. It isn't open any more, as if it were done, but it doesn't count as work. */
+export const isCanceled = (task: Rec<"task">): boolean => task.place === "done" && task.canceledAt !== null && task.canceledAt === task.doneAt;
+
 export const emptyState: HubState = {
   project: new Map(),
   task: new Map(),

@@ -7,7 +7,8 @@
   "scripts": {
     "dev": "node --watch src/bin.ts",
     "start": "node dist/bin.mjs",
-    "build": "esbuild src/bin.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/bin.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --log-level=warning"
+    "build": "esbuild src/bin.ts --bundle --platform=node --target=node24 --format=esm --outfile=dist/bin.mjs --banner:js=\"import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);\" --log-level=warning",
+    "pack": "node pack.ts"
   },
   "dependencies": {
     "@effect/platform-node": "catalog:",

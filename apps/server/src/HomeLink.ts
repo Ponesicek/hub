@@ -30,6 +30,12 @@ export const layer = Layer.effect(
       share: (noteId) => sync.atHome((rpc) => rpc.ShareNote({ noteId }), here.share(noteId)),
       unshare: (noteId) => sync.atHome((rpc) => rpc.UnshareNote({ noteId }), here.unshare(noteId)),
       shares: sync.atHome((rpc) => rpc.ListShares(), here.shares),
+      replaceKey: sync.replaceKey.pipe(
+        Effect.catchTags({
+          DeviceProblem: ({ reason, message }) =>
+            Effect.fail(new HomeProblem({ message: reason === "wrong-key" ? "Your home hub has another key by now. Enter that one under “Your home hub” first." : message })),
+        }),
+      ),
     } satisfies HomeService);
   }),
 );

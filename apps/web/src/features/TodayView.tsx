@@ -10,14 +10,17 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { carryOn, dialog, drop, handOver, putBack } from "../actions.ts";
-import { hub, useHubState, useToday } from "../hub.ts";
+import { hub, useToday } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { count, longDay } from "../ui/format.ts";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
+import { PageProfile, useEmptyProfile } from "./Profiles.tsx";
 import { SortableTasks } from "./TaskList.tsx";
 import { RowQuestion, TaskRow } from "./TaskRow.tsx";
 
 export const TodayView = () => {
-  const state = useHubState();
+  const state = useShownState();
+  const emptyProfile = useEmptyProfile();
   const today = useToday();
   const view = useMemo(() => todayView(state, today), [state, today]);
   const limit = settingsOf(state).todayLimit;
@@ -36,12 +39,14 @@ export const TodayView = () => {
   return (
     <Page title={<PageTitle>Today</PageTitle>} actions={
         <>
-          <span className="text-fg-3">{longDay(today)}</span>
+          <PageProfile />
+          {/* A phone hasn't room for both. */}
+          <span className="text-fg-3 max-md:peer-data-profile:hidden">{longDay(today)}</span>
           {/* On a computer this is in the sidebar. */}
           <Link to="/settings" aria-label="Settings" className="grid size-10 place-items-center text-fg-3 md:hidden"><Settings size={19} strokeWidth={1.75} /></Link>
         </>
       }>
-      {state.project.size === 0 ? (
+      {emptyProfile ?? (state.project.size === 0 ? (
         <Empty title="Start with one project">
           <p>Give it a name and a goal, add the first few things to do, and pick up to three for today.</p>
           <Button className="mt-4" onClick={() => dialog.set({ type: "new-project" })}>
@@ -68,7 +73,7 @@ export const TodayView = () => {
           ))}
 
           <Group icon={<StatusIcon place="today" />} title="Today" count={limit === null ? view.slots.length : `${view.slots.length} of ${limit}`}>
-            <SortableTasks tasks={view.slots.map(({ task }) => task)} onMove={(id, to) => hub.act(reorderToday(hub.store.state, id, to), "Moved a task")}>
+            <SortableTasks tasks={view.slots.map(({ task }) => task)} onMove={(id, to) => hub.act(reorderToday(state, id, to), "Moved a task")}>
               {(task, handle) => {
                 const { day, stuck } = view.slots.find((slot) => slot.task.id === task.id) ?? { day: 1, stuck: false };
                 return (
@@ -136,7 +141,7 @@ export const TodayView = () => {
             </Link>
           )}
         </div>
-      )}
+      ))}
     </Page>
   );
 };

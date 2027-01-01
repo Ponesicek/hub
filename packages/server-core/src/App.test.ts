@@ -17,6 +17,7 @@ import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
 import * as RpcClient from "effect/rpc/RpcClient";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
 import { strFromU8, unzipSync } from "fflate";
 
@@ -53,7 +54,7 @@ const host = Layer.mergeAll(
     name: Effect.succeed("Test"),
     accessKey: Redacted.make(KEY),
   }),
-  Layer.succeed(Announcer, { announce: () => Effect.void }),
+  Layer.succeed(Announcer, { announce: () => Effect.void, hangUp: Effect.void }),
   SqliteClient.layer({ filename: ":memory:" }),
   ObjectStore.layerMemory,
   pages,
@@ -408,6 +409,74 @@ describe("over HTTP", () => {
       assert.strictEqual(yield* post("https://evil.test"), 401);
       assert.notStrictEqual(yield* post(at), 401);
     }).pipe(Effect.scoped),
+  );
+
+  it.live("signs out everyone but the one who gives it a new key", () =>
+    Effect.gen(function* () {
+      const database = Layer.succeed(SqlClient.SqlClient, yield* SqlClient.SqlClient);
+      let hangUps = 0;
+      /** Each one is the same hub after another start. */
+      const start = (hostKey: string) => {
+        const own = Layer.mergeAll(
+          Layer.succeed(Server, { kind: "cloud", deviceId: null, name: Effect.succeed("Test"), accessKey: Redacted.make(hostKey) }),
+          Layer.succeed(Announcer, { announce: () => Effect.void, hangUp: Effect.sync(() => void (hangUps += 1)) }),
+          database,
+          ObjectStore.layerMemory,
+          pages,
+        );
+        const routes = App.layerRoutes.pipe(
+          Layer.provide(Handlers.layerNoDevice),
+          Layer.provide(Home.layerItself.pipe(Layer.provideMerge(App.layerServices), Layer.provideMerge(own))),
+          Layer.provideMerge(HttpServer.layerServices),
+        );
+        return Effect.map(
+          Effect.acquireRelease(Effect.sync(() => HttpRouter.toWebHandler(routes, { disableLogger: true })), ({ dispose }) => Effect.promise(dispose)),
+          ({ handler }) =>
+            (path: string, headers: Record<string, string>, body?: unknown) =>
+              Effect.promise(() =>
+                handler(
+                  new Request(at + path, {
+                    ...(body === undefined ? {} : { method: "POST", body: JSON.stringify(body) }),
+                    headers: { host: "hub.test", "content-type": "application/json", ...headers },
+                  }),
+                ),
+              ),
+        );
+      };
+      const bearer = (key: string) => ({ authorization: `Bearer ${key}` });
+      const cookieOf = (response: Response) => (response.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+
+      const send = yield* start(KEY);
+      const before = cookieOf(yield* send("/api/session", {}, { key: KEY }));
+      const first = "a".repeat(43);
+      assert.strictEqual((yield* send("/api/rotate-key", {}, { key: first })).status, 401);
+      assert.strictEqual((yield* send("/api/rotate-key", { cookie: before, origin: "https://evil.test" }, { key: first })).status, 401);
+      assert.strictEqual((yield* send("/api/rotate-key", { cookie: before, origin: at }, { key: "short" })).status, 400);
+      assert.strictEqual((yield* send("/api/whoami", { cookie: before })).status, 204);
+
+      // Two at the same moment: the first one wins, and the other is signed out like everyone else.
+      const both = yield* Effect.all(
+        [first, "b".repeat(43)].map((key) => Effect.map(send("/api/rotate-key", { cookie: before, origin: at }, { key }), (response) => ({ key, response }))),
+        { concurrency: "unbounded" },
+      );
+      assert.sameMembers(both.map(({ response }) => response.status), [204, 401]);
+      const { key, response } = both.find((one) => one.response.status === 204)!;
+      const after = cookieOf(response);
+      assert.strictEqual((yield* send("/api/whoami", { cookie: after })).status, 204);
+      assert.strictEqual((yield* send("/api/whoami", { cookie: before })).status, 401);
+      assert.strictEqual((yield* send("/api/whoami", bearer(KEY))).status, 401);
+      assert.strictEqual((yield* send("/api/whoami", bearer(key))).status, 204);
+      yield* Effect.sleep("1200 millis");
+      assert.strictEqual(hangUps, 1);
+
+      // It counts after a start too, until the host itself gets another one.
+      const again = yield* start(KEY);
+      assert.strictEqual((yield* again("/api/whoami", { cookie: after })).status, 204);
+      assert.strictEqual((yield* again("/api/whoami", bearer(KEY))).status, 401);
+      const changed = yield* start("another-key-that-is-long-enough");
+      assert.strictEqual((yield* changed("/api/whoami", bearer(key))).status, 401);
+      assert.strictEqual((yield* changed("/api/whoami", bearer("another-key-that-is-long-enough"))).status, 204);
+    }).pipe(Effect.scoped, Effect.provide(Layer.orDie(SqliteClient.layer({ filename: ":memory:" })))),
   );
 
   it.live("keeps hubs on other ports of the same host signed in", () =>
