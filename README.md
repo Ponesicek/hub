@@ -75,6 +75,14 @@ Drag a task by the handle in front of it to put it somewhere else, or press `Shi
 
 **Sort**, above what's waiting in a project, puts it in order of priority, of date, or with the newest first. Today then offers you the top two in that order too. Sub-tasks stay in the order you gave them. **Your own order** brings back the one you made by hand.
 
+### The board
+
+Press `Shift V` in a project's tasks, or the button at the end of the line with the tabs, to see them as a board: **Next**, **Today**, **In progress** and **Done**. Each device remembers whether it shows the board or the list.
+
+Drag a card to where it should go. In **In progress** you work on it yourself; press `a` to give it to T3 Code. Without the mouse, `h` `j` `k` `l` or the arrows move between the cards, and the usual keys move the task: `t`, `w`, `b` and `Space`. On a phone, swipe to the other columns, and hold a card for its menu.
+
+A big task is one card, in the column where its sub-tasks are furthest. Drag it to **Today** and its next sub-task goes there; drag it back to **Next** and all of them go back.
+
 ### Documents and project pages
 
 A project opens on its overview, which reads like a document: where you stopped, what's next, what you wrote about it, and its documents. Press `v` for its tasks, and again for its history.

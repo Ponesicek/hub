@@ -4,17 +4,19 @@ interface PageProps {
   /** The page's name or its breadcrumb. */
   readonly title: ReactNode;
   readonly actions?: ReactNode;
+  /** What's in it fills the page and scrolls by itself. */
+  readonly fills?: boolean;
   readonly children: ReactNode;
 }
 
 /** Every page is the same frame: a thin bar that says where you are, and content under it. */
-export const Page = ({ title, actions, children }: PageProps) => (
+export const Page = ({ title, actions, fills = false, children }: PageProps) => (
   <div className="flex h-full min-h-0 flex-col">
     <header className="flex h-11 shrink-0 items-center gap-2 border-b px-5 max-md:h-13 max-md:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-2">{title}</div>
       <div className="flex shrink-0 items-center gap-1">{actions}</div>
     </header>
-    <div id="page" className="min-h-0 flex-1 overflow-y-auto">
+    <div id="page" className={`min-h-0 flex-1 ${fills ? "flex flex-col" : "overflow-y-auto"}`}>
       {children}
     </div>
   </div>

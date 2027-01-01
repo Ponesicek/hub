@@ -114,7 +114,7 @@ export const LabelBar = ({ projectId, readOnly }: { readonly projectId: string; 
   if (open.length + finished.length === 0) return null;
   const progress = label === undefined ? undefined : labelProgress(state, label.id);
   return (
-    <div className="px-5 pt-3 pb-1 max-md:px-4">
+    <div className="shrink-0 px-5 pt-3 pb-1 max-md:px-4">
       <div role="group" aria-label="Show only one label" className="flex flex-wrap items-center gap-1.5">
         {visible.map((item) => <LabelButton key={item.id} label={item} on={item.id === label?.id} />)}
         {finished.length > 0 && (

@@ -1,4 +1,5 @@
 import type { Priority, TaskSort } from "@hub/contracts/model";
+import type { Column } from "@hub/domain/board";
 import { suggestProject } from "@hub/domain/capture";
 import { untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
@@ -6,7 +7,7 @@ import { readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { asTemplate, noteBody, titleOf } from "@hub/domain/notes";
 import type { HubState, Rec } from "@hub/domain/state";
-import { isBig, isHandedOver, openSubTasks } from "@hub/domain/tasks";
+import { isBig, isHandedOver, openSubTasks, placeOf } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
@@ -23,7 +24,7 @@ export type AfterProject = "next" | "today" | "start" | "t3" | "note";
 export type DialogState =
   | { readonly type: "capture" }
   | { readonly type: "keys" }
-  | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string }
+  | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string; readonly order?: Rules.Changes }
   | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject; readonly wishes?: Rules.HandoffWishes }
   | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject; readonly wishes?: Rules.HandoffWishes | undefined }
   | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes }
@@ -65,7 +66,8 @@ export const putBack = (task: TaskRec): void => {
   sayDone(task.projectId === null ? "Back in the Inbox" : "Back in Next");
 };
 
-export const toToday = (task: TaskRec, projectId = task.projectId): void => {
+/** `order` is where it goes in its project's order, when you say so at the same time. */
+export const toToday = (task: TaskRec, projectId = task.projectId, order: Rules.Changes = []): void => {
   if (projectId === null) {
     dialog.set({ type: "project", taskId: task.id, after: "today" });
     return;
@@ -74,21 +76,21 @@ export const toToday = (task: TaskRec, projectId = task.projectId): void => {
     // Today holds what you can do in one go, so the next step goes there.
     const step = openSubTasks(state(), task.id).find((sub) => sub.place === "next");
     if (step === undefined) say("It has no sub-task waiting in Next");
-    else toToday(step);
+    else toToday(step, step.projectId, order);
     return;
   }
   if (task.place === "today") return;
   if (Rules.todayIsFull(state())) {
-    dialog.set({ type: "swap", taskId: task.id, projectId });
+    dialog.set({ type: "swap", taskId: task.id, projectId, order });
     return;
   }
-  hub.act(Rules.putInToday(state(), task.id, now(), { projectId }), `Moved ${task.title} to Today`);
+  hub.act([...Rules.putInToday(state(), task.id, now(), { projectId }), ...order], `Moved ${task.title} to Today`);
   sayDone(task.parentId === null ? "Added to Today" : `“${task.title}” is in Today`);
 };
 
-export const swapToday = (taskId: string, replacing: string, projectId?: string): void => {
+export const swapToday = (taskId: string, replacing: string, projectId?: string, order: Rules.Changes = []): void => {
   hub.act(
-    Rules.putInToday(state(), taskId, now(), { replacing, ...(projectId === undefined ? {} : { projectId }) }),
+    [...Rules.putInToday(state(), taskId, now(), { replacing, ...(projectId === undefined ? {} : { projectId }) }), ...order],
     "Swapped a task in Today",
   );
   sayDone("Swapped");
@@ -161,14 +163,27 @@ export const sortProject = (project: ProjectRec, sort: TaskSort): void => {
 };
 
 /** Marks a task as something you're working on yourself. */
-export const start = (task: TaskRec, projectId = task.projectId): void => {
+export const start = (task: TaskRec, projectId = task.projectId, order: Rules.Changes = []): void => {
   if (projectId === null) {
     dialog.set({ type: "project", taskId: task.id, after: "start" });
     return;
   }
   const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
-  hub.act([...move, ...Rules.start(state(), task.id)], `Started ${task.title}`);
+  hub.act([...move, ...Rules.start(state(), task.id), ...order], `Started ${task.title}`);
   sayDone("In progress");
+};
+
+/** Moves a task to another column of the board. `order` is where in it, if you can choose that. */
+export const moveToColumn = (task: TaskRec, column: Column, order: Rules.Changes): void => {
+  if (column === "done") return finish(task);
+  if (column === "t3") return start(task, task.projectId, order);
+  if (column === "next") {
+    hub.act([...Rules.putAllBack(state(), task.id), ...order], `Put back ${task.title}`);
+    return sayDone("Back in Next");
+  }
+  // Only one of its sub-tasks would go to Today. The others, or the whole, would keep it in progress.
+  if (isBig(state(), task.id) && placeOf(state(), task) === "t3") return say(`“${task.title}” is in progress. Put it back in Next first.`);
+  toToday(task, task.projectId, order);
 };
 
 /** Links the pull request at an address. Says so when there is none. */
