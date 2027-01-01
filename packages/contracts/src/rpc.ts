@@ -22,6 +22,13 @@ export class ClockAhead extends Schema.TaggedError<ClockAhead>()("ClockAhead", {
   }
 }
 
+/** The server has other data than the client expects: another hub answers at this address now. */
+export class OtherHub extends Schema.TaggedError<OtherHub>()("OtherHub", {}) {
+  override get message(): string {
+    return "Another hub answers at this address now.";
+  }
+}
+
 /** Asked of a server that can't do it, such as opening a folder on Cloudflare. */
 export class NotOnThisServer extends Schema.TaggedError<NotOnThisServer>()("NotOnThisServer", {
   operation: Schema.String,
@@ -42,6 +49,7 @@ export class DeviceProblem extends Schema.TaggedError<DeviceProblem>()("DevicePr
     "unreachable",
     "server-too-old",
     "cloudflare",
+    "other-hub",
   ]),
   message: Schema.String,
 }) {}
@@ -53,6 +61,13 @@ export const ServerInfo = Schema.Struct({
   kind: Schema.Literals(["device", "cloud"]),
   deviceId: Schema.NullOr(Id),
   name: Schema.String,
+  /**
+   * Which set of data it has, whatever its address is. Null while it has none, and missing from a
+   * server that's older than this.
+   */
+  hubId: Schema.optionalKey(Schema.NullOr(Id)),
+  /** Sets of data that became part of this one. */
+  formerHubIds: Schema.optionalKey(Schema.Array(Id)),
 });
 export type ServerInfo = typeof ServerInfo.Type;
 
@@ -60,6 +75,7 @@ export const PullResult = Schema.Struct({
   records: Schema.Array(Delta),
   cursor: Schema.Int,
   more: Schema.Boolean,
+  hubId: Schema.optionalKey(Schema.NullOr(Id)),
 });
 export type PullResult = typeof PullResult.Type;
 
@@ -76,6 +92,8 @@ export const SyncStatus = Schema.Struct({
   version: Schema.NullOr(Schema.String),
   /** This computer has a Cloudflare token for that hub, and puts new versions on it. */
   updates: Schema.Boolean,
+  /** That hub has other data than this computer, and someone has to say what should happen. */
+  asksAboutData: Schema.Boolean,
 });
 export type SyncStatus = typeof SyncStatus.Type;
 
@@ -96,6 +114,10 @@ export const CLOUDFLARE_TOKEN_PAGE = `https://dash.cloudflare.com/profile/api-to
 /** Where a hub is, and the key that opens it. */
 export const Address = Schema.Struct({ url: Schema.String, key: Schema.String });
 export type Address = typeof Address.Type;
+
+/** When both hubs have data: take the other one's and set this computer's aside, or put both together. */
+export const DataChoice = Schema.Literals(["replace", "combine"]);
+export type DataChoice = typeof DataChoice.Type;
 
 export const DeviceSettings = Schema.Struct({
   name: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100)),
@@ -141,18 +163,22 @@ export const Agent = Schema.Struct({
 });
 export type Agent = typeof Agent.Type;
 
+/** Which hub the client has a copy of. Older clients don't say. */
+const expected = { hubId: Schema.optionalKey(Id) };
+
 /** What every backend answers, on a device and on Cloudflare. */
 export const CoreRpcs = RpcGroup.make(
   Rpc.make("ServerInfo", { success: ServerInfo }),
   Rpc.make("Pull", {
-    payload: { since: Schema.Int, withHistory: Schema.Boolean },
+    payload: { since: Schema.Int, withHistory: Schema.Boolean, ...expected },
     success: PullResult,
-    error: ServerProblem,
+    error: Schema.Union([ServerProblem, OtherHub]),
   }),
   Rpc.make("Push", {
-    payload: { records: Schema.Array(Delta) },
-    success: Schema.Struct({ cursor: Schema.Int }),
-    error: Schema.Union([ServerProblem, ClockAhead]),
+    payload: { records: Schema.Array(Delta), ...expected },
+    /** `before` is how far the server was until now. Whoever had seen all of that has now seen it up to `cursor`. */
+    success: Schema.Struct({ cursor: Schema.Int, before: Schema.optionalKey(Schema.Int) }),
+    error: Schema.Union([ServerProblem, ClockAhead, OtherHub]),
   }),
   Rpc.make("NameLink", { payload: { taskId: Id }, error: ServerProblem }),
   Rpc.make("NoteHistory", {
@@ -177,7 +203,7 @@ export const CoreRpcs = RpcGroup.make(
   Rpc.make("RestoreBackup", {
     payload: { name: Schema.String },
     success: Schema.Struct({ restored: Schema.Int }),
-    error: ServerProblem,
+    error: Schema.Union([ServerProblem, OtherHub]),
   }),
 );
 
@@ -203,7 +229,13 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("CheckT3", { success: Schema.Struct({ version: Schema.String }), error: deviceError }),
   Rpc.make("CheckGitHub", { success: Schema.Struct({ login: Schema.String }), error: deviceError }),
   Rpc.make("GetSyncStatus", { success: SyncStatus, error: deviceError }),
-  Rpc.make("ConnectSync", { payload: { url: Schema.String, key: Schema.String }, error: deviceError }),
+  /** Without a choice it fails with "other-hub" when both hubs have data, and changes nothing. */
+  Rpc.make("ConnectSync", {
+    payload: { url: Schema.String, key: Schema.String, choice: Schema.optionalKey(DataChoice) },
+    error: deviceError,
+  }),
+  /** Answers `asksAboutData` for the hub that is connected already. */
+  Rpc.make("ChooseData", { payload: { choice: DataChoice }, error: deviceError }),
   Rpc.make("DisconnectSync", { error: deviceError }),
   Rpc.make("ListCloudflareAccounts", {
     payload: { token: Schema.String },

@@ -1,6 +1,8 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { SCHEMA_VERSION, type Delta } from "@hub/contracts/model";
-import { CoreRpcs, DeviceProblem, type Address, type SyncStatus } from "@hub/contracts/rpc";
+import { CoreRpcs, DeviceProblem, LiveMessage, type Address, type DataChoice, type SyncStatus } from "@hub/contracts/rpc";
+import { keptPictures } from "@hub/domain/views";
+import { FORMER_IDS, HUB_ID, Identity } from "@hub/server-core/Identity";
 import { ObjectStore } from "@hub/server-core/ObjectStore";
 import { Records } from "@hub/server-core/Records";
 import { isOlder, VERSION } from "@hub/server-core/Version";
@@ -10,7 +12,9 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
+import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
+import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
@@ -22,10 +26,12 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 import type { SqlError } from "effect/sql/SqlError";
 
+import { Aside } from "./Aside.ts";
+import { DevicePreferences } from "./DevicePreferences.ts";
 import { Hosting } from "./Hosting.ts";
 import { Live } from "./Live.ts";
 
-/** How far this version has read the cloud. An older one left out fields it didn't know, so a new one reads everything once. */
+/** How far this version has read the other hub. An older one left out fields it didn't know, so a new one reads everything once. */
 const CURSOR = `sync.cursor:${SCHEMA_VERSION}`;
 const REQUEST_TIMEOUT = "60 seconds";
 /** How long to leave Cloudflare alone after an update failed. */
@@ -47,29 +53,34 @@ export const parseAddress = (input: string): string | undefined => {
   return url.protocol === "https:" || isPrivateHost(url.hostname) ? url.origin : undefined;
 };
 
-/** Keeps this computer and the cloud the same. Everything works without it; it only catches up. */
+/** Keeps this computer and your home hub the same. Everything works without it; it only catches up. */
 export class Sync extends Context.Service<
   Sync,
   {
     readonly status: Effect.Effect<SyncStatus, SqlError>;
-    readonly connect: (url: string, key: string) => Effect.Effect<void, DeviceProblem | SqlError>;
+    /** Fails with "other-hub" when both have data and there's no choice yet. Nothing has changed then. */
+    readonly connect: (url: string, key: string, choice?: DataChoice) => Effect.Effect<void, DeviceProblem | SqlError>;
+    readonly chooseData: (choice: DataChoice) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly disconnect: Effect.Effect<void, SqlError>;
     /** Puts the hub on Cloudflare and connects to it, or takes over updating the one that's connected. */
     readonly setUp: (token: string, accountId: string) => Effect.Effect<Address, DeviceProblem | SqlError>;
     /** Puts this version on Cloudflare again. New ones go there by themselves. */
     readonly updateCloud: Effect.Effect<void, DeviceProblem | SqlError>;
-    /** The cloud's address with the key in it, for opening the hub on a phone. */
+    /** The home hub's address with the key in it, for opening it on a phone. */
     readonly phoneLink: Effect.Effect<string | null, SqlError>;
     readonly syncNow: Effect.Effect<void>;
     readonly run: Effect.Effect<never>;
   }
 >()("@hub/server/Sync") {}
 
-type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem" | "version">;
-const off: Progress = { state: "off", lastSyncedAt: null, problem: null, version: null };
+type Progress = Pick<SyncStatus, "state" | "lastSyncedAt" | "problem" | "version" | "asksAboutData">;
+const off: Progress = { state: "off", lastSyncedAt: null, problem: null, version: null, asksAboutData: false };
+const decodeLive = Schema.decodeUnknownResult(Schema.fromJsonString(LiveMessage));
 
 const unreachable = () =>
-  new DeviceProblem({ reason: "unreachable", message: "Couldn't reach the cloud. Changes are sent when it's back." });
+  new DeviceProblem({ reason: "unreachable", message: "Couldn't reach your hub. Changes are sent when it's back." });
+const otherHub = () =>
+  new DeviceProblem({ reason: "other-hub", message: "That hub has other data than this computer. Choose what should happen with it." });
 
 const make = Effect.gen(function* () {
   const webSocket = yield* Socket.WebSocketConstructor;
@@ -77,6 +88,9 @@ const make = Effect.gen(function* () {
   const objects = yield* ObjectStore;
   const live = yield* Live;
   const hosting = yield* Hosting;
+  const identity = yield* Identity;
+  const aside = yield* Aside;
+  const preferences = yield* DevicePreferences;
   const http = yield* HttpClient.HttpClient;
   const progress = yield* SubscriptionRef.make(off);
   const wake = yield* Queue.sliding<void>(1);
@@ -109,7 +123,7 @@ const make = Effect.gen(function* () {
       Effect.timeout(REQUEST_TIMEOUT),
       Effect.mapError(unreachable),
     );
-    if (allowed.status === 401) return yield* new DeviceProblem({ reason: "wrong-key", message: "The cloud didn't accept this key." });
+    if (allowed.status === 401) return yield* new DeviceProblem({ reason: "wrong-key", message: "Your hub didn't accept this key." });
     if (allowed.status >= 400) return yield* unreachable();
   }, Effect.scoped);
 
@@ -131,8 +145,7 @@ const make = Effect.gen(function* () {
   /** Pictures never change, so each one moves at most once in either direction. */
   const syncFiles = Effect.fn("Sync.files")(function* (target: Address) {
     const transferred = yield* readTransferred;
-    const { attachment } = yield* records.load(["attachment"]);
-    const wanted = new Set([...attachment.values()].filter((item) => item.deletedAt === null).map((item) => item.hash));
+    const wanted = keptPictures(yield* records.load(["attachment", "task", "note", "project"]), yield* Clock.currentTimeMillis);
     const pending = [...wanted].filter((hash) => !transferred.has(hash));
     if (pending.length === 0) return;
     const client = clientFor(target);
@@ -200,6 +213,8 @@ const make = Effect.gen(function* () {
     yield* SubscriptionRef.update(progress, (value) => ({ ...value, version: VERSION }));
   });
 
+  const seen = Effect.map(records.getMeta(CURSOR), (saved) => Number(Option.getOrElse(saved, () => "0")));
+
   const exchange = Effect.fn("Sync.exchange")(function* (target: Address) {
     yield* check(target);
     const rpc = yield* rpcFor(target);
@@ -228,9 +243,17 @@ const make = Effect.gen(function* () {
         message: updateProblem ?? "The hub you're connected to is older than this one. Update it first, on the computer that set it up.",
       });
     }
-    let cursor = Number(Option.getOrElse(yield* records.getMeta(CURSOR), () => "0"));
+    const theirs = info.hubId ?? null;
+    const ours = yield* identity.current;
+    if (theirs !== null && theirs !== ours) {
+      if (ours !== null && info.formerHubIds?.includes(ours) !== true) return yield* otherHub();
+      yield* identity.become(theirs);
+    }
+    const hubId = yield* identity.current;
+    const expected = hubId === null ? {} : { hubId };
+    let cursor = yield* seen;
     for (let more = true; more; ) {
-      const page = yield* rpc.Pull({ since: cursor, withHistory: true }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      const page = yield* rpc.Pull({ since: cursor, withHistory: true, ...expected }).pipe(Effect.timeout(REQUEST_TIMEOUT));
       yield* records.push(page.records as ReadonlyArray<Delta>, { fromCloud: true });
       ({ cursor, more } = page);
       // Saved after the records, so an interruption repeats a page and never skips one.
@@ -239,18 +262,29 @@ const make = Effect.gen(function* () {
     for (let more = true; more; ) {
       const page = yield* records.unsynced;
       if (page.records.length === 0) break;
-      yield* rpc.Push({ records: page.records }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      const pushed = yield* rpc.Push({ records: page.records, ...expected }).pipe(Effect.timeout(REQUEST_TIMEOUT));
       yield* records.markSynced(page.seqs);
+      // Nobody else wrote in between, so what's new there is only what we sent.
+      if (pushed.before === cursor) {
+        ({ cursor } = pushed);
+        yield* records.setMeta(CURSOR, String(cursor));
+      }
       more = page.more;
     }
     yield* syncFiles(target);
   }, Effect.scoped);
 
-  const toProblem = (error: unknown): Pick<Progress, "state" | "problem"> => {
+  const toProblem = (error: unknown): Pick<Progress, "state" | "problem" | "asksAboutData"> => ({
+    ...describe(error),
+    asksAboutData: error instanceof DeviceProblem && error.reason === "other-hub",
+  });
+  const describe = (error: unknown): Pick<Progress, "state" | "problem"> => {
     if (error instanceof DeviceProblem) {
       return { state: error.reason === "unreachable" ? "offline" : "problem", problem: error.message };
     }
     const tag = typeof error === "object" && error !== null && "_tag" in error ? error._tag : undefined;
+    // It changed between two requests, so the next round finds out what it is now.
+    if (tag === "OtherHub") return { state: "offline", problem: unreachable().message };
     if (tag === "ClockAhead" && error instanceof Error) return { state: "problem", problem: error.message };
     if (tag === "RpcClientError" || tag === "HttpClientError" || tag === "TimeoutError") {
       return { state: "offline", problem: unreachable().message };
@@ -268,7 +302,7 @@ const make = Effect.gen(function* () {
       yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "syncing" as const }));
       yield* exchange(target.value);
       const now = yield* Clock.currentTimeMillis;
-      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "synced" as const, lastSyncedAt: now, problem: updateProblem }));
+      yield* SubscriptionRef.update(progress, (value) => ({ ...value, state: "synced" as const, lastSyncedAt: now, problem: updateProblem, asksAboutData: false }));
     }).pipe(
       Effect.catch((error) =>
         Effect.logDebug("Sync failed", error).pipe(
@@ -283,7 +317,7 @@ const make = Effect.gen(function* () {
     ),
   );
 
-  const connect = Effect.fn("Sync.connect")(function* (input: string, key: string) {
+  const connect = Effect.fn("Sync.connect")(function* (input: string, key: string, choice?: DataChoice) {
     const url = parseAddress(input);
     if (url === undefined) {
       return yield* new DeviceProblem({
@@ -293,18 +327,51 @@ const make = Effect.gen(function* () {
     }
     const target = { url, key: key.trim() };
     yield* check(target);
-    yield* hosting.forget(url);
-    yield* oneAtATime.withPermit(
-      Effect.gen(function* () {
-        // This cloud may have none of what an earlier one had.
-        yield* records.markAllUnsynced;
-        yield* records.setMeta(CURSOR, "0");
-        yield* records.setMeta("sync.files", "[]");
-        yield* records.setMeta("sync.key", target.key);
-        yield* records.setMeta("sync.url", target.url);
-        yield* SubscriptionRef.set(connection, Option.some(target));
-      }),
+    yield* oneAtATime.withPermit(join(target, choice));
+    yield* Queue.offer(wake, undefined);
+  });
+
+  const askWhoItIs = (target: Address) =>
+    rpcFor(target).pipe(
+      Effect.flatMap((rpc) => rpc.ServerInfo()),
+      Effect.timeout(REQUEST_TIMEOUT),
+      Effect.scoped,
+      Effect.mapError(unreachable),
     );
+
+  /** Makes this computer a copy of the hub there. */
+  const join = Effect.fn("Sync.join")(function* (target: Address, choice: DataChoice | undefined) {
+    const info = yield* askWhoItIs(target);
+    const theirs = info.hubId ?? null;
+    const ours = yield* identity.current;
+    const isSame = theirs === null || ours === null || theirs === ours || info.formerHubIds?.includes(ours) === true;
+    if (!isSame && choice === undefined) return yield* otherHub();
+    const empty = !isSame && choice === "replace";
+    // The token is for the hub that this computer leaves.
+    if (!isSame) yield* hosting.forget(target.url);
+    if (empty) yield* aside.keep;
+    const former = empty ? [] : [...new Set([...(yield* identity.former), ...(ours === null ? [] : [ours])])].filter((id) => id !== theirs);
+    yield* records.startOver({
+      empty,
+      meta: {
+        [CURSOR]: "0",
+        "sync.files": "[]",
+        "sync.key": target.key,
+        "sync.url": target.url,
+        ...(theirs === null ? {} : { [HUB_ID]: theirs, [FORMER_IDS]: JSON.stringify(former) }),
+      },
+    });
+    yield* SubscriptionRef.set(connection, Option.some(target));
+    if (!empty) return;
+    // The copy has them. Here they could bring the other hub's data back with one click.
+    yield* aside.clearBackups;
+    yield* preferences.introduce;
+  });
+
+  const chooseData = Effect.fn("Sync.chooseData")(function* (choice: DataChoice) {
+    const target = yield* remote;
+    if (Option.isNone(target)) return;
+    yield* oneAtATime.withPermit(join(target.value, choice));
     yield* Queue.offer(wake, undefined);
   });
 
@@ -351,6 +418,15 @@ const make = Effect.gen(function* () {
     Option.isSome(target) ? `${target.value.url}/#key=${encodeURIComponent(target.value.key)}` : null,
   );
 
+  /** Whether the other hub has something that this computer hasn't seen. What we're just sending doesn't count, so wait for it. */
+  const hasNews = (message: string | Uint8Array) =>
+    oneAtATime.withPermit(seen).pipe(
+      Effect.map((cursor) => {
+        const live = decodeLive(typeof message === "string" ? message : new TextDecoder().decode(message));
+        return Result.isFailure(live) || live.success.head !== cursor;
+      }),
+    );
+
   /** Wakes the loop as soon as another device changes something. The timer covers a lost socket. */
   const listenTo = (target: Address) =>
     Effect.gen(function* () {
@@ -358,7 +434,11 @@ const make = Effect.gen(function* () {
         headers: { authorization: `Bearer ${target.key}` },
       });
       const { pull } = yield* socket.reader;
-      yield* Effect.forever(Effect.andThen(pull, Queue.offer(wake, undefined)));
+      for (;;) {
+        const messages = yield* pull;
+        const last = messages.at(-1);
+        if (last !== undefined && (yield* hasNews(last))) yield* Queue.offer(wake, undefined);
+      }
     }).pipe(
       Effect.scoped,
       Effect.ignore,
@@ -369,7 +449,7 @@ const make = Effect.gen(function* () {
   const listen = SubscriptionRef.changes(connection).pipe(
     Stream.switchMap((target) => (Option.isNone(target) ? Stream.empty : Stream.fromEffect(listenTo(target.value)))),
     Stream.runDrain,
-    Effect.tapDefect((defect) => Effect.logError("Listening to the cloud stopped", defect)),
+    Effect.tapDefect((defect) => Effect.logError("Listening to the home hub stopped", defect)),
   );
 
   const localChanges = live.heads.pipe(
@@ -388,7 +468,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ status, connect, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
+  return Sync.of({ status, connect, chooseData, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));

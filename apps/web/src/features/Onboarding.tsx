@@ -3,12 +3,12 @@ import { ArrowLeft, ChevronRight, Cloud, Link2, Monitor, Share2, type LucideIcon
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { CopyButton } from "~/components/copy-button.tsx";
-import { Field } from "~/components/form.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { desktop } from "../desktop.ts";
 import { finishFirstStart, hub } from "../hub.ts";
 import { Cloudflare } from "./Cloudflare.tsx";
+import { ConnectForm } from "./ConnectForm.tsx";
 import { Phone } from "./Phone.tsx";
 
 type Step = "where" | "new" | "online" | "connect" | "host" | "background" | "ready";
@@ -64,32 +64,6 @@ const Choice = ({ icon: Icon, title, hint, onChoose }: ChoiceProps) => (
     <ChevronRight size={16} className="shrink-0 text-fg-4" />
   </button>
 );
-
-const Connect = ({ onDone }: { readonly onDone: () => void }) => {
-  const [problem, setProblem] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="grid gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        const form = new FormData(event.currentTarget);
-        setBusy(true);
-        setProblem(null);
-        hub
-          .call((rpc) => rpc.ConnectSync({ url: String(form.get("url")), key: String(form.get("key")) }))
-          .then(onDone)
-          .catch((error: unknown) => setProblem(messageOf(error)))
-          .finally(() => setBusy(false));
-      }}
-    >
-      <Field label="Address" name="url" required spellCheck={false} placeholder="https://hub.you.workers.dev" />
-      <Field label="Key" name="key" type="password" required autoComplete="off" />
-      <Problem text={problem} />
-      <Button type="submit" size="lg" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
-    </form>
-  );
-};
 
 const Online = ({ address, onDone }: { readonly address: Address; readonly onDone: () => void }) => {
   const [phone, setPhone] = useState(false);
@@ -212,7 +186,7 @@ const Onboarding = () => {
   if (step === "connect") {
     return (
       <Screen key={step} onBack={back} title="Connect to your hub" text="A computer that already uses it shows the address in Settings. Settings on that computer copies the key as well.">
-        <Connect onDone={next} />
+        <ConnectForm onDone={next} />
       </Screen>
     );
   }

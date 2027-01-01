@@ -50,7 +50,7 @@ describe("the first start", { timeout: 40_000 }, () => {
     await page.getByLabel("Address").fill(other.base);
     await page.getByLabel("Key", { exact: true }).fill("not the key");
     await choose("Connect");
-    await page.getByRole("alert").getByText("The cloud didn't accept this key.").waitFor();
+    await page.getByRole("alert").getByText("Your hub didn't accept this key.").waitFor();
     await page.getByLabel("Key", { exact: true }).fill(other.key);
     await choose("Connect");
     // Only a computer that can start it at login asks about that. The test must not turn it on there.

@@ -19,8 +19,10 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeHttp from "node:http";
+import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { nameFor, unitFor } from "./Background.ts";
 import { parseLog, webAddress } from "./Git.ts";
@@ -132,6 +134,38 @@ if (b === "start") {
         .threads,
   };
 };
+
+/** Passes everything on to a hub, and writes down what was asked. */
+const countRequests = (to: string, asked: Array<string>) =>
+  Effect.acquireRelease(
+    Effect.promise(async () => {
+      const { port } = new URL(to);
+      const server = NodeHttp.createServer((request, response) => {
+        asked.push(`${request.method} ${request.url}`);
+        request.pipe(
+          NodeHttp.request({ host: "127.0.0.1", port, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+            response.writeHead(answer.statusCode ?? 502, answer.headers);
+            answer.pipe(response);
+          }),
+        );
+      });
+      server.on("upgrade", (request, socket) => {
+        const onward = NodeNet.connect(Number(port), "127.0.0.1", () => {
+          const headers = Object.entries(request.headers).map(([name, value]) => `${name}: ${String(value)}`);
+          onward.write(`GET ${request.url} HTTP/1.1\r\n${headers.join("\r\n")}\r\n\r\n`);
+          socket.pipe(onward).pipe(socket);
+        });
+        for (const [one, other] of [[socket, onward], [onward, socket]] as const) one.on("error", () => other.destroy()).on("close", () => other.destroy());
+      });
+      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+      return server;
+    }),
+    (server) =>
+      Effect.sync(() => {
+        server.closeAllConnections();
+        server.close();
+      }),
+  ).pipe(Effect.map((server) => `http://127.0.0.1:${(server.address() as NodeNet.AddressInfo).port}`));
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3]);
 
@@ -393,6 +427,98 @@ describe("starting on one data folder", () => {
 });
 
 describe("the first start", () => {
+  it.live(
+    "never mixes two hubs without being asked",
+    () =>
+      Effect.gen(function* () {
+        const [pc, home, other] = yield* Effect.all([makeHub("pcpc"), makeHub("home"), makeHub("other")]);
+        const task = (hub: typeof pc, title: string) => hub.act(Rules.createTask(emptyState, { title, projectId: null }, Date.now(), title));
+        const titles = (hub: typeof pc) => Effect.map(hub.state, (state) => [...state.task.keys()].sort());
+        const to = (hub: typeof pc) => ({ url: hub.url, key: hub.accessKey });
+        yield* task(pc, "mine");
+        // An empty hub becomes this one, so nobody has to choose.
+        yield* pc.client.ConnectSync(to(home));
+        yield* home.until("the task", (state) => state.task.has("mine"));
+        const { hubId } = yield* pc.client.ServerInfo();
+        assert.isString(hubId);
+        assert.strictEqual((yield* home.client.ServerInfo()).hubId, hubId);
+
+        yield* task(other, "private");
+        const asked = yield* Effect.flip(pc.client.ConnectSync(to(other)));
+        assert.strictEqual(asked._tag === "DeviceProblem" ? asked.reason : "", "other-hub");
+        assert.strictEqual((yield* pc.client.GetSyncStatus()).url, home.url);
+        assert.deepStrictEqual(yield* titles(other), ["private"]);
+
+        yield* pc.client.BackUpNow();
+        yield* pc.client.ConnectSync({ ...to(other), choice: "replace" });
+        yield* pc.until("the other hub's data", (state) => state.task.has("private") && state.device.has(pc.deviceId));
+        assert.deepStrictEqual(yield* titles(pc), ["private"]);
+        assert.deepStrictEqual(yield* titles(other), ["private"]);
+        assert.deepStrictEqual(yield* pc.client.ListBackups(), []);
+        // A window that still has the old copy.
+        const stale = yield* Effect.flip(pc.client.Push({ records: [], ...(hubId == null ? {} : { hubId }) }));
+        assert.strictEqual(stale._tag, "OtherHub");
+        // All of it is still there, as a hub of its own.
+        const aside = NodePath.join(pc.directory, "set-aside");
+        const [folder = ""] = NodeFS.readdirSync(aside);
+        const old = new DatabaseSync(NodePath.join(aside, folder, "hub.sqlite"));
+        assert.strictEqual(old.prepare("SELECT count(*) AS count FROM records WHERE id = 'mine'").get()?.["count"], 1);
+        old.close();
+
+        yield* pc.client.ConnectSync({ ...to(home), choice: "combine" });
+        yield* home.until("both", (state) => state.task.has("private") && state.task.has("mine"));
+        assert.deepStrictEqual(yield* titles(other), ["private"]);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "follows the hub to another computer, and sends and reads everything there",
+    () =>
+      Effect.gen(function* () {
+        const [laptop, first, second] = yield* Effect.all([makeHub("laptop"), makeHub("first"), makeHub("second")]);
+        const task = (hub: typeof laptop, title: string) => hub.act(Rules.createTask(emptyState, { title, projectId: null }, Date.now(), title));
+        yield* task(laptop, "a");
+        yield* laptop.client.ConnectSync({ url: first.url, key: first.accessKey });
+        yield* second.client.ConnectSync({ url: first.url, key: first.accessKey });
+        yield* second.until("a", (state) => state.task.has("a"));
+        yield* second.client.DisconnectSync();
+        // Each has something that the other never got, and they count their changes apart.
+        yield* task(laptop, "b");
+        yield* first.until("b", (state) => state.task.has("b"));
+        yield* task(second, "c");
+        yield* laptop.client.ConnectSync({ url: second.url, key: second.accessKey });
+        for (const hub of [laptop, second]) yield* hub.until("all three", (state) => ["a", "b", "c"].every((id) => state.task.has(id)));
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "asks the other hub only once for a change of its own",
+    () =>
+      Effect.gen(function* () {
+        const [pc, home] = yield* Effect.all([makeHub("pcpc"), makeHub("home")]);
+        const asked: Array<string> = [];
+        const counter = yield* countRequests(home.url, asked);
+        yield* pc.client.ConnectSync({ url: counter, key: home.accessKey });
+        const synced = pc.client.GetSyncStatus().pipe(
+          Effect.filterOrFail((status) => status.state === "synced" && status.waiting === 0),
+          Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 100 }),
+        );
+        yield* synced;
+        yield* Effect.sleep("1 second");
+        asked.length = 0;
+        yield* pc.act(Rules.createTask(emptyState, { title: "Bats", projectId: null }, Date.now(), "bats"));
+        yield* home.until("the task", (state) => state.task.has("bats"));
+        yield* Effect.sleep("1500 millis");
+        assert.strictEqual(asked.length, 5, asked.join(", "));
+        // Something from elsewhere still arrives by itself.
+        yield* home.act(Rules.createTask(emptyState, { title: "Caves", projectId: null }, Date.now(), "caves"));
+        yield* pc.until("the other task", (state) => state.task.has("caves"));
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
   it.live(
     "asks once, and not when the hub has been used before",
     () =>

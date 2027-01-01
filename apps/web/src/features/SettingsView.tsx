@@ -17,6 +17,7 @@ import { hub, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { clockTime, count, dayLabel, fileSize, relativeDay } from "../ui/format.ts";
 import { say, sayProblem } from "../ui/toast.ts";
 import { Cloudflare } from "./Cloudflare.tsx";
+import { ChooseData, ConnectForm } from "./ConnectForm.tsx";
 import { Page, PageTitle } from "./Page.tsx";
 import { Phone } from "./Phone.tsx";
 
@@ -212,14 +213,14 @@ const ThisComputer = () => {
   );
 };
 
-const stateText: Record<SyncStatus["state"], string> = { off: "Off", updating: "Putting this version on Cloudflare", syncing: "Syncing", synced: "Up to date", offline: "Waiting for the cloud", problem: "Needs attention" };
+const stateText: Record<SyncStatus["state"], string> = { off: "Off", updating: "Putting this version on Cloudflare", syncing: "Syncing", synced: "Up to date", offline: "Waiting for your hub", problem: "Needs attention" };
 
-const Cloud = () => {
+const HomeHub = () => {
   const today = useToday();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
   const [link, setLink] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [connects, setConnects] = useState(false);
   const [asksToken, setAsksToken] = useState(false);
   const refresh = useCallback(() => hub.call((rpc) => rpc.GetSyncStatus()).then(setStatus), []);
   useEffect(() => {
@@ -251,26 +252,20 @@ const Cloud = () => {
           <Button variant="outline" onClick={() => setAsksToken(true)}>Set it up</Button>
           {cloudflare}
         </Row>
-        <form
-          className="divide-y"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const form = new FormData(event.currentTarget);
-            setBusy(true);
-            hub
-              .call((rpc) => rpc.ConnectSync({ url: String(form.get("url")), key: String(form.get("key")) }))
-              .then(refresh)
-              .then(() => say("Connected"))
-              .catch(sayProblem)
-              .finally(() => setBusy(false));
-          }}
-        >
-          <Row wide label="Address" htmlFor="cloud-url"><RowInput id="cloud-url" name="url" required placeholder="https://hub.you.workers.dev" /></Row>
-          <Row wide label="Key" htmlFor="cloud-key"><RowInput id="cloud-key" name="key" type="password" required autoComplete="off" /></Row>
-          <div className="flex min-h-13 items-center justify-end px-4 py-2.5">
-            <Button type="submit" disabled={busy}>{busy ? "Connecting" : "Connect"}</Button>
-          </div>
-        </form>
+        <Row label="A hub you already have" hint="On Cloudflare, or on another computer of yours.">
+          <Button variant="outline" onClick={() => setConnects(true)}>Connect</Button>
+          {connects && (
+            <Modal onClose={() => setConnects(false)} title="Connect to your hub" className="max-w-md">
+              <ConnectForm
+                onDone={() => {
+                  setConnects(false);
+                  say("Connected");
+                  refresh().catch(sayProblem);
+                }}
+              />
+            </Modal>
+          )}
+        </Row>
       </>
     );
   }
@@ -288,6 +283,11 @@ const Cloud = () => {
       >
         <Button variant="outline" onClick={() => hub.call((rpc) => rpc.DisconnectSync()).then(refresh).catch(sayProblem)}>Disconnect</Button>
       </Row>
+      {status.asksAboutData && (
+        <div className="px-4 py-3.5">
+          <ChooseData choose={(choice) => hub.call((rpc) => rpc.ChooseData({ choice }))} onDone={() => void refresh().catch(sayProblem)} />
+        </div>
+      )}
       <Row label="Your phone" hint="Shows a code to scan.">
         <Button variant="outline" disabled={link === null} onClick={() => setPhone(link)}>Open on your phone</Button>
       </Row>
@@ -460,7 +460,7 @@ export const SettingsView = () => {
         {server?.kind === "device" && connection === "online" && (
           <>
             <Group title="This computer"><ThisComputer /><Reach /></Group>
-            <Group title="Cloud" hint="Put the hub on Cloudflare to use it on your phone and keep several computers the same."><Cloud /></Group>
+            <Group title="Your home hub" hint="Your phone and all your computers sync with it. It can be on Cloudflare, or on a computer of yours that stays on."><HomeHub /></Group>
           </>
         )}
         {connection === "online" && (

@@ -1,8 +1,10 @@
 import type { Delta } from "@hub/contracts/model";
-import { HubRpcs, LiveMessage } from "@hub/contracts/rpc";
+import { HubRpcs, LiveMessage, OtherHub } from "@hub/contracts/rpc";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
@@ -51,8 +53,15 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
   const wakes = yield* Queue.sliding<void>(1);
   const wake = Effect.asVoid(Queue.offer(wakes, undefined));
 
+  const expected = () => (store.hubId === undefined ? {} : { hubId: store.hubId });
+
   const sendFiles = Effect.gen(function* () {
-    for (const [hash, file] of yield* Effect.promise(() => persistence.files())) {
+    const files = yield* Effect.promise(() => persistence.files());
+    if (files.length === 0) return;
+    // A picture can't say which hub it's for, so ask before sending any.
+    const { hubId, formerHubIds = [] } = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
+    if (store.hubId !== undefined && hubId != null && hubId !== store.hubId && !formerHubIds.includes(store.hubId)) return yield* new OtherHub();
+    for (const [hash, file] of files) {
       const bytes = yield* Effect.promise(async () => new Uint8Array(await file.arrayBuffer()));
       const response = yield* http
         .put(`${origin}/api/files/${hash}`, { body: HttpBody.uint8Array(bytes) })
@@ -65,7 +74,7 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     for (;;) {
       const batch = store.unsent(BATCH);
       if (batch.length === 0) return;
-      yield* rpc.Push({ records: batch }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+      yield* rpc.Push({ records: batch, ...expected() }).pipe(Effect.timeout(REQUEST_TIMEOUT));
       store.confirm(batch);
       yield* Effect.promise(() => persistence.saveOutbox(store.unsent(Number.POSITIVE_INFINITY)));
     }
@@ -74,8 +83,13 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
   const receive = Effect.gen(function* () {
     for (let more = true; more; ) {
       const page = yield* rpc
-        .Pull({ since: store.cursor, withHistory: false })
+        .Pull({ since: store.cursor, withHistory: false, ...expected() })
         .pipe(Effect.timeout(REQUEST_TIMEOUT));
+      if (page.hubId != null && page.hubId !== store.hubId) {
+        const { hubId } = page;
+        store.hubId = hubId;
+        yield* Effect.promise(() => persistence.saveHubId(hubId));
+      }
       store.receive(page.records as ReadonlyArray<Delta>, page.cursor);
       yield* Effect.promise(() => persistence.save(page.records as ReadonlyArray<Delta>, page.cursor));
       more = page.more;
@@ -99,7 +113,8 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     Effect.catchCause((cause) =>
       Effect.gen(function* () {
         yield* Effect.logDebug("Syncing with the server failed", cause);
-        const connection = yield* diagnose;
+        const isOther = Option.exists(Cause.findErrorOption(cause), (error) => error instanceof OtherHub);
+        const connection = isOther ? ("other-hub" as const) : yield* diagnose;
         store.setConnection(connection);
         return connection;
       }),
@@ -132,8 +147,8 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     for (;;) {
       yield* Queue.take(wakes);
       const connection = yield* round;
-      // Signed out: nothing works until the page signs in and starts over.
-      if (connection === "signed-out") return yield* Effect.never;
+      // Signed out, or a copy of another hub: nothing works until the page signs in or starts over.
+      if (connection === "signed-out" || connection === "other-hub") return yield* Effect.never;
       if (connection === "offline") {
         yield* Effect.race(Queue.take(wakes), Effect.sleep("4 seconds"));
         yield* wake;

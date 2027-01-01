@@ -7,7 +7,7 @@ import { applyDeltas, emptyReplica, entryKey, stamp, type HubState, type Replica
 
 const MAX_UNDO = 50;
 
-export type Connection = "starting" | "online" | "offline" | "signed-out";
+export type Connection = "starting" | "online" | "offline" | "signed-out" | "other-hub";
 
 export interface Snapshot {
   readonly state: HubState;
@@ -22,6 +22,8 @@ export interface Saved {
   readonly records: ReadonlyArray<Delta>;
   readonly outbox: ReadonlyArray<Delta>;
   readonly cursor: number;
+  /** The hub that this is a copy of. Undefined in a copy from before hubs had an id. */
+  readonly hubId?: string | undefined;
 }
 
 interface UndoStep {
@@ -53,6 +55,7 @@ export class HubStore {
   #undo: Array<UndoStep> = [];
   #snapshot: Snapshot;
   #cursor = 0;
+  hubId: string | undefined;
   /** Called with what changed, so it can be saved and sent. */
   onChange: (change: { readonly records: ReadonlyArray<Delta>; readonly local: boolean }) => void = () => undefined;
 
@@ -89,6 +92,7 @@ export class HubStore {
     this.#merge(saved.outbox);
     for (const delta of saved.outbox) this.#enqueue(delta);
     this.#cursor = saved.cursor;
+    this.hubId = saved.hubId;
     this.#publish({ loaded: this.#snapshot.loaded || saved.cursor > 0 || saved.records.length > 0 });
   }
 

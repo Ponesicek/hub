@@ -82,7 +82,24 @@ const ask = Effect.fnUntraced(function* (directory: string, wantedPort: number) 
     const connect: Effect.Effect<void, unknown, Prompt.Environment> = Effect.gen(function* () {
       const url = yield* Prompt.run(Prompt.String({ message: "Its address" }));
       const key = yield* Prompt.run(Prompt.Password({ message: "Its key" }));
-      yield* hub.ConnectSync({ url, key: Redacted.value(key) }).pipe(
+      const address = { url, key: Redacted.value(key) };
+      yield* hub.ConnectSync(address).pipe(
+        Effect.catchIf(
+          (problem) => problem._tag === "DeviceProblem" && problem.reason === "other-hub",
+          () =>
+            Effect.flatMap(
+              Prompt.run(
+                Prompt.Select({
+                  message: "That hub has other data than this computer. What should happen with it?",
+                  choices: [
+                    { title: "Use what's there", value: "replace" as const, description: "This computer's data goes to the folder set-aside" },
+                    { title: "Combine both", value: "combine" as const, description: "You can't take them apart again" },
+                  ],
+                }),
+              ),
+              (choice) => hub.ConnectSync({ ...address, choice }),
+            ),
+        ),
         Effect.catchTags({ DeviceProblem: (problem) => Effect.andThen(Console.log(problem.message), connect) }),
       );
     });

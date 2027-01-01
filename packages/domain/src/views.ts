@@ -202,6 +202,19 @@ export const taskAttachments = (state: HubState, taskId: string): ReadonlyArray<
     .filter((item) => item.taskId === taskId && item.deletedAt === null)
     .sort((a, b) => a.createdAt - b.createdAt);
 
+/** The pictures that can still be seen or brought back, by hash. What belonged to something long deleted isn't among them. */
+export const keptPictures = (state: HubState, now: number): ReadonlySet<string> => {
+  const since = now - BIN_DAYS * 86_400_000;
+  const isGone = (item: { readonly deletedAt: number | null } | undefined) => item !== undefined && item.deletedAt !== null && item.deletedAt < since;
+  const isOwnerGone = (owner: TaskRec | Rec<"note"> | undefined) =>
+    isGone(owner) || (owner?.projectId != null && isGone(state.project.get(owner.projectId)));
+  return new Set(
+    [...state.attachment.values()]
+      .filter((item) => !isGone(item) && !isOwnerGone(state.task.get(item.taskId ?? "")) && !isOwnerGone(state.note.get(item.noteId ?? "")))
+      .map((item) => item.hash),
+  );
+};
+
 export interface BinItem {
   readonly kind: "task" | "note" | "project";
   readonly id: string;

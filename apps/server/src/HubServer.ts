@@ -15,6 +15,7 @@ import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as NodeHttp from "node:http";
 
+import * as Aside from "./Aside.ts";
 import * as Background from "./Background.ts";
 import * as Cloudflare from "./Cloudflare.ts";
 import * as DeviceConfig from "./DeviceConfig.ts";
@@ -68,7 +69,7 @@ const layerDatabase = Layer.unwrap(
 
 /** Everything below HTTP: storage, the shared backend, and what only a computer can do. */
 const layerServices = (hosting: Hosting.Options, github: string | undefined) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, PullRequestWorker.layer, Sync.layer).pipe(
-  Layer.provideMerge(Hosting.layer(hosting)),
+  Layer.provideMerge(Layer.mergeAll(Hosting.layer(hosting), Aside.layer)),
   Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer, GitHub.layer(github))),
   Layer.provideMerge(DevicePreferences.layer),
   Layer.provideMerge(Programs.layer),

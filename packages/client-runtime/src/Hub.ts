@@ -24,6 +24,10 @@ export interface Hub {
   readonly pictureUrl: (hash: string) => string;
   readonly signIn: (key: string) => Promise<"ok" | "wrong-key" | "unreachable">;
   readonly signOut: () => Promise<void>;
+  /** Pictures that wait to be sent. */
+  readonly unsentPictures: () => Promise<ReadonlyArray<Blob>>;
+  /** Deletes this browser's copy. The page has to load again after that. */
+  readonly forgetCopy: () => Promise<void>;
   /** Syncs now instead of at the next change, for example after the phone wakes up. */
   readonly wake: () => void;
   readonly start: () => Promise<void>;
@@ -97,6 +101,8 @@ export const makeHub = ({ origin, persistence: makePersistence }: HubOptions): H
       await fetch(`${origin}/api/session`, { method: "DELETE" }).catch(() => undefined);
       await persistence.clear();
     },
+    unsentPictures: async () => (await persistence.files()).map(([, file]) => file),
+    forgetCopy: () => persistence.clear(),
     start: async () => {
       // A browser that can't keep a copy, such as a private window, still works while online.
       const saved = await persistence.load().catch(() => undefined);

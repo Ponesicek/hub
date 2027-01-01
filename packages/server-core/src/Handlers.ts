@@ -3,6 +3,7 @@ import { CoreRpcs, DeviceRpcs, NotOnThisServer, ServerProblem } from "@hub/contr
 import * as Effect from "effect/Effect";
 
 import { Agents } from "./Agents.ts";
+import { Identity } from "./Identity.ts";
 import { Links } from "./Links.ts";
 import { Maintenance } from "./Maintenance.ts";
 import { Records } from "./Records.ts";
@@ -22,22 +23,26 @@ export const layerCore = CoreRpcs.toLayer(
   Effect.gen(function* () {
     const server = yield* Server;
     const records = yield* Records;
+    const identity = yield* Identity;
     const links = yield* Links;
     const agents = yield* Agents;
     const maintenance = yield* Maintenance;
     return CoreRpcs.of({
       ServerInfo: () =>
-        Effect.map(server.name, (name) => ({
-          schemaVersion: SCHEMA_VERSION,
-          version: VERSION,
-          kind: server.kind,
-          deviceId: server.deviceId,
-          name,
-        })),
-      Pull: (options) => serverProblem("loading")(records.pull(options)),
-      Push: ({ records: deltas }) =>
-        records.push(deltas).pipe(
-          Effect.map((cursor) => ({ cursor })),
+        // It can't fail, or an older client couldn't read the answer. Without its storage nothing else works either.
+        Effect.all({ name: server.name, hubId: Effect.orDie(identity.current), formerHubIds: Effect.orDie(identity.former) }).pipe(
+          Effect.map((found) => ({ schemaVersion: SCHEMA_VERSION, version: VERSION, kind: server.kind, deviceId: server.deviceId, ...found })),
+        ),
+      Pull: ({ hubId, ...options }) =>
+        identity.check(hubId).pipe(
+          Effect.andThen(Effect.all({ page: records.pull(options), hubId: identity.current })),
+          Effect.map(({ page, hubId: current }) => ({ ...page, hubId: current })),
+          Effect.catchTags({ SqlError: (error) => serverProblem("loading")(Effect.fail(error)) }),
+        ),
+      Push: ({ records: deltas, hubId }) =>
+        identity.check(hubId).pipe(
+          Effect.andThen(records.push(deltas)),
+          Effect.map(({ before, head }) => ({ cursor: head, before })),
           Effect.catchTags({
             SqlError: (error) => serverProblem("saving")(Effect.fail(error)),
           }),
@@ -55,7 +60,13 @@ export const layerCore = CoreRpcs.toLayer(
       ListBackups: () => serverProblem("listing backups")(maintenance.listBackups),
       BackUpNow: () => serverProblem("backing up")(maintenance.backUp),
       RestoreBackup: ({ name }) =>
-        serverProblem("restoring a backup")(Effect.map(maintenance.restore(name), (restored) => ({ restored }))),
+        maintenance.restore(name).pipe(
+          Effect.map((restored) => ({ restored })),
+          Effect.catchIf(
+            (error) => error._tag !== "OtherHub",
+            (error) => serverProblem("restoring a backup")(Effect.fail(error)),
+          ),
+        ),
     });
   }),
 );
@@ -75,6 +86,7 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       CheckGitHub: refuse("CheckGitHub"),
       GetSyncStatus: refuse("GetSyncStatus"),
       ConnectSync: refuse("ConnectSync"),
+      ChooseData: refuse("ChooseData"),
       DisconnectSync: refuse("DisconnectSync"),
       ListCloudflareAccounts: refuse("ListCloudflareAccounts"),
       SetUpCloudflare: refuse("SetUpCloudflare"),
