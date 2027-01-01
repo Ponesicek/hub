@@ -1,6 +1,7 @@
 /** What a big task has more than others. Its page and the panel beside a list both show these. */
 import { planId } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
+import { isCanceled } from "@hub/domain/state";
 import { openSubTasks, progressOf, subTasks } from "@hub/domain/tasks";
 import { taskAttachments, type TaskRec } from "@hub/domain/views";
 import { ChevronRight } from "lucide-react";
@@ -32,14 +33,16 @@ export const Plan = ({ task, readOnly = false }: BigTaskProps) => {
   return <DocumentBody noteId={planId(task.id)} projectId={task.projectId} bigTaskId={task.id} text={text} onEdit={edit} label="Plan" placeholder="Write the plan, or type / for more" readOnly={readOnly} />;
 };
 
-/** The smaller tasks it takes: what's left first, and what's done folded away. */
+/** The smaller tasks it takes: what's left first, and what's done or canceled folded away. */
 export const SubTasks = ({ task, readOnly = false, inPanel = false }: BigTaskProps) => {
   const state = useHubState();
-  const [showsDone, setShowsDone] = useState(false);
+  const [showsOver, setShowsOver] = useState(false);
   const question = useFinishQuestion(task);
   const progress = progressOf(state, task.id);
   const open = openSubTasks(state, task.id);
-  const done = subTasks(state, task.id).filter((sub) => sub.place === "done");
+  const over = subTasks(state, task.id).filter((sub) => sub.place === "done");
+  const canceled = over.filter(isCanceled).length;
+  const done = over.length - canceled;
   return (
     <section aria-label="Sub-tasks" className={inPanel ? "mt-6" : "mt-10"}>
       <h2 className="mb-1 flex items-center gap-2 text-xs font-medium text-fg-3">
@@ -54,17 +57,17 @@ export const SubTasks = ({ task, readOnly = false, inPanel = false }: BigTaskPro
           </div>
         )}
         {readOnly ? open.map((sub) => <TaskRow key={sub.id} task={sub} actions={false} />) : <TaskList tasks={open} />}
-        {done.length > 0 && (
+        {over.length > 0 && (
           <button
             type="button"
-            aria-expanded={showsDone}
-            onClick={() => setShowsDone(!showsDone)}
+            aria-expanded={showsOver}
+            onClick={() => setShowsOver(!showsOver)}
             className="mx-2 flex h-9 w-[calc(100%-1rem)] items-center gap-2.5 rounded-md px-3 text-left text-fg-4 outline-none hover:bg-hover hover:text-fg-2 focus-visible:ring-2 focus-visible:ring-ring max-md:h-12 max-md:gap-3 max-md:px-2"
           >
-            <ChevronRight size={14} className={showsDone ? "rotate-90" : ""} /> {done.length} done
+            <ChevronRight size={14} className={showsOver ? "rotate-90" : ""} /> {[...(done > 0 ? [`${done} done`] : []), ...(canceled > 0 ? [`${canceled} canceled`] : [])].join(", ")}
           </button>
         )}
-        {showsDone && done.map((sub) => <TaskRow key={sub.id} task={sub} pictures={taskAttachments(state, sub.id).length} />)}
+        {showsOver && over.map((sub) => <TaskRow key={sub.id} task={sub} pictures={taskAttachments(state, sub.id).length} />)}
         {!readOnly && <AddLine label="New sub-task" placeholder="Add a sub-task" inPanel={inPanel} onAdd={(title) => addSubTask(task, title)} />}
       </div>
     </section>

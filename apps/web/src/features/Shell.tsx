@@ -1,3 +1,4 @@
+import { isCanceled } from "@hub/domain/state";
 import { bigOf, isBig, isHandedOver } from "@hub/domain/tasks";
 import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain/views";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
@@ -11,7 +12,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { useFreshMachines } from "../machines.ts";
@@ -201,6 +202,7 @@ const useHubKeys = () => {
     }],
 
     ["done", act((task) => { if (task.place === "done") return reopen(task); openTask(undefined); finish(task); }), is(() => true)],
+    ["cancel", act((task) => { openTask(undefined); cancel(task); }), is((task) => !isCanceled(task))],
     ["today", act(toToday), is((task) => task.place !== "today")],
     ["start", act((task) => start(task)), is((task) => task.place !== "done" && task.place !== "t3")],
     ...t3Keys.map((key): Binding => [key, act((task) => handOver(task, wishesOf(key))), canHandOver]),

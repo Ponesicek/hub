@@ -4,6 +4,7 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Annotation, Compartment, EditorState, RangeSetBuilder, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { taskLine } from "@hub/domain/notes";
+import { isCanceled } from "@hub/domain/state";
 import type { TaskRec } from "@hub/domain/views";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
@@ -44,7 +45,7 @@ class CheckboxWidget extends WidgetType {
   toDOM() {
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = this.task?.place === "done";
+    box.checked = this.task?.place === "done" && !isCanceled(this.task);
     box.disabled = this.task === undefined;
     box.setAttribute("aria-label", `Done: ${this.task?.title ?? "deleted task"}`);
     box.addEventListener("mousedown", (event) => event.preventDefault());
@@ -109,7 +110,7 @@ const taskLines = (tasks: ReadonlyMap<string, TaskRec>, handlers: { readonly cur
           mark,
           line.to,
           Decoration.replace({
-            widget: new OpenWidget(task === undefined ? "Deleted" : placeNames[task.place], () => task !== undefined && handlers.current.onOpen(id)),
+            widget: new OpenWidget(task === undefined ? "Deleted" : placeNames[isCanceled(task) ? "canceled" : task.place], () => task !== undefined && handlers.current.onOpen(id)),
           }),
         );
       }

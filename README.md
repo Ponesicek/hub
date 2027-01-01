@@ -85,11 +85,15 @@ Drag a task to put it somewhere else, or press `Shift J` and `Shift K` to move i
 
 Under what's open, **Done** has the tasks you finished, with the latest first. Press it to show or hide them; each device remembers that.
 
+### Canceled tasks
+
+Press `x` on a task that you won't do after all. It's then out of the way, under **Canceled** below **Done**, and doesn't count as work you did: not in the history, and not for its label or its big task. `Space` opens it again. Canceling a big task cancels what's left of it.
+
 ### The board
 
-Press `Shift V` in a project's tasks, or the button at the end of the line with the tabs, to see them as a board: **Next**, **Today**, **In progress** and **Done**. Each device remembers whether it shows the board or the list.
+Press `Shift V` in a project's tasks, or the button at the end of the line with the tabs, to see them as a board: **Next**, **Today**, **In progress** and **Done**, and **Canceled** once there is something in it. Each device remembers whether it shows the board or the list.
 
-Drag a card to where it should go. In **In progress** you work on it yourself; press `a` to give it to T3 Code. Without the mouse, `h` `j` `k` `l` or the arrows move between the cards, and the usual keys move the task: `t`, `w`, `b` and `Space`. On a phone, swipe to the other columns, and hold a card for its menu.
+Drag a card to where it should go. In **In progress** you work on it yourself; press `a` to give it to T3 Code. Without the mouse, `h` `j` `k` `l` or the arrows move between the cards, and the usual keys move the task: `t`, `w`, `b`, `x` and `Space`. On a phone, swipe to the other columns, and hold a card for its menu.
 
 A big task is one card, in the column where its sub-tasks are furthest. Drag it to **Today** and its next sub-task goes there; drag it back to **Next** and all of them go back.
 

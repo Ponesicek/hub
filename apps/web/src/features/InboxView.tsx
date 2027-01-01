@@ -11,7 +11,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { dialog, finish, handOver, remove, start, suggestionFor, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
+import { cancel, dialog, finish, handOver, remove, start, suggestionFor, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
@@ -65,6 +65,7 @@ const useDecisions = (task: TaskRec | undefined) => {
     priority: () => dialog.set({ type: "priority", taskId: task.id }),
     later: () => dialog.set({ type: "date", taskId: task.id }),
     finish: () => finish(task),
+    cancel: () => cancel(task),
     remove: () => remove(task),
   };
 };
@@ -171,6 +172,7 @@ export const InboxView = () => {
           ["priority", decide.priority, noTaskOpen],
           ["date", decide.later, noTaskOpen],
           ["done", decide.finish, noTaskOpen],
+          ["cancel", decide.cancel, noTaskOpen],
           ["remove", decide.remove, noTaskOpen],
           ["edit", editName, noTaskOpen],
         ];

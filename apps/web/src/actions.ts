@@ -60,6 +60,13 @@ export const finish = (task: TaskRec): void => {
   if (task.projectId !== null) stoppedQuestion.set(task.projectId);
 };
 
+/** You won't do it, so nothing asks where you stopped. */
+export const cancel = (task: TaskRec): void => {
+  const left = openSubTasks(state(), task.id).length;
+  hub.act(Rules.cancel(state(), task.id, now()), `Canceled ${task.title}`);
+  sayDone(left === 0 ? "Canceled" : `Canceled, with ${count(left, "open sub-task")}`);
+};
+
 export const reopen = (task: TaskRec): void => {
   hub.act(Rules.putBack(state(), task.id), `Reopened ${task.title}`);
   sayDone(task.projectId === null ? "Back in the Inbox" : "Back in Next");
@@ -180,6 +187,7 @@ export const start = (task: TaskRec, projectId = task.projectId, order: Rules.Ch
 /** Moves a task to another column of the board. `order` is where in it, if you can choose that. */
 export const moveToColumn = (task: TaskRec, column: Column, order: Rules.Changes): void => {
   if (column === "done") return finish(task);
+  if (column === "canceled") return cancel(task);
   if (column === "t3") return start(task, task.projectId, order);
   if (column === "next") {
     hub.act([...Rules.putAllBack(state(), task.id), ...order], `Put back ${task.title}`);

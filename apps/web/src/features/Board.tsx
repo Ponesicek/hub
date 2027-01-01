@@ -26,6 +26,9 @@ import { HandoffNote, PriorityMark, PullRequestLink, StatusButton, TaskDate, use
 /** The rest of what's done is in the project's history. */
 const DONE_SHOWN = 20;
 
+/** What's in these is in no order that you could change. */
+const isOverIn = (column: Column): boolean => column === "done" || column === "canceled";
+
 /** Where a card lands: before another one, or without that at the end. */
 interface Spot {
   readonly column: Column;
@@ -138,11 +141,11 @@ interface BoardColumnProps {
 }
 
 const BoardColumn = ({ column, tasks, readOnly, fixed, aside, children }: BoardColumnProps) => {
-  const arranges = fixed === undefined && column !== "done";
+  const arranges = fixed === undefined && !isOverIn(column);
   const spot: Spot = { column };
   const { setNodeRef, isOver } = useDroppable({ id: column, data: { spot }, disabled: readOnly });
-  // What's done is in no order that you could change, so the keys don't look for one either.
-  useArrangeable({ ids: column === "done" || readOnly ? [] : tasks.map((task) => task.id), move: (id, to) => hub.act(Rules.reorder(tasks, id, to), "Moved a task"), fixed });
+  // The keys don't look for an order there either.
+  useArrangeable({ ids: isOverIn(column) || readOnly ? [] : tasks.map((task) => task.id), move: (id, to) => hub.act(Rules.reorder(tasks, id, to), "Moved a task"), fixed });
   const shown = column === "done" ? tasks.slice(0, DONE_SHOWN) : tasks;
   return (
     <section
@@ -191,6 +194,9 @@ export const Board = ({ tasks, readOnly, fixed, sortMenu, addLine }: BoardProps)
     ["right", () => moveAcross(1), noTaskOpen],
   ]);
 
+  // Most projects have nothing in the last one, and then the others need its room.
+  const shown = columns.filter((column) => column !== "canceled" || tasks.canceled.length > 0);
+
   const drop = ({ active, over }: DragEndEvent) => {
     setDragged(undefined);
     const spot = spotOf(over?.data.current);
@@ -200,7 +206,7 @@ export const Board = ({ tasks, readOnly, fixed, sortMenu, addLine }: BoardProps)
     const list = tasks[spot.column];
     const others = list.filter((item) => item.id !== task.id);
     const to = spot.before === undefined ? others.length : others.findIndex((item) => item.id === spot.before);
-    const isFixed = spot.column === "done" || (spot.column === "next" && fixed !== undefined);
+    const isFixed = isOverIn(spot.column) || (spot.column === "next" && fixed !== undefined);
     const order = isFixed || to === -1 ? [] : Rules.reorder(list, task.id, to);
     if (spot.column !== from) return keepCursor(() => moveToColumn(task, spot.column, order));
     if (spot.column === "next" && fixed !== undefined) return say(fixed);
@@ -210,7 +216,7 @@ export const Board = ({ tasks, readOnly, fixed, sortMenu, addLine }: BoardProps)
   return (
     <DndContext sensors={sensors} collisionDetection={findSpot} onDragStart={({ active }) => setDragged(String(active.id))} onDragCancel={() => setDragged(undefined)} onDragEnd={drop}>
       <div className="flex min-h-0 flex-1 gap-2 overflow-x-auto px-3 py-3 max-md:snap-x max-md:snap-mandatory">
-        {columns.map((column) => (
+        {shown.map((column) => (
           <BoardColumn key={column} column={column} tasks={tasks[column]} readOnly={readOnly} fixed={column === "next" ? fixed : undefined} aside={column === "next" && sortMenu}>
             {/* In line with what's in the cards. */}
             {column === "next" && <div className="-mx-2.25 shrink-0">{addLine}</div>}

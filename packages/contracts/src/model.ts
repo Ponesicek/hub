@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 8;
+export const SCHEMA_VERSION = 9;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -64,7 +64,10 @@ export const Project = Schema.Struct({
 });
 export type Project = typeof Project.Type;
 
-/** `t3` is "in progress", from when only T3 Code could be working on something. */
+/**
+ * `t3` is "in progress", from when only T3 Code could be working on something. A canceled task is in
+ * `done` too, and `canceledAt` says so: versions before 9 refuse a place that they don't know.
+ */
 export const Place = Schema.Literals(["inbox", "next", "today", "t3", "done"]);
 export type Place = typeof Place.Type;
 
@@ -134,7 +137,10 @@ export const Task = Schema.Struct({
   handoff: Schema.NullOr(Handoff),
   pullRequest: Schema.NullOr(PullRequest),
   createdAt: Instant,
+  /** When it was finished or canceled. */
   doneAt: Schema.NullOr(Instant),
+  /** The same moment as `doneAt` if it was canceled. Ask `isCanceled`: an older version can reopen and finish it, and leaves this as it was. */
+  canceledAt: Schema.NullOr(Instant),
   deletedAt: Schema.NullOr(Instant),
 });
 export type Task = typeof Task.Type;
@@ -278,7 +284,7 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
   project: { sort: "manual", usualDeviceId: null },
-  task: { documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
+  task: { canceledAt: null, documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
   note: { parentId: null, taskId: null, template: false },
   attachment: { noteId: null },
   device: { hiddenAt: null },

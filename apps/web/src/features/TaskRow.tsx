@@ -1,4 +1,5 @@
 import type { PullRequest } from "@hub/contracts/model";
+import { isCanceled } from "@hub/domain/state";
 import { isHandedOver } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { useNavigate, useSearch } from "@tanstack/react-router";
@@ -47,7 +48,7 @@ export const StatusButton = ({ task }: { readonly task: TaskRec }) => {
       onClick={only(() => (done ? reopen(task) : finish(task)))}
       className="group/status -m-1.5 grid size-6.5 shrink-0 place-items-center rounded-md pointer-coarse:-m-3 pointer-coarse:size-10"
     >
-      <StatusIcon place={task.place} failed={task.handoff?.status === "failed" && task.place === "t3"} className={done ? "" : "group-hover/status:hidden pointer-coarse:block!"} />
+      <StatusIcon place={isCanceled(task) ? "canceled" : task.place} failed={task.handoff?.status === "failed" && task.place === "t3"} className={done ? "" : "group-hover/status:hidden pointer-coarse:block!"} />
       {!done && <StatusIcon place="done" className="hidden opacity-70 group-hover/status:block pointer-coarse:hidden!" />}
     </button>
   );

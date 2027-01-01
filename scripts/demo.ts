@@ -56,6 +56,8 @@ add("door", "cave", "Door between the caves", "", "second");
 for (const id of ["map", "walls"]) act(Rules.complete(state(), id, now - DAY_MS));
 add("done1", "cave", "Draw the first cave");
 act(Rules.complete(state(), "done1", now - 2 * DAY_MS));
+add("dropped", "cave", "Online leaderboard");
+act(Rules.cancel(state(), "dropped", now - DAY_MS));
 act([{ kind: "task", id: "photos", fields: { place: "today", todaySince: new Date(now - 3 * DAY_MS).toISOString().slice(0, 10) } }]);
 act(Rules.putInToday(state(), "backup", now));
 act([
