@@ -135,6 +135,7 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     await choose("Use this name");
     await page.getByText("Your hub has a new address").first().waitFor({ timeout: 15_000 });
     await page.getByText(`They ask for the address, ${own}`).waitFor();
+    await page.getByText(`${own}/mcp`).waitFor();
     await page.reload();
     await page.getByText(`${own}/mcp`).waitFor();
     // What the computer syncs through, and the address that always works.
@@ -189,6 +190,7 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     await page.getByText("Your devices don't use it any more, but Cloudflare still has it").first().waitFor();
     await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
     await page.getByText(`They ask for the address, ${cloudflare.origin}`).waitFor();
+    await page.getByText(`${cloudflare.origin}/mcp`).waitFor();
     expect(cloudflare.domains.size).toBe(1);
     // It remembers that, also when it closes in between.
     cloudflare.trouble.detaching = false;

@@ -198,7 +198,8 @@ const ThisComputer = () => {
 
 const stateText: Record<SyncStatus["state"], string> = { off: "Off", updating: "Putting this version on Cloudflare", syncing: "Syncing", synced: "Up to date", offline: "Waiting for your hub", problem: "Needs attention" };
 
-const HomeHub = () => {
+/** `onAddress` hears where the home hub is, each time that it's asked. */
+const HomeHub = ({ onAddress }: { readonly onAddress: (url: string | null) => void }) => {
   const today = useToday();
   const [status, setStatus] = useState<SyncStatus | null>(null);
   const [phone, setPhone] = useState<string | null>(null);
@@ -206,7 +207,10 @@ const HomeHub = () => {
   const [connects, setConnects] = useState(false);
   const [asksToken, setAsksToken] = useState(false);
   const [asksDomain, setAsksDomain] = useState(false);
-  const refresh = useCallback(() => hub.call((rpc) => rpc.GetSyncStatus()).then(setStatus), []);
+  const refresh = useCallback(() => hub.call((rpc) => rpc.GetSyncStatus()).then((found) => {
+    setStatus(found);
+    onAddress(found.url);
+  }), [onAddress]);
   useEffect(() => {
     refresh().catch(sayProblem);
     const timer = setInterval(() => void refresh().catch(() => undefined), 2000);
@@ -334,13 +338,12 @@ const HomeHub = () => {
 };
 
 /** How the hub on this computer runs, and who gets to it: your browser, agents, and your other devices. */
-const Reach = () => {
-  const [setup, setSetup] = useState<Setup | null>(null);
+const Reach = ({ setup, setSetup }: { readonly setup: Setup | null; readonly setSetup: (setup: Setup) => void }) => {
   const [phone, setPhone] = useState(false);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     hub.call((rpc) => rpc.GetSetup()).then(setSetup).catch(sayProblem);
-  }, []);
+  }, [setSetup]);
   if (setup === null) return null;
   const { background, local, hosting, plain } = setup;
   const change = (run: Parameters<typeof hub.call<Setup, unknown>>[0]) => {
@@ -409,32 +412,39 @@ const Reach = () => {
   );
 };
 
-const Agents = () => {
+interface AgentAddress {
+  readonly label: string;
+  readonly url: string;
+}
+/** The desktop app's own address leads nowhere, and another one may be there for everyone. */
+const agentAddresses = ({ local, hosting }: Setup, home: string | null): ReadonlyArray<AgentAddress> => {
+  const everywhere = home ?? hosting.address;
+  return [
+    ...(everywhere === null ? [] : [{ label: "From anywhere", url: everywhere }]),
+    ...(local.on ? [{ label: "On this computer", url: `http://localhost:${local.port}` }] : []),
+  ];
+};
+/** The address of a hub that is on Cloudflare itself. */
+const CloudAgents = () => {
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    hub.serverInfo().then(({ address }) => setUrl(address ?? window.location.origin)).catch(sayProblem);
+  }, []);
+  return <Agents addresses={url === null ? null : [{ label: "Address", url }]} />;
+};
+
+/** Without addresses they aren't known yet. */
+const Agents = ({ addresses }: { readonly addresses: ReadonlyArray<AgentAddress> | null }) => {
   const today = useToday();
   const [agents, setAgents] = useState<ReadonlyArray<Agent>>([]);
   const refresh = useCallback(() => hub.call((rpc) => rpc.ListAgents()).then(setAgents), []);
   useEffect(() => {
     refresh().catch(sayProblem);
   }, [refresh]);
-  const [addresses, setAddresses] = useState<ReadonlyArray<{ readonly label: string; readonly url: string }>>([]);
-  useEffect(() => {
-    // The desktop app's own address leads nowhere, and another one may be there for everyone.
-    const find = async () => {
-      const info = await hub.serverInfo();
-      if (info.kind === "cloud") return [{ label: "Address", url: info.address ?? window.location.origin }];
-      const [{ local, hosting }, { url }] = await Promise.all([hub.call((rpc) => rpc.GetSetup()), hub.call((rpc) => rpc.GetSyncStatus())]);
-      const everywhere = url ?? hosting.address;
-      return [
-        ...(everywhere === null ? [] : [{ label: "From anywhere", url: everywhere }]),
-        ...(local.on ? [{ label: "On this computer", url: `http://localhost:${local.port}` }] : []),
-      ];
-    };
-    find().then(setAddresses).catch(sayProblem);
-  }, []);
   return (
     <>
-      {addresses.length === 0 && <Row label="Address" hint="None yet. Turn on “Browser and agents on this computer” above, or connect to a home hub." />}
-      {addresses.map(({ label, url }) => <Row key={label} label={label} hint={`${url}/mcp`}><CopyButton text={`${url}/mcp`} /></Row>)}
+      {addresses?.length === 0 && <Row label="Address" hint="None yet. Turn on “Browser and agents on this computer” above, or connect to a home hub." />}
+      {addresses?.map(({ label, url }) => <Row key={label} label={label} hint={`${url}/mcp`}><CopyButton text={`${url}/mcp`} /></Row>)}
       {agents.map(({ id, name, place, usedAt }) => (
         <Row key={id} label={name} hint={`From ${place}. Last used ${relativeDay(dayOf(usedAt), today)}.`}>
           <Button
@@ -503,6 +513,9 @@ export const SettingsView = () => {
   const server = useServer();
   const { connection } = useSnapshot();
   const settings = Rules.settingsOf(state);
+  // Both change here, and the parts below show addresses that depend on them.
+  const [setup, setSetup] = useState<Setup | null>(null);
+  const [home, setHome] = useState<string | null | undefined>(undefined);
   return (
     <Page title={<PageTitle>Settings</PageTitle>}>
       <div className="mx-auto max-w-160 px-6 pt-8 pb-16 max-md:px-4 max-md:pt-5">
@@ -523,14 +536,16 @@ export const SettingsView = () => {
         {connection === "online" && <Group title="Machines" hint="The computers that run your hub. T3 Code can work on each of them."><Machines /></Group>}
         {server?.kind === "device" && connection === "online" && (
           <>
-            <Group {...(isHere ? { title: "This computer" } : { title: server.name, hint: "You’re looking at the hub on that computer, so these settings are about it." })}><ThisComputer /><Reach /></Group>
-            <Group title="Your home hub" hint="Your phone and all your computers sync with it. It can be on Cloudflare, or on a computer of yours that stays on."><HomeHub /></Group>
+            <Group {...(isHere ? { title: "This computer" } : { title: server.name, hint: "You’re looking at the hub on that computer, so these settings are about it." })}><ThisComputer /><Reach setup={setup} setSetup={setSetup} /></Group>
+            <Group title="Your home hub" hint="Your phone and all your computers sync with it. It can be on Cloudflare, or on a computer of yours that stays on."><HomeHub onAddress={setHome} /></Group>
           </>
         )}
         {connection === "online" && (
-          <Group title="Agents" hint="Claude, Codex and others can use your tasks, projects and documents over MCP. Give them this address; the hub then asks you."><Agents /></Group>
+          <Group title="Agents" hint="Claude, Codex and others can use your tasks, projects and documents over MCP. Give them this address; the hub then asks you.">
+            {server?.kind === "cloud" ? <CloudAgents /> : <Agents addresses={setup === null || home === undefined ? null : agentAddresses(setup, home)} />}
+          </Group>
         )}
-        {connection === "online" && <Group title="Shared documents"><Shared /></Group>}
+        {connection === "online" && <Group title="Shared documents"><Shared key={home ?? ""} /></Group>}
         {connection === "online" && <Group title="Backup and export"><Backups /></Group>}
         <Group title="Keyboard">
           <div className="px-4 pt-3.5"><KeyList /></div>
