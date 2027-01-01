@@ -3,7 +3,7 @@ import { activeProjects, activityOf, inboxView, type TaskRec } from "@hub/domain
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, Outlet, useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleArrowUp, CircleDot, CloudOff, FileText, Inbox, Box, Plus, Search, Settings, SquarePen } from "lucide-react";
-import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from "react";
+import { lazy, Suspense, useEffect, useMemo, useState, type MouseEvent, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { NextKeys } from "~/components/keys.tsx";
@@ -32,6 +32,15 @@ import { useOpenTask } from "./TaskRow.tsx";
 
 const navItem =
   "group flex h-7 items-center gap-2 rounded-md px-2 text-fg-2 outline-none hover:bg-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:bg-selected data-[status=active]:font-medium data-[status=active]:text-foreground [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-fg-3 data-[status=active]:[&>svg]:text-foreground";
+
+/** A link you clicked with the mouse gives up the focus. Otherwise the browser draws the focus ring on it at the next key you press. */
+const nav = {
+  className: navItem,
+  onClick: ({ detail, currentTarget }: MouseEvent<HTMLAnchorElement>) => {
+    // A click from the keyboard has no count.
+    if (detail > 0) currentTarget.blur();
+  },
+};
 
 const ConnectionNote = () => {
   const { connection, unsent } = useSnapshot();
@@ -73,7 +82,7 @@ const UpdateNote = () => {
   const update = useUpdate();
   if (update?.state !== "ready") return null;
   return (
-    <Link to="/settings" activeOptions={{ includeSearch: false }} className={navItem} activeProps={{ className: "hidden" }}>
+    <Link to="/settings" activeOptions={{ includeSearch: false }} {...nav} activeProps={{ className: "hidden" }}>
       <CircleArrowUp strokeWidth={1.75} /> Version {update.next} is ready
     </Link>
   );
@@ -94,25 +103,26 @@ const Sidebar = () => {
         <IconButton label="Add" shortcut="capture" variant="outline" onClick={() => dialog.set({ type: "capture" })}><SquarePen /></IconButton>
       </div>
       <div className="grid gap-px">
-        <Link to="/" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><CircleDot strokeWidth={1.75} /> Today</Link>
-        <Link to="/inbox" activeOptions={{ includeSearch: false }} className={navItem}>
+        <Link to="/" activeOptions={{ exact: true, includeSearch: false }} {...nav}><CircleDot strokeWidth={1.75} /> Today</Link>
+        <Link to="/inbox" activeOptions={{ includeSearch: false }} {...nav}>
           <Inbox strokeWidth={1.75} /> <span className="flex-1">Inbox</span>
           {inbox > 0 && <span className="text-xs text-fg-3 tabular-nums">{inbox}</span>}
         </Link>
-        <Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} className={navItem}><Box strokeWidth={1.75} /> Projects</Link>
-        <Link to="/documents" activeOptions={{ includeSearch: false }} className={navItem}><FileText strokeWidth={1.75} /> Documents</Link>
+        <Link to="/projects" activeOptions={{ exact: true, includeSearch: false }} {...nav}><Box strokeWidth={1.75} /> Projects</Link>
+        <Link to="/documents" activeOptions={{ includeSearch: false }} {...nav}><FileText strokeWidth={1.75} /> Documents</Link>
       </div>
       {projects.length > 0 && (
-        <div className="mt-4 mb-0.5 flex h-7 items-center pr-1 pl-2">
+        <div className="mt-4 flex h-7 items-center pr-1 pl-2">
           <p className="flex-1 text-xs font-medium text-fg-3">Your projects</p>
           <IconButton label="Add a project" size="icon-sm" onClick={() => dialog.set({ type: "new-project" })}><Plus /></IconButton>
         </div>
       )}
-      <div className="-mx-1 grid min-h-0 flex-1 content-start gap-px overflow-y-auto px-1 pb-2">
+      {/* The space around the links is for their focus ring, which this would cut off. */}
+      <div className="-mx-1 grid min-h-0 flex-1 scroll-py-0.5 content-start gap-px overflow-y-auto px-1 pt-0.5 pb-2">
         {projects.map((project) => {
           const inT3 = activity.get(project.id)?.inT3 ?? 0;
           return (
-            <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} className={navItem}>
+            <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} {...nav}>
               <ProjectMark color={project.color} className="size-4" />
               <span className="min-w-0 flex-1 truncate">{project.name}</span>
               {inT3 > 0 && (
@@ -127,7 +137,7 @@ const Sidebar = () => {
       <MovingNote />
       <ConnectionNote />
       <UpdateNote />
-      <Link to="/settings" activeOptions={{ includeSearch: false }} className={navItem}><Settings strokeWidth={1.75} /> Settings</Link>
+      <Link to="/settings" activeOptions={{ includeSearch: false }} {...nav}><Settings strokeWidth={1.75} /> Settings</Link>
     </nav>
   );
 };

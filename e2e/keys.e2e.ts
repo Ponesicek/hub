@@ -300,6 +300,29 @@ describe("the Inbox from the keyboard", { timeout: 40_000 }, () => {
   });
 });
 
+describe("the sidebar", { timeout: 40_000 }, () => {
+  const link = () => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Cave game" });
+  const hasRing = () => link().evaluate((element) => element.matches(":focus-visible"));
+
+  it("shows no focus ring on what you clicked, also after you press a key", async () => {
+    await page.goto(`${base}/`);
+    await link().click();
+    await heading("Cave game");
+    await press("x");
+    expect(await hasRing()).toBe(false);
+  });
+
+  it("shows the whole focus ring when you come with Tab", async () => {
+    await page.getByRole("button", { name: "Add a project" }).focus();
+    await press("Tab");
+    expect(await hasRing()).toBe(true);
+    const room = await link().evaluate((element) => element.getBoundingClientRect().top - (element.parentElement?.getBoundingClientRect().top ?? 0));
+    expect(room).toBeGreaterThanOrEqual(2);
+    await press("Enter");
+    expect(await hasRing()).toBe(true);
+  });
+});
+
 it("never threw an error in the browser", () => {
   expect(problems).toEqual([]);
 });
