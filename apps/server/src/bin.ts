@@ -6,6 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Command from "effect/cli/Command";
+import * as Argument from "effect/cli/Argument";
 import * as Flag from "effect/cli/Flag";
 import * as Redacted from "effect/Redacted";
 import * as Console from "effect/Console";
@@ -16,6 +17,7 @@ import * as DeviceConfig from "./DeviceConfig.ts";
 import * as HubServer from "./HubServer.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
+import * as SelfUpdate from "./SelfUpdate.ts";
 import * as Service from "./Service.ts";
 import * as SetupCommand from "./SetupCommand.ts";
 
@@ -120,8 +122,25 @@ const setup = Command.make("setup", { directory, usualPort }, ({ directory, usua
   Command.withDescription("Asks where your hub is and whether it starts at login, for a computer without the desktop app."),
 );
 
+const up = Command.make(
+  "up",
+  { address: Argument.String("address").pipe(Argument.withDescription("Where your hub is, such as https://hub.example.com.")), directory, usualPort },
+  ({ address, directory, usualPort }) =>
+    SetupCommand.run({ directory, usualPort, home: address }).pipe(Effect.provide(layerStarter(directory, usualPort))),
+).pipe(Command.withDescription("Connects this computer to the hub you have. It asks for the key, and then runs in the background."));
+
+const update = Command.make(
+  "update",
+  {
+    version: Argument.String("version").pipe(Argument.withDescription("Such as 0.5.0. Defaults to the newest one."), Argument.optional),
+    directory,
+    usualPort,
+  },
+  ({ version, directory, usualPort }) => orExit(SelfUpdate.update({ version: Option.getOrUndefined(version), directory, usualPort })),
+).pipe(Command.withDescription("Installs another version, and starts the service in it. Only for a hub from install.sh."));
+
 serve.pipe(
-  Command.withSubcommands([key, setup, start, stop, status]),
+  Command.withSubcommands([key, setup, up, update, start, stop, status]),
   Command.run({ version: VERSION }),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,

@@ -95,6 +95,8 @@ export class Sync extends Context.Service<
     /** The home hub's address with the key in it, for opening it on a phone. */
     readonly phoneLink: Effect.Effect<string | null, SqlError>;
     readonly syncNow: Effect.Effect<void>;
+    /** The home hub's version, and each new one. */
+    readonly homeVersions: Stream.Stream<string>;
     readonly atHome: <A, E>(
       ask: (rpc: RpcClient.RpcClient<RpcGroup.Rpcs<typeof CoreRpcs>, RpcClientError>) => Effect.Effect<A, E>,
       here: Effect.Effect<A, HomeProblem | SqlError>,
@@ -742,7 +744,13 @@ const make = Effect.gen(function* () {
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ isFromElsewhere, status, connect, chooseData, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
+  const homeVersions = SubscriptionRef.changes(progress).pipe(
+    Stream.map(({ version }) => version),
+    Stream.filter((version) => version !== null),
+    Stream.changes,
+  );
+
+  return Sync.of({ homeVersions, isFromElsewhere, status, connect, chooseData, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));

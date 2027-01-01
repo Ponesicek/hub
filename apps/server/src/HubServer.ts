@@ -33,6 +33,7 @@ import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
 import * as PullRequestWorker from "./PullRequestWorker.ts";
+import * as SelfUpdate from "./SelfUpdate.ts";
 import * as Sync from "./Sync.ts";
 import * as T3Code from "./T3Code.ts";
 import * as Tailnet from "./Tailnet.ts";
@@ -189,6 +190,7 @@ export const layer = (options: Options) => {
   return Layer.mergeAll(
     HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }),
     layerWorkers,
+    ...(background ? [SelfUpdate.layerBackground(usualPort)] : []),
     Doors.layerBackground,
     Tailnet.layerBackground,
   ).pipe(

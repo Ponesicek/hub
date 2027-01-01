@@ -18,6 +18,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Schedule from "effect/Schedule";
+import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
 
 import { DeviceConfig } from "./DeviceConfig.ts";
@@ -40,10 +41,16 @@ export class HandoffWorker extends Context.Service<
     readonly recover: Effect.Effect<void>;
     readonly startQueued: Effect.Effect<void>;
     readonly checkPullRequests: Effect.Effect<void>;
+    /** Waits until no thread is being started, and lets none start meanwhile. */
+    readonly whileIdle: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
 >()("@hub/server/HandoffWorker") {}
 
+/** News and the timer each go through the queue, and may do so at the same time. */
+const STARTERS = 2;
+
 const make = Effect.gen(function* () {
+  const starting = yield* Semaphore.make(STARTERS);
   const records = yield* Records;
   const home = yield* Home;
   const objects = yield* ObjectStore;
@@ -144,7 +151,7 @@ const make = Effect.gen(function* () {
         ),
       );
     }
-  }).pipe(Effect.catch((error) => Effect.logError("Reading the queue for T3 Code failed", error)), Effect.withSpan("HandoffWorker.startQueued"));
+  }).pipe(Effect.catch((error) => Effect.logError("Reading the queue for T3 Code failed", error)), (queue) => starting.withPermit(queue), Effect.withSpan("HandoffWorker.startQueued"));
 
   const recover = Effect.gen(function* () {
     for (const task of mine(yield* records.load(["task"]), "starting")) {
@@ -187,7 +194,7 @@ const make = Effect.gen(function* () {
     Effect.withSpan("HandoffWorker.checkPullRequests"),
   );
 
-  return HandoffWorker.of({ recover, startQueued, checkPullRequests });
+  return HandoffWorker.of({ recover, startQueued, checkPullRequests, whileIdle: starting.withPermits(STARTERS) });
 });
 
 export const layer = Layer.effect(HandoffWorker, make);
