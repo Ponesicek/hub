@@ -42,15 +42,17 @@ Your data is in `~/.hub`. Set `HUB_HOME` to use another folder.
 
 ### In the background, and in your browser
 
-Let the hub run in the background, and it starts when you log in. You can then use it in your browser, and tasks go to T3 Code, also while the app is closed. The app uses the hub that's already running. **Open in your browser**, in Settings and in the tray menu, signs your browser in.
+Your data belongs to a service that the app starts, and that stops when you quit the app. Let it **keep running in the background**, and it starts when you log in. Tasks then also go to T3 Code while the app is closed.
 
-On Linux this is a systemd user service, `hub-background`; `journalctl --user -u hub-background` shows its log. On Windows it needs the installed app.
+The service opens no port. Your browser and agents need one, so **Browser and agents on this computer**, in Settings, opens port 4790 for this computer only. **Open in your browser** turns it on for you. Scripts that use the hub's key need it too.
+
+On Linux, in the background, this is a systemd user service, `hub-background`; `journalctl --user -u hub-background` shows its log. Otherwise the log is `service.log` in the data folder. On Windows, running in the background needs the installed app.
 
 Without the desktop app, answer the same questions in a terminal:
 
 ```sh
 pnpm build
-node apps/server/dist/bin.mjs setup
+node apps/server/dist/bin.mjs setup     # start, stop and status are there too
 ```
 
 ### If Ctrl Shift Space does nothing
@@ -113,7 +115,7 @@ The hub asks GitHub through its program, [`gh`](https://cli.github.com), so it s
 
 ### Agents
 
-Agents can read and change your tasks, projects and documents over MCP, at `/mcp`. For Claude Code, with the hub on this computer:
+Agents can read and change your tasks, projects and documents over MCP, at `/mcp`. For Claude Code, with the hub on this computer and **Browser and agents on this computer** turned on in Settings:
 
 ```sh
 claude mcp add --scope user --transport http hub http://localhost:4790/mcp
@@ -126,6 +128,16 @@ Then type `/mcp` in Claude Code and sign in. Your browser opens the hub, which a
 A script can use the hub's key instead, with the header `Authorization: Bearer <key>`.
 
 What an agent deletes goes to the bin, and the older text of a document stays in its history. Agents can't give tasks to T3 Code: that stays with you. The key itself opens everything, so agents should rather sign in.
+
+### Share a document
+
+**Share** in a document's menu makes a link. Anyone who has it can read that document and its pictures, as they are now and as you change them. They can't change anything, and see nothing else of your hub. What the document links to appears by its name. Pages inside it aren't shared.
+
+**Settings → Shared documents** lists what's shared, and turns a link off. Others only reach it when your hub is on Cloudflare. With a hub on your own computer, they have to be in your tailnet.
+
+### Several machines
+
+**Settings → Machines** lists the computers that run your hub, and whether they're on. When more than one has a project's folder, right-click a task and choose **Give to T3 Code on…**. The project's settings say which one it usually is. A task that waits for a machine that's off can go to another one.
 
 ### Keys
 
@@ -141,6 +153,8 @@ Choose **Set up a new one on Cloudflare** at the first start, or **Set it up** i
 
 - **On another computer**, choose **Connect to a hub I already have**. The first computer copies the key for you in Settings.
 - **New versions** go to Cloudflare by themselves, from the computer with the token, right after that computer updates. **Do it from here** in Settings gives the job to another one.
+- **Your own domain** works too, if it's in the same Cloudflare account: **Use a domain** in Settings. Your computers move to it by themselves, and a phone moves when you scan the new code. If the domain stops working, computers go on through the old address. Keep it renewed: whoever takes it over could trick a phone.
+- **If that hub has other data** than your computer, the app asks. Either it takes what's there and puts this computer's data in `~/.hub/set-aside`, or it combines both.
 - **The token** is in `~/.hub/cloudflare.json`, which only you can read. It can change every Worker in your Cloudflare account. Disconnecting deletes the file; take the token itself back on [Cloudflare's page](https://dash.cloudflare.com/profile/api-tokens).
 - **Whoever has the key has everything in the hub.** To lock everyone out, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters.
 
@@ -148,9 +162,11 @@ Cloudflare's free plan holds 5 GB, with your pictures and backups.
 
 ### Or on a computer of your own
 
-Choose **Host it here for my other devices** at the first start, or turn on **Let my other devices in** in Settings. Both show the address and the key. On a server without a screen, use `setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
+This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
 
-The hub then answers on this computer's private addresses, such as those of your home network and Tailscale. It speaks plain HTTP, so only do this in a network you trust. Whoever has the key can also run programs on that computer, because the key opens Settings.
+The hub then has an address with HTTPS that only your tailnet can open. Whoever has the key can also run programs on that computer, because the key opens Settings.
+
+Before 0.4.0 the hub answered other devices over plain HTTP. Where that's on, it still works, and Settings shows how to move. It can't be turned on any more, and a later version closes it.
 
 ## Work on it
 
@@ -159,6 +175,7 @@ pnpm dev          # server and web client with reloading; prints a link that sig
 node scripts/demo.ts .data   # example projects
 pnpm check        # types, lint and tests
 pnpm build && pnpm e2e           # a day of use in a real Chrome
+pnpm build && pnpm e2e:service   # the service; also works on Windows
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
 pnpm cloud:dev    # the hub in Cloudflare's runtime, on this computer
 ```

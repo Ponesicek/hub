@@ -1,12 +1,14 @@
 # How the hub fits together
 
 ```
- desktop window ─┐                         ┌─ phone (web app)
-                 │ HTTP + live socket      │
-          device server  ◄── sync ──►  Cloudflare worker
-        SQLite, files, git,           Durable Object SQLite
-             T3 Code
+ desktop window ──socket──┐                    ┌── phone, agents, shared links
+                          │                    │ HTTPS
+                       service  ◄── sync ──►  home hub
+                   SQLite, files, git,        Cloudflare worker (Durable Object),
+                        T3 Code               or the service of one computer
 ```
+
+Every computer has one service with a full copy of the data. They all sync with one **home hub**. That's usually on Cloudflare, but the service of any computer can be it.
 
 | Package | What it holds |
 | --- | --- |
@@ -17,7 +19,7 @@
 | `apps/server` | Hosts the backend on a computer, and adds what only a computer can do. |
 | `apps/worker` | Hosts the same backend on Cloudflare. |
 | `apps/web` | The interface, for the desktop app, a browser and a phone. |
-| `apps/desktop` | Electron: windows, tray, global shortcut. Runs `apps/server` in its own process. |
+| `apps/desktop` | Electron: windows, tray, global shortcut. Starts the service and shows it. |
 
 ## One backend, two hosts
 
@@ -37,15 +39,23 @@ Pictures and backups are in the object's own database, cut into parts because a 
 
 It's a Durable Object and not D1 because merging needs a transaction that reads and then writes, and because the object can hold the live sockets.
 
-## Who runs the server
+## The service
 
-One data folder has one server. `server.lock` sees to that, because two would both start the same T3 Code thread. It can be the desktop app's own, one in a terminal, or the one in the background.
+One data folder has one server, because two would both start the same T3 Code thread. Normally that's the **service**: `bin.mjs --background`, which listens on a socket and opens no port. `hub-server start`, `stop` and `status` handle it (`Service.ts`).
 
-- **In the background** (`Background.ts`) is the same program with `--background`. While another server has the lock it waits, and takes over when that one closes, on the same port. So turning it on never interrupts the hub you're using.
-- On Linux it's a systemd user service, on Windows an entry that starts the app with `--background`, which starts the server and closes. Each data folder has a service of its own, so a development hub can't replace the real one. A server that runs from its source can't be put in the background.
-- An AppImage's files exist only while it runs. `Program.ts` says how such a server is started again.
-- **The desktop app** (`Backend.ts`) uses a server that already runs, and starts its own if there is none or if it stops. `running.json` has a hash of the server and the web client: a background server from another version is replaced by the app's own, which then renews what starts at login.
-- **Other devices** come in through `Sharing.ts`. The server itself listens on this computer only; for each private address there is one more listener, which hands its requests to the server.
+- **Who starts it.** The desktop app runs `start`, which finds the service, replaces one of another version, or starts it. With "Keep running in the background" it starts at login, through systemd or Windows' `Run` key (`Background.ts`), and stays when you quit the app. Otherwise the app stops it on quit. You can also start a server by hand, without `--background`; that one has a port, and the app uses it as it is.
+- **How it's stopped.** `background.pid` has the service's process number. Anything else in it means "close". That works on Windows too, where a process can only be killed, and 0.3.4 and older already listen to it.
+- **The lock.** The service holds `service.lock`, which the system releases after a crash. It also holds `server.lock` and renews it every ten seconds, because 0.3.4 and older take one whose file is older than that. Remove this once nobody has those any more.
+- **The socket** is `hub.sock` in the data folder, which only you can open. A socket's path can't be much longer than 100 characters, so a deep folder gets one elsewhere. On Windows it's a named pipe with a random name. `running.json` says where it is.
+- **Proof.** Before the app or the command line sends the key, the service has to show that it has it (`/api/prove`). A pipe's name or a port could be taken by someone else.
+
+**The app's window** opens `http://127.0.0.1:4790`, as it always did, so what it keeps there stays. Nothing listens at that address: `transport.ts` answers it from the socket. Electron leaves out the `Origin` of such requests and lets any frame send them. So only a request that comes from our own page gets the cookie, which its referrer shows. WebSockets don't work there, so the window hears of changes from `/api/live-stream`.
+
+**Ports** are doors to the service (`Doors.ts`), and hand their requests to it. One on `127.0.0.1` is for your browser and for agents, while that's on. Those for other devices over plain HTTP can only be turned off. They go away in a later version, together with the notice in `Shell.tsx`.
+
+**Hosting for your other devices** goes through `tailscale serve` (`Tailnet.ts`), because browsers keep a page offline, copy and accept pictures only with HTTPS. Only root may give Tailscale a socket, so this opens the door on `127.0.0.1` too.
+
+An AppImage's files exist only while it runs. `Program.ts` says how such a server is started again.
 
 The first start (`Onboarding.tsx`, or `setup` in a terminal) sets these things through the same RPCs as Settings. It appears when the hub is empty, isn't connected and was never set up.
 
@@ -62,7 +72,7 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 `Updates.ts` in the desktop app uses `electron-updater`, which reads `latest.yml` or `latest-linux.yml` from the newest GitHub release and checks the download against the hash in it.
 
 - An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login.
-- The updater starts the new version before the old one has closed. So `main.ts` closes the server first, and `Updates.quit` gives up the lock that allows only one app.
+- The updater starts the new version before the old one has closed. So `main.ts` closes the app's side first, and on Windows the service too, whose files couldn't be replaced, and `Updates.quit` gives up the lock that allows only one app.
 - The background hub isn't updated by itself. The new app replaces it when it starts, as above.
 - The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
 - Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
@@ -74,6 +84,7 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 - `cloudflare.json` in the data folder has the token and which Worker it is. A new hub's key is saved there before anything is uploaded, so trying again after a failure goes on with the same hub.
 - Later uploads never send the key. If you changed it on Cloudflare, it stays changed.
 - It never overwrites a Worker it doesn't know. If the account already has a hub, it says so.
+- **Your own domain** (`Hosting.attach`) is a second address of the same Worker. The home hub keeps it and tells every computer in `ServerInfo`. They use it once the server there has proved that it has the key, and the `workers.dev` address otherwise. So that one stays in `sync.url`, and updates go by it.
 - `ServerInfo` has the version. When `Sync.ts` finds an older one there and this computer has the token, it uploads its own before it syncs. A newer one is never replaced. After a failure it waits half an hour.
 - `e2e/cloudflare.ts` plays Cloudflare in tests. It runs what was uploaded in Cloudflare's own runtime. It can't tell you when their API changes.
 
@@ -103,11 +114,27 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 **New fields.** A record without one of its fields is incomplete and stays hidden. So a field added later needs its value for older records in `laterFields` (`contracts/model.ts`); it's filled in when a record is read, and nothing has to be migrated.
 
-**Deleting** sets `deletedAt`. The nightly run removes such rows after 30 days.
+**Deleting** sets `deletedAt`. After 30 days the nightly run removes the texts and pictures, and after a year the rest. Until then the record says that it's gone. A computer that comes back after longer than that would bring its copy back.
+
+## Which hub it is
+
+An address doesn't say whose data is there. So each set of data has an id (`Identity.ts`), which every server with a copy of it has.
+
+- A hub makes one once it has data. An empty one takes the id of the first computer that connects, and a connected computer takes its home hub's.
+- `Pull` and `Push` say which hub the client has a copy of, and the server refuses another. Clients before 0.4.0 say nothing and are let in.
+- Connecting to a hub with other data asks: use that one, and set this computer's data aside (`Aside.ts`), or combine both. After combining, the old id still counts.
+- A browser that finds another hub at its address keeps its copy until you've decided what happens with the changes it never sent (`OtherHub.tsx`).
+- At another address of the same hub a computer reads and sends everything once, because each server counts its changes differently.
+
+## What only the home hub knows
+
+`Home.ts` keeps what can't be synced, because only one may decide it or because it's only true now: which machines are on, which of them may start a task, the hub's address, and shared links. A connected computer passes these questions on (`HomeLink.ts`). Without a connection there's no answer, and the interface says so.
+
+Don't add a new kind of record, or a new value for a known field, without a plan for older versions: one such record makes them refuse all of a page. New optional fields are fine.
 
 ## Syncing
 
-A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, then pulls everything after the cursor. The live socket carries only `{ head }`, which tells it when there's something to pull. A computer syncs with the cloud the same way, and marks which rows the cloud already has (`synced`).
+A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, then pulls everything after the cursor. The live socket carries only `{ head }`, which tells it when there's something to pull. `Push` answers how far the server was `before`, so a computer doesn't pull what it just sent. A computer syncs with the cloud the same way, and marks which rows the cloud already has (`synced`).
 
 `SCHEMA_VERSION` goes up when a field is added, or can have new values. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know. A client that's older than the server drops them too, for example a tab that stayed open during an update. So browsers and computers keep a cursor for each version, and a new version reads everything once.
 
@@ -115,7 +142,12 @@ A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, t
 
 The place `t3` means "in progress", whoever does it. Only a task with a `handoff` is T3 Code's; ask `isHandedOver`. What you start yourself has none, and the worker never looks at it.
 
-Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it. If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
+Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it.
+
+That holds also when a task moves to another machine while the first one is coming back. What you press at a computer itself (`from`) starts at once, also offline. For anything else the machine first claims the task at the home hub, which says yes to one machine only. Moving a task takes it back, unless it's claimed. Machines before 0.4.0 don't ask, so nothing can be taken from them.
+
+`deviceFor` chooses the machine: the project's usual one, the one you're at, then the latest with the folder. One that's off comes last.
+ If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
 
 `Shift A`, `Ctrl A` and `Alt Shift A`, which is both, write the same record with `worktree`, `until` or both, so they too work from a phone. Trying again asks for the same.
 
@@ -191,4 +223,6 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 - A route that needs the key gets `needsKey` from `Http.ts`. Only `/mcp` has `needsAgent` instead, which also takes an agent's token. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
+- **A shared document** (`Share.ts`) is a page at the hub's own address, where you're signed in. So it has no scripts, all HTML in it is shown as text, and `Content-Security-Policy: sandbox` makes it a site of its own. What it shows is worked out again for every request: the current text and the pictures in it. The service worker leaves `/s/` alone, or a shared page would become what the app starts with.
+- A computer never sends the key to an address it was told about before the server there has proved that it has it. The proof names the address, so a stranger's server can't pass on ours.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

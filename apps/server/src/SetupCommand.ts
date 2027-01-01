@@ -18,17 +18,17 @@ const ask = Effect.fnUntraced(function* (directory: string, usualPort: number) {
   const path = yield* Path.Path;
   const { endpoint, key: accessKey, running } = yield* Service.ensure(directory, usualPort);
   const at = "port" in endpoint ? `127.0.0.1:${endpoint.port}` : "localhost";
-  const hub = yield* RpcClient.make(HubRpcs).pipe(
-    Effect.provide(
-      RpcClient.layerProtocolHttp({
-        url: `http://${at}/api/rpc`,
-        transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(accessKey)),
-      }).pipe(
-        Layer.provide(RpcSerialization.layerJson),
-        Layer.provide(NodeHttpClient.layerUndiciOptions("port" in endpoint ? {} : { connect: { socketPath: endpoint.socketPath } })),
-      ),
+  // Built by itself, so that the connection stays open until the last answer.
+  const connection = yield* Layer.build(
+    RpcClient.layerProtocolHttp({
+      url: `http://${at}/api/rpc`,
+      transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(accessKey)),
+    }).pipe(
+      Layer.provide(RpcSerialization.layerJson),
+      Layer.provide(NodeHttpClient.layerUndiciOptions("port" in endpoint ? {} : { connect: { socketPath: endpoint.socketPath } })),
     ),
   );
+  const hub = yield* RpcClient.make(HubRpcs).pipe(Effect.provide(connection));
 
   const place = yield* Prompt.run(
     Prompt.Select({
