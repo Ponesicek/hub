@@ -75,6 +75,7 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 - An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login.
 - The updater starts the new version before the old one has closed. So `main.ts` closes the app's side first, and on Windows the service too, whose files couldn't be replaced, and `Updates.quit` gives up the lock that allows only one app.
 - The background hub isn't updated by itself. The new app replaces it when it starts, as above.
+- A hub from `install.sh` has no app, so it updates itself (`SelfUpdate.ts`). It follows the home hub's version (`Sync.homeVersions`): an older one would drop new fields, and a newer one couldn't sync. Each version has a folder in `~/.local/share/hub/versions`, and `current` leads to the one that's used. The service downloads the new one, waits until no task is being started, and runs `hub update`, which ends it. If the new one doesn't start, that goes back, and `skipped` keeps the service from trying it again.
 - The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
 - Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
 
