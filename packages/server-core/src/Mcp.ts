@@ -4,6 +4,7 @@ import { dayOf } from "@hub/domain/days";
 import { newId } from "@hub/domain/ids";
 import { labelProgress, labelsIn, labelsOf } from "@hub/domain/labels";
 import { documentsOf, homeId, isHome, isOwned, isPlan, nameOf, noteBody, noteVersions, planId, titleOf, type DocumentNode } from "@hub/domain/notes";
+import { isFromThread, readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import type { HubState, Rec } from "@hub/domain/state";
 import { bigOf, isBig, openSubTasks, placeOf, planOf, progressOf, subTasks } from "@hub/domain/tasks";
@@ -116,7 +117,7 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
     ...(task.date === null ? {} : { date: task.date }),
     ...(progress === undefined ? {} : { subTasks: progress }),
     ...(task.place === "t3" && task.handoff !== null ? { t3Code: task.handoff.problem ?? task.handoff.status } : {}),
-    ...(task.pullRequest === null ? {} : { pullRequest: task.pullRequest.url }),
+    ...(task.pullRequest === null ? {} : { pullRequest: { url: task.pullRequest.url, state: task.pullRequest.state } }),
   };
 };
 
@@ -219,6 +220,13 @@ const relocate = (state: HubState, task: Task, project: Project | undefined, par
   const big = taskIn(state, partOf);
   if (!Rules.fitsInto(state, task, big)) return refuse(`"${task.title}" can't be part of "${big.title}". There is one level of sub-tasks, and the big task has to be in a project.`);
   return Rules.putInto(state, task.id, big.id);
+};
+
+const linkPullRequest = (state: HubState, task: Task, address: string | null): Rules.Changes => {
+  const found = address === null ? null : readPullRequest(address);
+  if (found === undefined) return refuse(`"${address}" isn't a pull request on GitHub. It looks like https://github.com/owner/repository/pull/1.`);
+  if (isFromThread(task) && found?.url !== task.pullRequest?.url) return refuse(`T3 Code works on this task, and its pull request is ${task.pullRequest?.url}.`);
+  return Rules.linkPullRequest(state, task.id, found);
 };
 
 const writeDocument = (state: HubState, now: number, document: Document, text: string): Rules.Changes => {
@@ -327,7 +335,7 @@ const handlers = tools.toLayer(
           ];
         });
       },
-      update_task: ({ id, title, details, links, labels, documents, date, project, partOf }) =>
+      update_task: ({ id, title, details, links, labels, documents, date, project, partOf, pullRequest }) =>
         changeTask(id, (state, now) => {
           const task = taskIn(state, id);
           const target = project === undefined ? undefined : projectIn(state, project);
@@ -336,6 +344,7 @@ const handlers = tools.toLayer(
           const hasPlan = state.note.get(planId(id))?.deletedAt === null;
           return [
             ...relocate(state, task, target, partOf),
+            ...(pullRequest === undefined ? [] : linkPullRequest(state, task, pullRequest)),
             ...(details !== undefined && hasPlan ? writeDocument(state, now, documentIn(state, planId(id)), details) : []),
             ...Rules.editTask(id, {
               ...(title === undefined ? {} : { title: title.trim() }),

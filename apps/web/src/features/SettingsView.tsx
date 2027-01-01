@@ -162,13 +162,13 @@ const Updates = () => {
 
 const ThisComputer = () => {
   const [settings, setSettings] = useState<DeviceSettings | null>(null);
-  const [t3, setT3] = useState<string | null>(null);
+  const [found, setFound] = useState<string | null>(null);
   useEffect(() => {
     hub.call((rpc) => rpc.GetDeviceSettings()).then(setSettings).catch(sayProblem);
   }, []);
-  const checkT3 = () => {
-    setT3("Checking");
-    hub.call((rpc) => rpc.CheckT3()).then(({ version }) => setT3(`Found ${version}`)).catch((error: Error) => setT3(error.message));
+  const test = (answer: Promise<string>) => {
+    setFound("Checking");
+    answer.then(setFound).catch((error: Error) => setFound(error.message));
   };
   if (settings === null) return null;
   const field = (key: keyof DeviceSettings, label: string, hint?: string) => (
@@ -189,8 +189,9 @@ const ThisComputer = () => {
       {field("t3Command", "T3 Code command")}
       {field("t3Model", "Model for new projects in T3 Code", "For projects without a default model, as provider/model. For example claudeAgent/claude-opus-5-6.")}
       <div className="flex min-h-13 flex-wrap items-center justify-end gap-2 px-4 py-2.5">
-        {t3 !== null && <span role="status" className="mr-auto text-fg-3">{t3}</span>}
-        <Button variant="outline" onClick={checkT3}>Test T3 Code</Button>
+        {found !== null && <span role="status" className="mr-auto text-fg-3">{found}</span>}
+        <Button variant="outline" onClick={() => test(hub.call((rpc) => rpc.CheckT3()).then(({ version }) => `Found ${version}`))}>Test T3 Code</Button>
+        <Button variant="outline" onClick={() => test(hub.call((rpc) => rpc.CheckGitHub()).then(({ login }) => `Signed in to GitHub as ${login}`))}>Test GitHub</Button>
         <Button type="submit">Save</Button>
       </div>
     </form>

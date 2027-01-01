@@ -77,7 +77,7 @@ export const PullRequestLink = ({ pullRequest, long = false }: { readonly pullRe
 
 const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
   const devices = useHubState().device;
-  const { handoff, pullRequest } = task;
+  const { handoff } = task;
   if (handoff === null) return null;
   if (handoff.status === "failed") return <span className="shrink-0 text-xs text-destructive">Didn’t start</span>;
   if (handoff.status !== "started") {
@@ -87,21 +87,17 @@ const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
       </span>
     );
   }
+  if (handoff.threadUrl === null) return null;
   return (
-    <span className="flex shrink-0 items-center">
-      {pullRequest !== null && <PullRequestLink pullRequest={pullRequest} />}
-      {handoff.threadUrl !== null && (
-        <a
-          href={handoff.threadUrl}
-          target="_blank"
-          rel="noreferrer"
-          onClick={(event) => event.stopPropagation()}
-          className="flex h-6 items-center gap-0.5 rounded-md px-1.5 text-xs text-fg-2 hover:bg-selected hover:text-foreground max-sm:hidden"
-        >
-          Thread <ArrowUpRight size={13} strokeWidth={1.75} />
-        </a>
-      )}
-    </span>
+    <a
+      href={handoff.threadUrl}
+      target="_blank"
+      rel="noreferrer"
+      onClick={(event) => event.stopPropagation()}
+      className="flex h-6 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-xs text-fg-2 hover:bg-selected hover:text-foreground max-sm:hidden"
+    >
+      Thread <ArrowUpRight size={13} strokeWidth={1.75} />
+    </a>
   );
 };
 
@@ -169,6 +165,7 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
         </span>
       )}
       {note !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{note}</span>}
+      {task.pullRequest !== null && !isOver && <PullRequestLink pullRequest={task.pullRequest} />}
       {task.place === "t3" && <HandoffNote task={task} />}
       {labels}
       {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}

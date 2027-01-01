@@ -15,7 +15,7 @@ import { Button } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { chooseProject, dialog, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
+import { chooseProject, dialog, handOver, linkPullRequest, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
 import { settleCursor } from "../ui/cursor.ts";
 import { exactDay, nextMondayAfter } from "../ui/format.ts";
@@ -216,6 +216,28 @@ const SplitDialog = ({ taskId }: Extract<DialogState, { type: "split" }>) => {
   );
 };
 
+const PullRequestDialog = ({ taskId }: Extract<DialogState, { type: "pull-request" }>) => {
+  const task = useHubState().task.get(taskId);
+  if (task === undefined) return null;
+  return (
+    <Modal onClose={close} title="Link a pull request">
+      <form
+        className="grid gap-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (linkPullRequest(task, String(new FormData(event.currentTarget).get("url") ?? ""))) close();
+        }}
+      >
+        <Field label="Address on GitHub" name="url" required inputMode="url" placeholder="https://github.com/you/project/pull/1" hint="While the task is in progress, merging finishes it." />
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={close}>Cancel</Button>
+          <Button type="submit">Link</Button>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
 const DayChoices = ({ onPick, more }: { readonly onPick: (day: string | null) => void; readonly more?: { readonly label: string; readonly day: string | null } | undefined }) => {
   const today = useToday();
   const [text, setText] = useState("");
@@ -327,6 +349,8 @@ export const Dialogs = () => {
       return <LabelDialog {...current} onClose={close} />;
     case "add-document":
       return <AddDocumentDialog {...current} onClose={close} />;
+    case "pull-request":
+      return <PullRequestDialog {...current} />;
     case "link":
       return <LinkDialog {...current} onClose={close} />;
     case undefined:

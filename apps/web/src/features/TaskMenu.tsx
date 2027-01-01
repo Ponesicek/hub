@@ -47,7 +47,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       { title: "Add a document", icon: <FilePlus />, run: () => dialog.set({ type: "add-document", taskId: task.id }) },
       ...(isOver ? [] : [key("date", <Calendar />, () => dialog.set({ type: "date", taskId: task.id }), task.date === null ? "Set a date" : "Change the date")]),
       ...(handoff?.threadUrl == null ? [] : [link("Open thread", <ArrowUpRight />, handoff.threadUrl)]),
-      ...(pullRequest === null ? [] : [link(`Open pull request #${pullRequest.number}`, <GitPullRequest />, pullRequest.url)]),
+      ...(pullRequest === null ? (isOver ? [] : [{ title: "Link a pull request", icon: <GitPullRequest />, run: () => dialog.set({ type: "pull-request", taskId: task.id }) }]) : [link(`Open pull request #${pullRequest.number}`, <GitPullRequest />, pullRequest.url)]),
       { ...key("remove", <Trash2 />, () => { openTask(undefined); remove(task); }), starts: true, deletes: true },
     ];
   };
