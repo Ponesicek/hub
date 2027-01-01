@@ -20,6 +20,7 @@ import { startAdding } from "./AddLine.tsx";
 import { Backlinks } from "./Backlinks.tsx";
 import { Plan, SubTasks } from "./BigTask.tsx";
 import { TaskLabels } from "./Labels.tsx";
+import { TaskPlanned } from "./Planned.tsx";
 import { TaskPriority } from "./Priority.tsx";
 import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
@@ -137,6 +138,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
               <Calendar className="text-fg-3" /> {task.date === null ? <span className="text-fg-4">Set a date</span> : dayLabel(task.date, today)}
             </Button>
           </Property>
+          <TaskPlanned task={task} />
           <T3Properties task={task} />
           <TaskPullRequest task={task} />
           <WrittenIn task={task} />

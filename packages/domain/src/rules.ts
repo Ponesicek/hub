@@ -1,14 +1,14 @@
-import type { Change, Handoff, Label, Models, Priority, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
+import type { Change, Handoff, Label, Models, Period, Priority, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
 import { SETTINGS_ID } from "@hub/contracts/model";
 
 import { parseCapture } from "./capture.ts";
-import { addDays, dayOf } from "./days.ts";
+import { addDays, dayOf, daysBetween } from "./days.ts";
 import { newId } from "./ids.ts";
 import { homeId, noteVersions, pagesInside, planId } from "./notes.ts";
 import { byOrder, orderAll, orderAt, orderAtEnd, orderAtStart, orderBetween } from "./order.ts";
 import { sortOf, sortTasks } from "./sorts.ts";
 import type { HubState, Rec } from "./state.ts";
-import { bigOf, isBig, isHandedOver, openSubTasks, placeOf, subTasks } from "./tasks.ts";
+import { bigOf, isBig, isHandedOver, openSubTasks, placeOf, plannedOf, plannedParts, subTasks } from "./tasks.ts";
 
 /**
  * Every action the hub knows, as pure functions from the state to a list of changes. The browser
@@ -104,6 +104,7 @@ export const createTask = (state: HubState, input: NewTask, now: number, id = ne
       order: orderAtEnd(projectId === null ? [] : nextTasks(state, projectId)),
       date: null,
       remindedFor: null,
+      planned: null,
       todaySince: forToday ? big.todaySince : null,
       todayOrder: forToday ? big.todayOrder : null,
       priority: input.priority ?? null,
@@ -244,8 +245,19 @@ export const complete = (state: HubState, id: string, now: number): Changes =>
 
 export const editTask = (
   id: string,
-  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "labelIds" | "priority" | "date">>,
+  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "labelIds" | "priority" | "date" | "planned">>,
 ): Changes => [task(id, fields)];
+
+/** Plans a task for other days. A big task that goes by its sub-tasks takes them along, and keeps its length. */
+export const planTask = (state: HubState, id: string, planned: Period | null): Changes => {
+  const item = state.task.get(id);
+  const before = item === undefined ? undefined : plannedOf(state, item);
+  const parts = plannedParts(state, id);
+  if (parts.length === 0) return before?.from === planned?.from && before?.until === planned?.until ? [] : [task(id, { planned })];
+  if (planned === null || before === undefined || before.from === planned.from) return [];
+  const days = daysBetween(before.from, planned.from);
+  return parts.flatMap((part) => (part.planned === null ? [] : [task(part.id, { planned: { from: addDays(part.planned.from, days), until: addDays(part.planned.until, days) } })]));
+};
 
 export const snooze = (id: string, date: string): Changes => [task(id, { date })];
 export const keep = (id: string, now: number): Changes => [task(id, { keptAt: now })];

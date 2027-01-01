@@ -107,6 +107,8 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 - Its plan is the document `plan:<task id>`, which starts from the task's details and replaces them. A line of it that becomes a task becomes a part.
 - Finishing, deleting or moving it to another project does the same to its parts. When the last part is done the hub only asks; "Not yet" is saved in `keptAt`.
 
+**Planned days** are `planned` on a task, one field with both days, so that two devices can't make a period that ends before it starts. Ask `plannedOf` (`domain/tasks.ts`): a big task goes by its planned sub-tasks, and its own days only count while it has none. `planTask` moves all of them. `date` is something else, a reminder, which goes away when the task moves to Today.
+
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.
 
 **Order.** A task has an `order` in its project or big task, and a `todayOrder` in Today. They're apart because positions of different projects can't be compared. A project's `sort` says what its Next list goes by. Ask `nextUp` or `sortTasks` (`domain/sorts.ts`) and not `order` for what comes first; your own order is kept and decides between equals. A sub-task goes by its big task, so sorting never changes the steps of a plan.
@@ -215,6 +217,7 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 - The innermost place wins: an open dialog or menu turns off all keys outside it, a page's keys (scope `page`) win over the hub's own in `Shell.tsx`.
 - `ui/cursor.ts` knows where you are. A list takes part when its rows have `data-row`. Task keys act on the open task, or else on the row with the focus. Pointing at a row gives it the focus, so a key always acts on the row it’s shown on.
 - `features/Board.tsx` shows a project's tasks in columns, and `tasksByColumn` (`domain/board.ts`) says what's in them, for the list as well. Dropping a card does what the keys do (`moveToColumn`), in one step to undo. An element with `data-column` keeps `j` and `k` inside it. The board has a key scope of its own, because `h` and `l` mean something else elsewhere.
+- `features/Gantt.tsx` shows when a project's tasks are planned, and `ganttOf` (`domain/gantt.ts`) says what's in it. All of it is one element that scrolls both ways, with the titles and the time line sticky in it. A drag stays in its row until you let go, and is then one change to undo. The chart has a key scope of its own too.
 - `ui/arrange.ts` knows which lists on the page can be put in another order. Show one with `SortableTasks`, and dragging, the keys and the menu all work.
 - `features/TaskMenu.tsx` lists once what you can do with a task. The right-click menu and the search box both show it, so a new action goes there.
 - Holding a key repeats only movement. A key that doesn't continue a sequence cancels it and does nothing else.

@@ -151,6 +151,9 @@ const label = (id: string, name: string, color: "violet" | "sky" | "gold", inDay
 label("friends", "Demo for friends", "violet", 45, ["second", "save", "done1"]);
 label("version1", "Version 1.0", "sky", null, ["torch"]);
 label("art", "Art", "gold", null, ["torch", "done1"]);
+for (const [task, from, until] of [["done1", -12, -7], ["map", -6, -3], ["walls", -4, -1], ["bats", -1, 4], ["sprite", 3, 6], ["door", 7, 9], ["save", 10, 13], ["photos", -5, -2], ["search", 2, 9]] as const) {
+  act(Rules.planTask(state(), task, { from: dayOf(now + from * DAY_MS), until: dayOf(now + until * DAY_MS) }));
+}
 act(Rules.createLink(state(), "cave", { url: "https://freesound.org", title: "Sounds we may use" }, now));
 act(Rules.createLink(state(), "cave", { url: "https://www.redblobgames.com/articles/visibility/", title: "" }, now));
 act(Rules.editTask("torch", { documentIds: ["lantern"] }));

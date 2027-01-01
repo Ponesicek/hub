@@ -6,13 +6,14 @@ import { parseCapture, parsePrompt, suggestProject } from "./capture.ts";
 import { makeClock } from "./clock.ts";
 import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
+import { ganttOf } from "./gantt.ts";
 import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
 import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
 import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "./state.ts";
-import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, planOf, progressOf, subTasks } from "./tasks.ts";
+import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, plannedOf, planOf, progressOf, subTasks } from "./tasks.ts";
 import { activityOf, binView, inboxView, search, todayView, weeklyWork } from "./views.ts";
 
 const NOW = new Date(2026, 11, 30, 12).getTime();
@@ -398,6 +399,44 @@ describe("big tasks", () => {
     const at = makeClock("old").next(NOW);
     const clocks = Object.fromEntries(Object.keys(fields).map((name) => [name, at]));
     expect(applyDeltas(emptyReplica, [{ kind: "task", id: "a", fields, clocks }]).state.task.get("a")?.parentId).toBeNull();
+  });
+});
+
+describe("the Gantt chart", () => {
+  const days = (from: number, until = from) => ({ from: addDays(today, from), until: addDays(today, until) });
+  const ids = (lines: ReadonlyArray<{ readonly task: { readonly id: string } }>) => lines.map((line) => line.task.id);
+
+  it("has what starts first on top, then what isn't planned, and only planned tasks of what's done", () => {
+    const hub = withTasks("a", "b", "c", "d", "e");
+    expect(ganttOf(hub.state, "cave")).toMatchObject({ planned: [], unplanned: [{ task: { id: "a" } }, {}, {}, {}, {}] });
+    hub.act([...Rules.planTask(hub.state, "b", days(3, 5)), ...Rules.planTask(hub.state, "d", days(-2, 9)), ...Rules.planTask(hub.state, "e", days(3))]);
+    for (const id of ["a", "d"]) hub.act(Rules.complete(hub.state, id, NOW));
+    const { planned, unplanned } = ganttOf(hub.state, "cave");
+    expect(ids(planned)).toEqual(["d", "e", "b"]);
+    expect(ids(unplanned)).toEqual(["c"]);
+    hub.act(Rules.planTask(hub.state, "b", null));
+    expect(ids(ganttOf(hub.state, "cave").unplanned)).toEqual(["b", "c"]);
+  });
+
+  it("goes by the sub-tasks of a big task, and moves all of them along", () => {
+    const hub = withTasks("big");
+    for (const id of ["one", "two", "three"]) hub.act(Rules.createTask(hub.state, { title: id, parentId: "big" }, NOW, id));
+    const planned = (id: string) => plannedOf(hub.state, hub.task(id));
+    hub.act(Rules.planTask(hub.state, "big", days(1, 20)));
+    expect(planned("big")).toEqual(days(1, 20));
+    hub.act([...Rules.planTask(hub.state, "two", days(0, 2)), ...Rules.planTask(hub.state, "one", days(4, 7))]);
+    expect(planned("big")).toEqual(days(0, 7));
+    expect(ids(ganttOf(hub.state, "cave").planned[0]?.parts ?? [])).toEqual(["one", "two", "three"]);
+    hub.act(Rules.planTask(hub.state, "big", days(10, 11)));
+    expect([planned("big"), planned("one"), planned("two"), planned("three")]).toEqual([days(10, 17), days(14, 17), days(10, 12), undefined]);
+    hub.act(Rules.complete(hub.state, "two", NOW));
+    expect(planned("big")).toEqual(days(10, 17));
+  });
+
+  it("leaves out days that can't be right", () => {
+    const hub = withTasks("a", "b");
+    hub.act([...Rules.editTask("a", { planned: days(3, 1) }), ...Rules.editTask("b", { planned: { from: "2027-01-01", until: "2027-99-99" } })]);
+    expect(ids(ganttOf(hub.state, "cave").unplanned)).toEqual(["a", "b"]);
   });
 });
 

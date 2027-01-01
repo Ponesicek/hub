@@ -23,6 +23,7 @@ import { focusEditor } from "./DocumentBody.tsx";
 import { TaskLabels } from "./Labels.tsx";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 import { Pictures } from "./Pictures.tsx";
+import { TaskPlanned } from "./Planned.tsx";
 import { TaskPriority } from "./Priority.tsx";
 import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, WrittenIn } from "./TaskFacts.tsx";
 import { TaskLinks } from "./TaskFields.tsx";
@@ -97,6 +98,7 @@ export const TaskPage = ({ taskId }: { readonly taskId: string }) => {
               <Button variant="ghost" className="-ml-2 px-2 font-normal" onClick={() => dialog.set({ type: "date", taskId })}>{dayLabel(task.date, today)}</Button>
             </Property>
           )}
+          {!readOnly && <TaskPlanned task={task} />}
           <WrittenIn task={task} />
           {task.documentIds.length > 0 && <TaskDocuments task={task} />}
         </dl>

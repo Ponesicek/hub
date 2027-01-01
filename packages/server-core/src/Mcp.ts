@@ -1,4 +1,4 @@
-import { kinds, type Kind } from "@hub/contracts/model";
+import { kinds, type Kind, type Period } from "@hub/contracts/model";
 import { openProjects } from "@hub/domain/capture";
 import { dayOf } from "@hub/domain/days";
 import { newId } from "@hub/domain/ids";
@@ -8,7 +8,7 @@ import { isFromThread, readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { sortOf, sortTasks } from "@hub/domain/sorts";
 import type { HubState, Rec } from "@hub/domain/state";
-import { bigOf, isBig, openSubTasks, placeOf, planOf, progressOf, subTasks } from "@hub/domain/tasks";
+import { bigOf, isBig, isPeriod, openSubTasks, placeOf, plannedOf, plannedParts, planOf, progressOf, subTasks } from "@hub/domain/tasks";
 import { activityOf, freeColor, inboxView, search, taskAttachments, visibleProjects } from "@hub/domain/views";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -78,6 +78,13 @@ interface Document {
   readonly text: string;
 }
 
+/** When the agent plans a task for, which the chart has to be able to show. */
+const planFor = (state: HubState, id: string, planned: Period | null): Rules.Changes => {
+  if (planned !== null && !isPeriod(planned)) return refuse("planned needs two days that exist, and until can't be before from.");
+  if (plannedParts(state, id).length > 0) return refuse("This task goes by its sub-tasks, which are planned themselves. Plan those instead.");
+  return Rules.editTask(id, { planned });
+};
+
 /** A document, or the page of a project or a task, which may not exist yet but can be written. */
 const documentIn = (state: HubState, id: string): Document => {
   const note = state.note.get(id);
@@ -108,6 +115,7 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
   const big = bigOf(state, task);
   const labels = labelsOf(state, task).map((label) => label.name);
   const progress = progressOf(state, task.id);
+  const planned = plannedOf(state, task);
   return {
     id: task.id,
     title: task.title,
@@ -117,6 +125,7 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
     ...(labels.length === 0 ? {} : { labels }),
     ...(task.priority === null ? {} : { priority: task.priority }),
     ...(task.date === null ? {} : { date: task.date }),
+    ...(planned === undefined ? {} : { planned }),
     ...(progress === undefined ? {} : { subTasks: progress }),
     ...(task.place === "t3" && task.handoff !== null ? { t3Code: task.handoff.problem ?? task.handoff.status } : {}),
     ...(task.pullRequest === null ? {} : { pullRequest: { url: task.pullRequest.url, state: task.pullRequest.state } }),
@@ -307,7 +316,7 @@ const handlers = tools.toLayer(
           }),
         })),
 
-      create_task: ({ title, project, partOf, details, links, labels, documents, priority, date }) => {
+      create_task: ({ title, project, partOf, details, links, labels, documents, priority, date, planned }) => {
         const id = newId();
         return changeTask(id, (state, now) => {
           const big = partOf === undefined ? undefined : taskIn(state, partOf);
@@ -335,10 +344,11 @@ const handlers = tools.toLayer(
               id,
             ),
             ...(date === undefined ? [] : Rules.editTask(id, { date })),
+            ...(planned === undefined ? [] : planFor(state, id, planned)),
           ];
         });
       },
-      update_task: ({ id, title, details, links, labels, documents, priority, date, project, partOf, pullRequest }) =>
+      update_task: ({ id, title, details, links, labels, documents, priority, date, planned, project, partOf, pullRequest }) =>
         changeTask(id, (state, now) => {
           const task = taskIn(state, id);
           const target = project === undefined ? undefined : projectIn(state, project);
@@ -358,6 +368,7 @@ const handlers = tools.toLayer(
               ...(priority === undefined ? {} : { priority }),
               ...(date === undefined ? {} : { date }),
             }),
+            ...(planned === undefined ? [] : planFor(state, id, planned)),
           ];
         }),
       move_task: ({ id, place, swapWith }) => changeTask(id, (state, now) => moveTask(state, now, id, place, swapWith)),

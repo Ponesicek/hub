@@ -3,7 +3,7 @@ import { labelsOf } from "./labels.ts";
 import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, planId, titleOf, type DocumentNode } from "./notes.ts";
 import { liveTasks, projectLinks } from "./rules.ts";
 import type { HubState } from "./state.ts";
-import { bigOf, placeOf, plainPlan } from "./tasks.ts";
+import { bigOf, placeOf, plainPlan, plannedOf } from "./tasks.ts";
 import { visibleProjects } from "./views.ts";
 
 /** Quotes a cell. The apostrophe stops spreadsheets from running text that starts like a formula. */
@@ -53,7 +53,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
   };
   const taskTable = (projectId: string | null) =>
     [
-      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels", "Priority"],
+      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels", "Priority", "Planned from", "Planned until"],
       ...liveTasks(state)
         .filter((task) => task.projectId === projectId)
         .map((task) => [
@@ -69,6 +69,8 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
           bigOf(state, task)?.title ?? "",
           labelsOf(state, task).map((label) => label.name).join(", "),
           task.priority ?? "",
+          plannedOf(state, task)?.from ?? "",
+          plannedOf(state, task)?.until ?? "",
         ]),
     ]
       .map((row) => row.map(cell).join(","))

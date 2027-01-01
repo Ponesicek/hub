@@ -1,3 +1,4 @@
+import type { Period } from "@hub/contracts/model";
 import { daysBetween, weekday } from "@hub/domain/days";
 
 const parse = (day: string) => new Date(`${day}T12:00:00`);
@@ -28,8 +29,19 @@ export const dayLabel = (day: string, today: string): string => {
   return words.charAt(0).toUpperCase() + words.slice(1);
 };
 
+const isNear = (day: string, today: string): boolean => Math.abs(daysBetween(today, day)) < 300;
+
 /** For a day you work towards. The year only shows when the day and month could mean another one. */
-export const goalDay = (day: string, today: string): string => (Math.abs(daysBetween(today, day)) < 300 ? (day === today ? "Today" : short.format(parse(day))) : withYear.format(parse(day)));
+export const goalDay = (day: string, today: string): string => (isNear(day, today) ? (day === today ? "Today" : short.format(parse(day))) : withYear.format(parse(day)));
+
+/** The days of a plan, such as `3 – 9 Jan`. The year shows when it does for a single day you work towards. */
+export const daysLabel = ({ from, until }: Period, today: string): string =>
+  ([from, until].every((day) => isNear(day, today)) ? short : withYear).formatRange(parse(from), parse(until));
+
+const month = new Intl.DateTimeFormat(undefined, { month: "short" });
+const monthAndYear = new Intl.DateTimeFormat(undefined, { month: "long", year: "numeric" });
+export const monthName = (day: string): string => month.format(parse(day));
+export const monthWithYear = (day: string): string => monthAndYear.format(parse(day));
 
 export const clockTime = (at: number): string => time.format(at);
 
