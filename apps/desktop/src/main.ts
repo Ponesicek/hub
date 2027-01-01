@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import * as Backend from "./Backend.ts";
 import * as Desktop from "./Desktop.ts";
+import { installDesktopEntry } from "./desktopEntry.ts";
 import * as Preferences from "./Preferences.ts";
 import * as Updates from "./Updates.ts";
 import * as Windows from "./Windows.ts";
@@ -75,5 +76,7 @@ const startBackground = () => {
 };
 
 if (process.argv.includes("--background")) startBackground();
-else if (app.requestSingleInstanceLock()) void start();
-else app.quit();
+else if (app.requestSingleInstanceLock()) {
+  installDesktopEntry();
+  void start();
+} else app.quit();
