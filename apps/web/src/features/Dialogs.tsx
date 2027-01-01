@@ -25,6 +25,7 @@ import { CaptureDialog } from "./CaptureBox.tsx";
 import { AddDocumentDialog, LinkDialog, MoveDocumentDialog } from "./DocumentDialogs.tsx";
 import { IntoDialog } from "./IntoDialog.tsx";
 import { LabelDialog, LabelsDialog } from "./Labels.tsx";
+import { PriorityDialog } from "./Priority.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
 const close = () => {
@@ -343,6 +344,8 @@ export const Dialogs = () => {
       return <MoveDocumentDialog {...current} onClose={close} />;
     case "into":
       return <IntoDialog {...current} onClose={close} />;
+    case "priority":
+      return <PriorityDialog {...current} onClose={close} />;
     case "labels":
       return <LabelsDialog {...current} onClose={close} />;
     case "label":

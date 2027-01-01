@@ -20,6 +20,7 @@ import { startAdding } from "./AddLine.tsx";
 import { Backlinks } from "./Backlinks.tsx";
 import { Plan, SubTasks } from "./BigTask.tsx";
 import { TaskLabels } from "./Labels.tsx";
+import { TaskPriority } from "./Priority.tsx";
 import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
@@ -129,6 +130,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
               <Button variant="ghost" className={value} onClick={() => open(big.id)}><TaskIcon task={big} /> <span className="truncate">{big.title}</span></Button>
             </Property>
           )}
+          <TaskPriority task={task} />
           <TaskLabels task={task} />
           <Property label="Reminder">
             <Button variant="ghost" className={value} onClick={() => dialog.set({ type: "date", taskId: task.id })}>

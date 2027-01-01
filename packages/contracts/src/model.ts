@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -37,6 +37,10 @@ export type ProjectColor = typeof ProjectColor.Type;
 export const ProjectStatus = Schema.Literals(["active", "paused", "dropped"]);
 export type ProjectStatus = typeof ProjectStatus.Type;
 
+/** What decides the order of a project's Next list. `manual` is the order you put the tasks in. */
+export const TaskSort = Schema.Literals(["manual", "priority", "date", "newest"]);
+export type TaskSort = typeof TaskSort.Type;
+
 export const Project = Schema.Struct({
   name: Name,
   color: ProjectColor,
@@ -52,6 +56,7 @@ export const Project = Schema.Struct({
   /** When the "this project went quiet" question was last answered. */
   quietAnsweredAt: Schema.NullOr(Instant),
   order: Schema.String,
+  sort: TaskSort,
   createdAt: Instant,
   deletedAt: Schema.NullOr(Instant),
 });
@@ -91,6 +96,10 @@ export const PullRequest = Schema.Struct({
 });
 export type PullRequest = typeof PullRequest.Type;
 
+/** The most important one first. */
+export const Priority = Schema.Literals(["urgent", "high", "medium", "low"]);
+export type Priority = typeof Priority.Type;
+
 export const Task = Schema.Struct({
   title: Name,
   details: Text,
@@ -101,11 +110,15 @@ export const Task = Schema.Struct({
   parentId: Schema.NullOr(Id),
   /** Position within its list. Fractional, so moving one task changes only that task. */
   order: Schema.String,
+  /** Null is a task you gave none, which counts as less than low. */
+  priority: Schema.NullOr(Priority),
   /** In the Inbox this hides the task until then. Elsewhere it is a reminder. */
   date: Schema.NullOr(Day),
   /** The date we last reminded about, so a reminder fires once across devices. */
   remindedFor: Schema.NullOr(Day),
   todaySince: Schema.NullOr(Day),
+  /** Position within Today. Another one than `order`, because Today mixes lists that know nothing of each other. */
+  todayOrder: Schema.NullOr(Schema.String),
   /** When "do you still want this?" was last answered with yes. */
   keptAt: Schema.NullOr(Instant),
   /** The document whose line became this task. */
@@ -255,7 +268,8 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  * complete without them; every other field has to be there.
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
-  task: { documentIds: [], labelIds: [], parentId: null },
+  project: { sort: "manual" },
+  task: { documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
   note: { parentId: null, taskId: null, template: false },
   attachment: { noteId: null },
   settings: { goesUntil: "merged" },

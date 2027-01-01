@@ -121,6 +121,12 @@ export const keepCursor = (action: () => void): void => {
   });
 };
 
+/** Moves a row in its list, and scrolls along with it. */
+export const followRow = (id: string, move: () => void): void => {
+  move();
+  requestAnimationFrame(() => rows().find((row) => row.dataset["row"] === id)?.scrollIntoView({ block: "nearest" }));
+};
+
 /** The same after a menu or the search box, which give the focus back only once they have closed. */
 export const settleCursor = (): void => {
   const until = performance.now() + 400;

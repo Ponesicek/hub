@@ -5,13 +5,14 @@ import * as Rules from "@hub/domain/rules";
 import { mayBeFinished, openSubTasks, progressOf } from "@hub/domain/tasks";
 import { taskAttachments, type TaskRec } from "@hub/domain/views";
 import { ChevronRight, GripVertical } from "lucide-react";
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { finish } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
+import { useArrangeable } from "../ui/arrange.ts";
 import { makeCell } from "../ui/store.ts";
 import { LabelChips } from "./Labels.tsx";
 import { RowQuestion, TaskRow } from "./TaskRow.tsx";
@@ -49,6 +50,8 @@ export const useFinishQuestion = (task: TaskRec | undefined) => {
       }
     : undefined;
 };
+
+const moveTo = (tasks: ReadonlyArray<TaskRec>, id: string, to: number): void => hub.act(Rules.reorder(tasks, id, to), "Moved a task");
 
 interface TaskLineProps {
   readonly task: TaskRec;
@@ -90,13 +93,21 @@ export const TaskLine = ({ task, handle, actions = true }: TaskLineProps) => {
           )
         }
       />
-      {!isFolded && open.map((sub) => <TaskRow key={sub.id} task={sub} pictures={picturesOf(sub.id)} actions={actions} inside />)}
+      {!isFolded && (actions ? (
+        <SortableTasks tasks={open} onMove={(id, to) => moveTo(open, id, to)}>
+          {(sub, subHandle) => <TaskRow task={sub} pictures={picturesOf(sub.id)} handle={subHandle} inside />}
+        </SortableTasks>
+      ) : (
+        open.map((sub) => <TaskRow key={sub.id} task={sub} pictures={picturesOf(sub.id)} actions={false} inside />)
+      ))}
       {question !== undefined && actions && <RowQuestion actions={question.actions}>{question.text}</RowQuestion>}
     </div>
   );
 };
 
-const SortableTask = ({ task }: { readonly task: TaskRec }) => {
+type RenderTask = (task: TaskRec, handle?: ReactNode) => ReactNode;
+
+const SortableTask = ({ task, children }: { readonly task: TaskRec; readonly children: RenderTask }) => {
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: task.id });
   return (
     <div
@@ -104,45 +115,59 @@ const SortableTask = ({ task }: { readonly task: TaskRec }) => {
       style={{ transform: CSS.Translate.toString(transform), transition }}
       className={isDragging ? "relative z-20 mx-2 rounded-md bg-popover shadow-popover [&_[data-row]]:mx-0" : ""}
     >
-      <TaskLine
-        task={task}
-        handle={
-          <button
-            type="button"
-            {...attributes}
-            {...listeners}
-            tabIndex={-1}
-            aria-label={`Move ${task.title}`}
-            onClick={(event) => event.stopPropagation()}
-            className="absolute -left-1.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
-          >
-            <GripVertical size={13} />
-          </button>
-        }
-      />
+      {children(
+        task,
+        <button
+          type="button"
+          {...attributes}
+          {...listeners}
+          tabIndex={-1}
+          aria-label={`Move ${task.title}`}
+          onClick={(event) => event.stopPropagation()}
+          className="absolute -left-1.5 grid h-full w-4 cursor-grab touch-none place-items-center text-fg-4 opacity-0 group-hover:opacity-100 pointer-coarse:hidden"
+        >
+          <GripVertical size={13} />
+        </button>,
+      )}
     </div>
   );
 };
 
-/** Tasks you can drag into another order. */
-export const TaskList = ({ tasks }: { readonly tasks: ReadonlyArray<TaskRec> }) => {
+interface SortableTasksProps {
+  readonly tasks: ReadonlyArray<TaskRec>;
+  /** Puts a task at a place in the list, counted without the task itself. */
+  readonly onMove: (id: string, to: number) => void;
+  /** Why you can't put them in another order right now. */
+  readonly fixed?: string | undefined;
+  readonly children: RenderTask;
+}
+
+/** Tasks you can put in another order, by dragging them or with the keys. */
+export const SortableTasks = ({ tasks, onMove, fixed, children }: SortableTasksProps) => {
+  const ids = tasks.map((task) => task.id);
+  useArrangeable({ ids, move: onMove, fixed });
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 4 } }),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   );
+  if (fixed !== undefined) return tasks.map((task) => <Fragment key={task.id}>{children(task)}</Fragment>);
   const onDragEnd = ({ active, over }: DragEndEvent) => {
     if (over === null || active.id === over.id) return;
-    const from = tasks.findIndex((task) => task.id === active.id);
-    const to = tasks.findIndex((task) => task.id === over.id);
-    if (from === -1 || to === -1) return;
-    const [before, after] = from < to ? [tasks[to], tasks[to + 1]] : [tasks[to - 1], tasks[to]];
-    hub.act(Rules.reorder(String(active.id), before?.order ?? null, after?.order ?? null), "Moved a task");
+    const to = ids.indexOf(String(over.id));
+    if (to !== -1) onMove(String(active.id), to);
   };
   return (
     <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-      <SortableContext items={tasks.map((task) => task.id)} strategy={verticalListSortingStrategy}>
-        {tasks.map((task) => <SortableTask key={task.id} task={task} />)}
+      <SortableContext items={ids} strategy={verticalListSortingStrategy}>
+        {tasks.map((task) => <SortableTask key={task.id} task={task}>{children}</SortableTask>)}
       </SortableContext>
     </DndContext>
   );
 };
+
+/** The tasks of a project or a big task, which you can put in another order. */
+export const TaskList = ({ tasks, fixed }: { readonly tasks: ReadonlyArray<TaskRec>; readonly fixed?: string | undefined }) => (
+  <SortableTasks tasks={tasks} fixed={fixed} onMove={(id, to) => moveTo(tasks, id, to)}>
+    {(task, handle) => <TaskLine task={task} handle={handle} />}
+  </SortableTasks>
+);

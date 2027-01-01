@@ -6,6 +6,7 @@ import { labelProgress, labelsIn, labelsOf } from "@hub/domain/labels";
 import { documentsOf, homeId, isHome, isOwned, isPlan, nameOf, noteBody, noteVersions, planId, titleOf, type DocumentNode } from "@hub/domain/notes";
 import { isFromThread, readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
+import { sortOf, sortTasks } from "@hub/domain/sorts";
 import type { HubState, Rec } from "@hub/domain/state";
 import { bigOf, isBig, openSubTasks, placeOf, planOf, progressOf, subTasks } from "@hub/domain/tasks";
 import { activityOf, freeColor, inboxView, search, taskAttachments, visibleProjects } from "@hub/domain/views";
@@ -114,6 +115,7 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
     ...projectName(state, task.projectId),
     ...(big === undefined ? {} : { partOf: { id: big.id, title: big.title } }),
     ...(labels.length === 0 ? {} : { labels }),
+    ...(task.priority === null ? {} : { priority: task.priority }),
     ...(task.date === null ? {} : { date: task.date }),
     ...(progress === undefined ? {} : { subTasks: progress }),
     ...(task.place === "t3" && task.handoff !== null ? { t3Code: task.handoff.problem ?? task.handoff.status } : {}),
@@ -188,7 +190,7 @@ const listTasks = (
   if (place === "today") return Rules.todayTasks(state).filter(fits);
   if (place === "inbox") return inboxView(state, today).tasks.filter(fits);
   const found = Rules.liveTasks(state).filter((task) => fits(task) && (place === undefined ? placeOf(state, task) !== "done" : placeName(placeOf(state, task)) === place));
-  return place === "done" ? [...found].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : found;
+  return place === "done" ? [...found].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : projectId === undefined ? found : sortTasks(state, found, sortOf(state, projectId));
 };
 
 // ---- What the agent changes ---------------------------------------------------------------------
@@ -305,7 +307,7 @@ const handlers = tools.toLayer(
           }),
         })),
 
-      create_task: ({ title, project, partOf, details, links, labels, documents, date }) => {
+      create_task: ({ title, project, partOf, details, links, labels, documents, priority, date }) => {
         const id = newId();
         return changeTask(id, (state, now) => {
           const big = partOf === undefined ? undefined : taskIn(state, partOf);
@@ -327,6 +329,7 @@ const handlers = tools.toLayer(
                 links: links ?? [],
                 labelIds: labelIdsIn(state, projectId, labels ?? []),
                 documentIds: documentIdsIn(state, documents ?? []),
+                priority: priority ?? null,
               },
               now,
               id,
@@ -335,7 +338,7 @@ const handlers = tools.toLayer(
           ];
         });
       },
-      update_task: ({ id, title, details, links, labels, documents, date, project, partOf, pullRequest }) =>
+      update_task: ({ id, title, details, links, labels, documents, priority, date, project, partOf, pullRequest }) =>
         changeTask(id, (state, now) => {
           const task = taskIn(state, id);
           const target = project === undefined ? undefined : projectIn(state, project);
@@ -352,6 +355,7 @@ const handlers = tools.toLayer(
               ...(links === undefined ? {} : { links }),
               ...(labels === undefined ? {} : { labelIds: labelIdsIn(state, target?.id ?? task.projectId, labels) }),
               ...(documents === undefined ? {} : { documentIds: documentIdsIn(state, documents) }),
+              ...(priority === undefined ? {} : { priority }),
               ...(date === undefined ? {} : { date }),
             }),
           ];

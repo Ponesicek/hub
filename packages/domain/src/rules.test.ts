@@ -1,4 +1,4 @@
-import type { Change } from "@hub/contracts/model";
+import type { Change, TaskSort } from "@hub/contracts/model";
 import { describe, expect, it } from "vite-plus/test";
 
 import { parseCapture, suggestProject } from "./capture.ts";
@@ -146,8 +146,60 @@ describe("Today", () => {
 describe("lists", () => {
   it("moves a task between two others", () => {
     const hub = withTasks("a", "b", "c");
-    hub.act(Rules.reorder("c", hub.task("a").order, hub.task("b").order));
+    hub.act(Rules.reorder(Rules.nextTasks(hub.state, "cave"), "c", 1));
     expect(hub.next("cave")).toEqual(["a", "c", "b"]);
+    hub.act(Rules.reorder(Rules.nextTasks(hub.state, "cave"), "c", 0));
+    hub.act(Rules.reorder(Rules.nextTasks(hub.state, "cave"), "a", 2));
+    expect(hub.next("cave")).toEqual(["c", "b", "a"]);
+  });
+
+  it("moves a task between two that got the same position on two devices, and leaves the rest alone", () => {
+    const hub = withTasks("a", "b", "c", "d");
+    hub.act([{ kind: "task", id: "b", fields: { order: hub.task("a").order } }]);
+    const changes = Rules.reorder(Rules.nextTasks(hub.state, "cave"), "d", 1);
+    expect(changes.map((change) => change.id)).toEqual(["d", "b"]);
+    hub.act(changes);
+    expect(hub.next("cave")).toEqual(["a", "d", "b", "c"]);
+  });
+
+  it("gives Today an order of its own, across projects", () => {
+    const hub = withTasks("a", "b");
+    hub.act(Rules.createTask(hub.state, { title: "mail", projectId: "email" }, NOW, "mail"));
+    const inToday = () => Rules.todayTasks(hub.state).map((item) => item.id);
+    for (const id of ["b", "mail", "a"]) hub.act(Rules.putInToday(hub.state, id, NOW));
+    expect(inToday()).toEqual(["b", "mail", "a"]);
+    const before = ["a", "b", "mail"].map((id) => hub.task(id).order);
+    hub.act(Rules.reorderToday(hub.state, "a", 1));
+    expect(inToday()).toEqual(["b", "a", "mail"]);
+    expect(["a", "b", "mail"].map((id) => hub.task(id).order)).toEqual(before);
+  });
+
+  it("keeps what was in Today before it had an order on top, until you move something", () => {
+    const hub = withTasks("a", "b", "c");
+    hub.act(Rules.putInToday(hub.state, "a", NOW));
+    hub.act(Rules.putInToday(hub.state, "b", NOW - DAY));
+    hub.act(["a", "b"].map((id) => ({ kind: "task", id, fields: { todayOrder: null } })));
+    hub.act(Rules.putInToday(hub.state, "c", NOW));
+    const inToday = () => Rules.todayTasks(hub.state).map((item) => item.id);
+    expect(inToday()).toEqual(["b", "a", "c"]);
+    hub.act(Rules.reorderToday(hub.state, "c", 0));
+    expect(inToday()).toEqual(["c", "b", "a"]);
+  });
+
+  it("sorts what's next, and lets your own order decide between equals", () => {
+    const hub = withTasks("a", "b", "c", "big");
+    hub.act(Rules.createTask(hub.state, { title: "step 1", parentId: "big" }, NOW, "s1"));
+    hub.act(Rules.createTask(hub.state, { title: "step 2", parentId: "big", priority: "urgent" }, NOW + 1, "s2"));
+    hub.act([...Rules.editTask("c", { priority: "low" }), ...Rules.editTask("big", { priority: "high" }), ...Rules.editTask("b", { date: "2027-01-05" })]);
+    const sorted = (sort: TaskSort) => {
+      hub.act(Rules.editProject("cave", { sort }));
+      return Rules.nextUp(hub.state, "cave").map((item) => item.id);
+    };
+    expect(sorted("manual")).toEqual(["a", "b", "c", "s1", "s2"]);
+    // A big task goes by its own priority, and its steps stay in the order of the plan.
+    expect(sorted("priority")).toEqual(["s1", "s2", "c", "a", "b"]);
+    expect(todayView(hub.state, today).next[0]?.tasks.map((item) => item.id)).toEqual(["s1", "s2"]);
+    expect(sorted("date")[0]).toBe("b");
   });
 
   it("hides a snoozed Inbox task until its date", () => {

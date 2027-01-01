@@ -23,6 +23,7 @@ import { focusEditor } from "./DocumentBody.tsx";
 import { TaskLabels } from "./Labels.tsx";
 import { Empty, Page, PageTitle } from "./Page.tsx";
 import { Pictures } from "./Pictures.tsx";
+import { TaskPriority } from "./Priority.tsx";
 import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, WrittenIn } from "./TaskFacts.tsx";
 import { TaskLinks } from "./TaskFields.tsx";
 import { TaskMenuItems } from "./TaskMenu.tsx";
@@ -87,6 +88,7 @@ export const TaskPage = ({ taskId }: { readonly taskId: string }) => {
         )}
         <dl className="mt-3">
           {!readOnly && <TaskStatus task={task} />}
+          {!readOnly && <TaskPriority task={task} />}
           {!readOnly && <TaskLabels task={task} />}
           <T3Properties task={task} />
           <TaskPullRequest task={task} />

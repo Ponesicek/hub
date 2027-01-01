@@ -1,10 +1,11 @@
 import { dayOf } from "@hub/domain/days";
 import { backlinksTo, documentsOf, homeId, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
+import { sorts, sortTasks } from "@hub/domain/sorts";
 import { bigOf, placeOf } from "@hub/domain/tasks";
 import { activityOf, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, Link2, Plus } from "lucide-react";
+import { ArrowDownUp, Check, ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, Link2, Plus } from "lucide-react";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
@@ -13,7 +14,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, drop, newDocument, openProjectFolder, resume } from "../actions.ts";
+import { dialog, drop, newDocument, openProjectFolder, resume, sortNames, sortProject } from "../actions.ts";
 import { authorName, hub, useHubState, useServer, useToday } from "../hub.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel, relativeDay } from "../ui/format.ts";
@@ -219,6 +220,25 @@ const ProjectFrame = ({ projectId, on, children }: { readonly projectId: string;
   );
 };
 
+const sortReasons = { priority: "priority", date: "date", newest: "age" } as const;
+
+/** What the Next list goes by. It's the project's, so every device and Today have the same tasks on top. */
+const SortMenu = ({ project }: { readonly project: ProjectRec }) => (
+  <DropdownMenu>
+    <DropdownMenuTrigger render={<Button size="sm" variant="ghost" aria-label={`Sorted by: ${sortNames[project.sort]}`} className="-mr-2 font-normal text-fg-3" />}>
+      <ArrowDownUp /> {project.sort === "manual" ? "Sort" : sortNames[project.sort]}
+    </DropdownMenuTrigger>
+    <DropdownMenuContent align="end">
+      {sorts.map((sort) => (
+        <DropdownMenuItem key={sort} onSelect={() => sortProject(project, sort)}>
+          <span className="flex-1 pr-6">{sortNames[sort]}</span>
+          {sort === project.sort && <Check className="text-fg-2" />}
+        </DropdownMenuItem>
+      ))}
+    </DropdownMenuContent>
+  </DropdownMenu>
+);
+
 /** Every open task of the project. */
 export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
@@ -226,15 +246,17 @@ export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
   const { today, t3, next } = useMemo(() => openTasks(state, projectId, label?.id), [state, projectId, label?.id]);
   return (
     <ProjectFrame projectId={projectId} on="/projects/$projectId/tasks">
-      {(_, readOnly) => {
+      {(project, readOnly) => {
+        const { sort } = project;
+        const sorted = sortTasks(state, next, sort);
         const row = (task: TaskRec) => <TaskLine key={task.id} task={task} actions={!readOnly} />;
         return (
         <div className="pb-6">
           <LabelBar projectId={projectId} readOnly={readOnly} />
           {today.length > 0 && <Group icon={<StatusIcon place="today" />} title="Today" count={today.length}>{today.map(row)}</Group>}
           {t3.length > 0 && <Group icon={<StatusIcon place="t3" />} title="In progress" count={t3.length}>{t3.map(row)}</Group>}
-          <Group icon={<StatusIcon place="next" />} title="Next" count={next.length}>
-            {readOnly ? next.map(row) : <TaskList tasks={next} />}
+          <Group icon={<StatusIcon place="next" />} title="Next" count={next.length} aside={!readOnly && <SortMenu project={project} />}>
+            {readOnly ? sorted.map(row) : <TaskList tasks={sorted} fixed={sort === "manual" ? undefined : `This list is sorted by ${sortReasons[sort]}. Choose “${sortNames.manual}” to move tasks.`} />}
             {!readOnly && <AddLine label="New task" placeholder={label === undefined ? "Add a task" : `Add a task to ${label.name}`} onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId, labelIds: label === undefined ? [] : [label.id] }, Date.now()), `Added ${title}`)} />}
           </Group>
         </div>

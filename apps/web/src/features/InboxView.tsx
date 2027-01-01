@@ -5,6 +5,7 @@ import { Bot, Calendar, FileText, Paperclip, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
+import { PriorityIcon, priorityNames } from "~/components/priority-icon.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -42,6 +43,7 @@ const List = ({ tasks, current, onPick }: ListProps) => {
       <StatusIcon place="inbox" />
       <span className="min-w-0 flex-1 truncate font-medium">{task.title}</span>
       {taskAttachments(state, task.id).length > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" />}
+      {task.priority !== null && <span role="img" aria-label={`${priorityNames[task.priority]} priority`} title={`${priorityNames[task.priority]} priority`}><PriorityIcon priority={task.priority} /></span>}
       <span className="shrink-0 text-xs text-fg-3">{dayLabel(task.date ?? dayOf(task.createdAt), today)}</span>
     </TaskMenuArea>
   ));
@@ -60,6 +62,7 @@ const useDecisions = (task: TaskRec | undefined) => {
     start: () => start(task, suggested?.id ?? null),
     t3: (wishes?: Rules.HandoffWishes) => handOver(task, wishes, suggested?.id ?? null),
     note: () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "note" }) : toNote(task, suggested.id)),
+    priority: () => dialog.set({ type: "priority", taskId: task.id }),
     later: () => dialog.set({ type: "date", taskId: task.id }),
     finish: () => finish(task),
     remove: () => remove(task),
@@ -165,6 +168,7 @@ export const InboxView = () => {
           ...t3Keys.map((key): Binding => [key, () => decide.t3(wishesOf(key)), noTaskOpen]),
           ["note", decide.note, noTaskOpen],
           ["project", decide.choose, noTaskOpen],
+          ["priority", decide.priority, noTaskOpen],
           ["date", decide.later, noTaskOpen],
           ["done", decide.finish, noTaskOpen],
           ["remove", decide.remove, noTaskOpen],
