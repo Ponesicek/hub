@@ -152,6 +152,14 @@ What an agent deletes goes to the bin, and the older text of a document stays in
 
 **Settings → Machines** lists the computers that run your hub, and whether they're on. When more than one has a project's folder, right-click a task and choose **Give to T3 Code on…**. The project's settings say which one it usually is. A task that waits for a machine that's off can go to another one.
 
+### Sign out everywhere else
+
+**Rotate key**, at the end of Settings, gives the hub a new key. The device you do it on stays signed in. All other phones, browsers, computers and agents are out until they get the new key, and so are scripts that use the old one. What they've copied stays on them, and shared documents stay shared.
+
+On a computer, this gives a new key to your home hub and to the hub on that computer. **Copy key** and **Open on your phone** have the new one from then on. In a browser on Cloudflare's address, the hub shows the new key only once, so copy it there. Your other computers ask for it in Settings, under **Your home hub**.
+
+If no device is signed in any more, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters. That one counts from then on.
+
 ### Keys
 
 The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `c` to add something, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
@@ -169,7 +177,7 @@ Choose **Set up a new one on Cloudflare** at the first start, or **Set it up** i
 - **Your own domain** works too, if it's in the same Cloudflare account: **Use a domain** in Settings. Your computers move to it by themselves, and a phone moves when you scan the new code. If the domain stops working, computers go on through the old address. Keep it renewed: whoever takes it over could trick a phone.
 - **If that hub has other data** than your computer, the app asks. Either it takes what's there and puts this computer's data in `~/.hub/set-aside`, or it combines both.
 - **The token** is in `~/.hub/cloudflare.json`, which only you can read. It can change every Worker in your Cloudflare account. Disconnecting deletes the file; take the token itself back on [Cloudflare's page](https://dash.cloudflare.com/profile/api-tokens).
-- **Whoever has the key has everything in the hub.** To lock everyone out, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters.
+- **Whoever has the key has everything in the hub.** If it got into the wrong hands, or you lost a phone, [sign everything else out](#sign-out-everywhere-else).
 
 Cloudflare's free plan holds 5 GB, with your pictures and backups.
 

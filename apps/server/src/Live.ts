@@ -10,13 +10,28 @@ import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 /** The newest change, for browsers over a socket and for the workers in this process. */
-export class Live extends Context.Service<Live, { readonly heads: Stream.Stream<number> }>()("@hub/server/Live") {}
+export class Live extends Context.Service<
+  Live,
+  {
+    readonly heads: Stream.Stream<number>;
+    /** Waits until everyone who listens from outside has to connect again. */
+    readonly hungUp: Effect.Effect<void>;
+  }
+>()("@hub/server/Live") {}
 
 export const layer = Layer.effectContext(
   Effect.gen(function* () {
     const head = yield* SubscriptionRef.make(0);
-    return Context.make(Announcer, { announce: (value: number) => SubscriptionRef.set(head, value) }).pipe(
-      Context.add(Live, { heads: SubscriptionRef.changes(head) }),
+    const hangUps = yield* SubscriptionRef.make(0);
+    return Context.make(Announcer, {
+      announce: (value: number) => SubscriptionRef.set(head, value),
+      hangUp: SubscriptionRef.update(hangUps, (count) => count + 1),
+    }).pipe(
+      Context.add(Live, {
+        heads: SubscriptionRef.changes(head),
+        // The first is how many there were before.
+        hungUp: SubscriptionRef.changes(hangUps).pipe(Stream.drop(1), Stream.take(1), Stream.runDrain),
+      }),
     );
   }),
 );
@@ -34,7 +49,7 @@ export const layerRoutes = HttpRouter.use(
         const { pull } = yield* socket.reader;
         const writer = yield* socket.writer;
         const send = Stream.runForEach(live.heads, (value) => writer.write(JSON.stringify({ head: value })));
-        yield* Effect.race(send, Effect.forever(pull)).pipe(Effect.ignore);
+        yield* Effect.raceAll([send, Effect.forever(pull), live.hungUp]).pipe(Effect.ignore);
         return HttpServerResponse.empty();
       }).pipe(Effect.scoped, Effect.catchTags({ HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })), SocketError: () => Effect.succeed(HttpServerResponse.empty()) })),
     );
@@ -44,6 +59,7 @@ export const layerRoutes = HttpRouter.use(
       "/api/live-stream",
       HttpServerResponse.stream(
         Stream.merge(live.heads.pipe(Stream.map((value) => JSON.stringify({ head: value }))), Stream.tick("20 seconds").pipe(Stream.as(""))).pipe(
+          Stream.interruptWhen(live.hungUp),
           Stream.map((text) => `${text}\n`),
           Stream.encodeText,
         ),

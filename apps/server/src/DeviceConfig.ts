@@ -4,6 +4,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
@@ -54,7 +55,9 @@ export class DeviceConfig extends Context.Service<
     /** Where the service listens: a file that only this user can open, or a named pipe on Windows. */
     readonly socketPath: string;
     readonly deviceId: string;
+    /** The key at the start. `Auth` knows the one that counts now. */
     readonly accessKey: Redacted.Redacted<string>;
+    readonly saveKey: (key: string) => Effect.Effect<void, PlatformError.PlatformError>;
     readonly defaultName: string;
   }
 >()("@hub/server/DeviceConfig") {}
@@ -115,6 +118,12 @@ const make = Effect.fnUntraced(function* (directory: string) {
   if (Option.isNone(saved)) {
     yield* fs.writeFileString(identityPath, yield* Schema.encodeEffect(Identity)(identity), { mode: 0o600 });
   }
+  /** Without this file the hub would make a new one, as another device. So there's always a whole one. */
+  const saveKey = Effect.fnUntraced(function* (accessKey: string) {
+    const next = `${identityPath}.new`;
+    yield* fs.writeFileString(next, yield* Effect.orDie(Schema.encodeEffect(Identity)({ deviceId: identity.deviceId, accessKey })), { mode: 0o600 });
+    yield* fs.rename(next, identityPath);
+  });
   return DeviceConfig.of({
     directory,
     databasePath: path.join(directory, "hub.sqlite"),
@@ -124,6 +133,7 @@ const make = Effect.fnUntraced(function* (directory: string) {
     socketPath: socketPathFor(directory),
     deviceId: identity.deviceId,
     accessKey: Redacted.make(identity.accessKey),
+    saveKey,
     defaultName: NodeOS.hostname(),
   });
 });
