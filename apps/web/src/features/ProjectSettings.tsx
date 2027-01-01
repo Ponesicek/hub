@@ -115,11 +115,13 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
   const [siteUrl, setSiteUrl] = useState(project.siteUrl);
   const [asks, setAsks] = useState(project.asksForPullRequest);
   const [folder, setFolder] = useState(saved);
+  const [usual, setUsual] = useState(project.usualDeviceId);
+  const machines = Rules.devicesFor(state, project.id).flatMap((id) => state.device.get(id) ?? []);
 
   const submit = async () => {
     const urls = { repoUrl: asUrl(repoUrl), siteUrl: asUrl(siteUrl) };
     if (Object.values(urls).some((url) => url !== "" && (!URL.canParse(url) || /\s/.test(url)))) return sayProblem("One of the links isn't a web address.");
-    hub.act(Rules.editProject(project.id, { name: name.trim() || project.name, color, ...urls, asksForPullRequest: asks }), `Changed ${project.name}`);
+    hub.act(Rules.editProject(project.id, { name: name.trim() || project.name, color, ...urls, asksForPullRequest: asks, usualDeviceId: usual }), `Changed ${project.name}`);
     if (deviceId !== null && folder.trim() !== saved && !(await saveFolder(project.id, deviceId, folder.trim()))) return;
     onClose();
   };
@@ -139,6 +141,16 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
         <Field label="Repository" value={repoUrl} onChange={(event) => setRepoUrl(event.target.value)} inputMode="url" placeholder="https://github.com/you/project" />
         <Field label="Website" value={siteUrl} onChange={(event) => setSiteUrl(event.target.value)} inputMode="url" />
         <Toggle checked={asks} onChange={setAsks} label="Ask T3 Code for a pull request" hint="Adds “open a pull request” to the first message." />
+        {(machines.length > 1 || usual !== null) && (
+          <label className="block">
+            <span className="font-medium">Usual machine for T3 Code</span>
+            <select value={usual ?? ""} onChange={(event) => setUsual(event.target.value === "" ? null : event.target.value)} className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
+              <option value="">The one I’m at</option>
+              {machines.map(({ id, name: machine }) => <option key={id} value={id}>{machine}</option>)}
+            </select>
+            <span className="mt-1 block text-xs text-pretty text-fg-3">When it’s off, another one that’s on takes its place.</span>
+          </label>
+        )}
         <div className="flex justify-end gap-2 pt-1">
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
           <Button type="submit">Save</Button>

@@ -10,7 +10,9 @@
     "@hub/contracts": "workspace:*",
     "@hub/domain": "workspace:*",
     "effect": "catalog:",
-    "fflate": "^0.8.4"
+    "fflate": "^0.8.4",
+    "micromark": "^4.0.3",
+    "micromark-extension-gfm": "^3.0.0"
   },
   "devDependencies": {
     "@effect/sql-sqlite-node": "catalog:",

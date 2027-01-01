@@ -14,6 +14,7 @@ import { Toaster } from "~/components/ui/toast.tsx";
 import { dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
+import { useFreshMachines } from "../machines.ts";
 import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { isInOrder } from "../ui/arrange.ts";
 import { useKeys, type Binding } from "../ui/keys.ts";
@@ -277,6 +278,7 @@ const HubShell = () => {
 const Onboarding = lazy(() => import("./Onboarding.tsx"));
 
 export const Shell = () => {
+  useFreshMachines();
   const firstStart = useFirstStart();
   // The answer takes a moment only when the hub is empty, so nothing flashes by in normal use.
   if (firstStart === "asking") return null;

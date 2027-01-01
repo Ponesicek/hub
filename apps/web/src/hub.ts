@@ -10,6 +10,9 @@ import { desktop } from "./desktop.ts";
 
 export const hub = makeHub({ origin: window.location.origin, persistence: indexedDbPersistence, live: desktop === undefined ? "socket" : "stream" });
 
+/** Whether the hub that answers runs on the computer you're at, and not on another one or on Cloudflare. */
+export const isHere = desktop !== undefined || ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+
 export const useSnapshot = (): Snapshot => useSyncExternalStore(hub.store.subscribe, hub.store.getSnapshot);
 export const useHubState = (): HubState => useSyncExternalStore(hub.store.subscribe, () => hub.store.getSnapshot().state);
 

@@ -10,6 +10,7 @@ import * as Links from "./Links.ts";
 import * as Maintenance from "./Maintenance.ts";
 import * as Migrations from "./Migrations.ts";
 import * as Records from "./Records.ts";
+import * as Share from "./Share.ts";
 
 /**
  * The backend without a host. A host adds a database, an object store, an HTTP client, its identity,
@@ -21,4 +22,4 @@ export const layerServices = Layer.mergeAll(Links.layer, Maintenance.layer, Agen
   Layer.provideMerge(Migrations.layer),
 );
 
-export const layerRoutes = Http.layer.pipe(Layer.provide(Handlers.layerCore));
+export const layerRoutes = Layer.mergeAll(Http.layer.pipe(Layer.provide(Handlers.layerCore)), Share.layer);

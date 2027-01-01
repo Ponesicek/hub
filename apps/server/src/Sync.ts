@@ -84,6 +84,8 @@ export class Sync extends Context.Service<
       ask: (rpc: RpcClient.RpcClient<RpcGroup.Rpcs<typeof CoreRpcs>, RpcClientError>) => Effect.Effect<A, E>,
       here: Effect.Effect<A, HomeProblem | SqlError>,
     ) => Effect.Effect<A, HomeProblem | SqlError>;
+    /** Finds out whether T3 Code is here, and tells the home hub when that changed. */
+    readonly lookForT3: Effect.Effect<void>;
     readonly domains: (token?: string) => Effect.Effect<ReadonlyArray<Zone>, DeviceProblem | SqlError>;
     readonly setDomain: (hostname: string, zone: Zone) => Effect.Effect<void, DeviceProblem | SqlError>;
     readonly removeDomain: Effect.Effect<void, DeviceProblem | SqlError>;
@@ -448,6 +450,7 @@ const make = Effect.gen(function* () {
     const own = yield* textOf(OWN_ADDRESS);
     // First say that it's gone, so that nobody goes there any more.
     yield* tell(null, target.url);
+    yield* records.setMeta(OWN_ADDRESS, "");
     if (own !== "") yield* hosting.detach(target.url, new URL(own).hostname);
   });
 
@@ -548,6 +551,7 @@ const make = Effect.gen(function* () {
     return {
       ...(yield* SubscriptionRef.get(progress)),
       url: Option.isSome(target) ? own || target.value.url : null,
+      ownDomain: Option.isSome(target) && own !== "" && own !== target.value.url,
       usesFallback: Option.isSome(target) && usesFallback,
       onCloudflare: Option.isSome(target) && ((yield* hosting.updates(target.value.url)) || new URL(target.value.url).host.endsWith(".workers.dev")),
       waiting: Option.isSome(target) ? yield* records.countUnsynced : 0,
@@ -606,24 +610,23 @@ const make = Effect.gen(function* () {
   const timer = Queue.offer(wake, undefined).pipe(Effect.repeat(Schedule.spaced("60 seconds")));
 
   /** Whether this machine can work on tasks. Starting a program for it every minute would be too much. */
-  const checkT3 = t3.version.pipe(
-    Effect.match({ onSuccess: () => true, onFailure: () => false }),
-    Effect.tap((found) =>
-      Effect.sync(() => {
-        if (found !== hasT3) checkInAt = 0;
-        hasT3 = found;
-      }),
-    ),
-    Effect.repeat(Schedule.spaced("10 minutes")),
-  );
+  const lookForT3 = Effect.gen(function* () {
+    const found = yield* Effect.match(t3.version, { onSuccess: () => true, onFailure: () => false });
+    if (found === hasT3) return;
+    hasT3 = found;
+    checkInAt = 0;
+    yield* checkInHere;
+    yield* Queue.offer(wake, undefined);
+  });
+  const checkT3 = Effect.repeat(lookForT3, Schedule.spaced("10 minutes"));
   /** A home hub is one of the machines too. */
   const checkInHere = Effect.gen(function* () {
     if (Option.isSome(yield* remote)) return;
     yield* here.checkIn({ id: config.deviceId, version: VERSION, t3: hasT3 });
-  }).pipe(Effect.ignore, Effect.repeat(Schedule.spaced("60 seconds")));
+  }).pipe(Effect.ignore);
 
   const run = Effect.gen(function* () {
-    yield* Effect.forkScoped(checkInHere);
+    yield* Effect.forkScoped(Effect.repeat(checkInHere, Schedule.spaced("60 seconds")));
     yield* Effect.forkScoped(listen);
     yield* Effect.forkScoped(localChanges);
     yield* Effect.forkScoped(timer);
@@ -631,7 +634,7 @@ const make = Effect.gen(function* () {
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ status, connect, chooseData, atHome, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
+  return Sync.of({ status, connect, chooseData, atHome, lookForT3, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));

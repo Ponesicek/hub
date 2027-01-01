@@ -13,6 +13,10 @@ import { convertV4MiniflareOptions, Miniflare, Response as WorkerResponse } from
 const { version: VERSION } = JSON.parse(readFileSync(join(import.meta.dirname, "../apps/desktop/package.json"), "utf8")) as { version: string };
 
 export const TOKEN = "token-with-the-right-permissions";
+/** The same, and it may see and use the domains. */
+export const DOMAIN_TOKEN = "token-that-also-sees-domains";
+/** Every name in it leads to this computer, in Chrome and for Node. */
+const ZONE = { id: "zone", name: "localhost" };
 
 interface Metadata {
   readonly main_module: string;
@@ -61,6 +65,7 @@ export const playCloudflare = async (storage: string) => {
   /** Everything it was asked to do, for tests to look at. */
   const log: Array<string> = [];
   const accounts = [{ id: "acc", name: "My account" }];
+  const domains = new Map<string, { id: string; hostname: string; service: string }>();
   let subdomain: string | null = null;
   let origin = "";
 
@@ -112,7 +117,17 @@ export const playCloudflare = async (storage: string) => {
       }
       return { jwt: token };
     }
-    if (token !== TOKEN) throw new Refusal(403, 9109, "Invalid access token");
+    if (token !== TOKEN && token !== DOMAIN_TOKEN) throw new Refusal(403, 9109, "Invalid access token");
+    if (path === "/zones") return token === DOMAIN_TOKEN ? [ZONE] : [];
+    if (path.startsWith("/accounts/acc/workers/domains")) {
+      if (token !== DOMAIN_TOKEN) throw new Refusal(403, 10000, "Authentication error");
+      if (request.method === "GET") return [...domains.values()];
+      if (request.method === "DELETE") return void domains.delete(path.split("/").at(-1) ?? "");
+      const { hostname, service, zone_id } = (await request.json()) as { hostname: string; service: string; zone_id: string };
+      if (zone_id !== ZONE.id || hostname === "taken.localhost") throw new Refusal(409, 100117, "Hostname already has externally managed DNS records");
+      domains.set(`id-${hostname}`, { id: `id-${hostname}`, hostname, service });
+      return domains.get(`id-${hostname}`);
+    }
     if (path === "/accounts") return accounts;
     if (path === "/accounts/acc/workers/scripts") return [...scripts].map(([id, script]) => ({ id, migration_tag: script.tag }));
     if (path === "/accounts/acc/workers/subdomain") {
@@ -136,11 +151,13 @@ export const playCloudflare = async (storage: string) => {
   /** The address of the hub, whatever its name: there is one at a time. */
   const visit = async (request: Request, path: string): Promise<Response> => {
     const script = [...scripts.values()].at(-1);
-    if (script === undefined) return new Response("Nothing here", { status: 404 });
+    const host = request.headers.get("host") ?? "";
+    const isDomain = host.split(":")[0]?.endsWith(".localhost") === true;
+    if (script === undefined || (isDomain && ![...domains.values()].some(({ hostname }) => host.startsWith(`${hostname}:`)))) return new Response("Nothing here", { status: 404 });
     if (script.workerFirst.some((rule) => (rule.endsWith("*") ? path.startsWith(rule.slice(0, -1)) : path === rule))) {
       const headers = Object.fromEntries(request.headers);
       const body = request.method === "GET" ? undefined : Buffer.from(await request.arrayBuffer());
-      const response = await script.runtime.dispatchFetch(new URL(path + new URL(request.url).search, origin), {
+      const response = await script.runtime.dispatchFetch(new URL(path + new URL(request.url).search, `http://${host}`), {
         method: request.method,
         headers,
         ...(body === undefined ? {} : { body }),
@@ -180,6 +197,7 @@ export const playCloudflare = async (storage: string) => {
     origin,
     log,
     accounts,
+    domains,
     pretendVersion,
     stop: async () => {
       server.closeAllConnections();

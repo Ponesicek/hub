@@ -90,7 +90,7 @@ export const layer = DeviceRpcs.toLayer(
         return { threadUrl: threads.find((thread) => thread.threadId === threadId)?.url ?? null };
       }),
       GetDeviceSettings: () => storage(preferences.get),
-      SaveDeviceSettings: (settings) => storage(preferences.save(settings)),
+      SaveDeviceSettings: (settings) => storage(preferences.save(settings)).pipe(Effect.tap(Effect.forkDetach(sync.lookForT3))),
       CheckT3: () => Effect.map(t3.version, (version) => ({ version })),
       CheckGitHub: () => Effect.map(github.login, (login) => ({ login })),
       GetSyncStatus: () => storage(sync.status),

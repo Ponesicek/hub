@@ -23,6 +23,7 @@ import { Backlinks } from "./Backlinks.tsx";
 import { DocumentBody, editsSource, focusEditor, setEditsSource } from "./DocumentBody.tsx";
 import { DocumentMenuItems, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
 import { Empty, Page, PageTitle } from "./Page.tsx";
+import { ShareDialog } from "./ShareDialog.tsx";
 import { templates } from "./templates.ts";
 import { useDocumentText } from "./useDocumentText.ts";
 
@@ -116,6 +117,7 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
   const toChanges = useCallback((parents: ReadonlyArray<string>, body: string) => Rules.saveNote(noteId, parents, body, authorName(), Date.now()), [noteId]);
   const { text, edit, save } = useDocumentText(noteId, toChanges);
   const [showsHistory, setShowsHistory] = useState(false);
+  const [shares, setShares] = useState(false);
   const closeHistory = useCallback(() => setShowsHistory(false), []);
   const note = state.note.get(noteId);
   const node = documentsOf(state).byId.get(noteId);
@@ -172,6 +174,7 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
               <DropdownMenuItem onSelect={() => setEditsSource(!source)}>{source ? "Edit as a page" : "Edit as Markdown"}</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { save(); setShowsHistory(true); }}>Older versions</DropdownMenuItem>
               <DropdownMenuItem onSelect={download}>Download as Markdown</DropdownMenuItem>
+              {!note.template && <DropdownMenuItem onSelect={() => { save(); setShares(true); }}>Share</DropdownMenuItem>}
               <DropdownMenuSeparator />
               {node !== undefined ? (
                 <DocumentMenuItems node={node} onRemoved={leave} />
@@ -203,6 +206,7 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
         )}
         <Backlinks links={backlinks} />
       </div>
+      {shares && <ShareDialog noteId={noteId} onClose={() => setShares(false)} />}
       {showsHistory && <History noteId={noteId} onClose={closeHistory} />}
     </Page>
   );

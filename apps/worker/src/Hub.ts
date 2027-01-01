@@ -75,8 +75,13 @@ export class Hub extends DurableObject<Env> {
     });
   }
 
-  override async fetch(request: Request): Promise<Response> {
-    return new URL(request.url).pathname === "/api/live" ? this.#openSocket(request) : this.#web.handler(request);
+  override async fetch(incoming: Request): Promise<Response> {
+    const url = new URL(incoming.url);
+    // Which of its addresses this came in at. A proof names it, so it has to be the one in the URL.
+    const headers = new Headers(incoming.headers);
+    headers.set("host", url.host);
+    const request = new Request(incoming, { headers });
+    return url.pathname === "/api/live" ? this.#openSocket(request) : this.#web.handler(request);
   }
 
   async #openSocket(request: Request): Promise<Response> {

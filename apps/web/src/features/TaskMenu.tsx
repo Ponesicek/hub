@@ -2,7 +2,7 @@ import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Box, Calendar, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -10,7 +10,7 @@ import { PriorityIcon } from "~/components/priority-icon.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { canMoveOn, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { canMove } from "../ui/arrange.ts";
 import { settleCursor } from "../ui/cursor.ts";
@@ -43,6 +43,14 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       ...(place === "today" ? [] : [key("today", <StatusIcon place="today" />, () => toToday(task))]),
       ...(isOver || place === "t3" ? [] : [key("start", <StatusIcon place="t3" />, () => start(task))]),
       ...(isOver || isHandedOver(task) ? [] : t3Keys.map((each) => key(each, t3Icons[each], () => handOver(task, wishesOf(each))))),
+      ...(isOver || isHandedOver(task) || machinesFor(task).length < 2
+        ? []
+        : machinesFor(task).map(({ id, name, isOff }) => ({ title: `Give to T3 Code on ${name}${isOff ? " (off)" : ""}`, icon: <Computer />, run: () => { handOver(task, {}, task.projectId, id); settleCursor(); } }))),
+      ...(canMoveOn(task)
+        ? machinesFor(task)
+            .filter(({ id }) => id !== handoff?.deviceId)
+            .map(({ id, name, isOff }) => ({ title: `Give it to ${name} instead${isOff ? " (off)" : ""}`, icon: <Computer />, run: () => moveOn(task, id) }))
+        : []),
       ...(place === "today" || place === "t3" ? [key("putBack", <StatusIcon place="next" />, () => putBack(task))] : []),
       ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
       { ...key("project", <Box />, () => dialog.set({ type: "project", taskId: task.id, after: "next" })), starts: true },

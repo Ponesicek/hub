@@ -103,6 +103,8 @@ export const SyncStatus = Schema.Struct({
   asksAboutData: Schema.Boolean,
   /** It's on Cloudflare, so a computer with its token puts new versions there. */
   onCloudflare: Schema.Boolean,
+  /** It has an address of its own choosing, such as your domain, and `url` is that one. */
+  ownDomain: Schema.Boolean,
   /** Your domain doesn't lead to it now, so this computer uses the other address. */
   usesFallback: Schema.Boolean,
 });

@@ -7,7 +7,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import { Background, endBackground, serviceArgs } from "./Background.ts";
-import { isAlive } from "./DeviceConfig.ts";
+import { holdFile, isAlive } from "./DeviceConfig.ts";
 import * as Endpoint from "./Endpoint.ts";
 import * as Program from "./Program.ts";
 
@@ -51,11 +51,25 @@ export const stop = Effect.fnUntraced(function* (directory: string, pid: number)
 
 const problem = (message: string) => new DeviceProblem({ reason: "unreachable", message });
 
+/** Two that start the service at the same moment would start two, and the second ends the first. */
+const oneAtATime = (directory: string) =>
+  Effect.acquireRelease(
+    Effect.sync(() => {
+      NodeFS.mkdirSync(directory, { recursive: true, mode: 0o700 });
+      return holdFile(NodePath.join(directory, "start.lock"));
+    }).pipe(
+      Effect.repeat({ schedule: Schedule.spaced("100 millis"), until: (release) => release !== undefined }),
+      Effect.timeoutOrElse({ duration: "40 seconds", orElse: () => Effect.succeed(undefined) }),
+    ),
+    (release) => Effect.sync(() => release?.()),
+  );
+
 /**
  * Makes sure that this version of the service runs, and finds it. A hub that someone started by hand
  * is left alone and used as it is.
  */
 export const ensure = Effect.fn("Service.ensure")(function* (directory: string, usualPort: number, options: { readonly again?: boolean } = {}) {
+  yield* oneAtATime(directory);
   const background = yield* Background;
   const before = yield* find(directory);
   if (before !== undefined) {
@@ -82,7 +96,7 @@ export const ensure = Effect.fn("Service.ensure")(function* (directory: string, 
   );
   if (found !== undefined) return found;
   return yield* problem("The hub's service didn't start. Another hub may be using this computer's data without answering.");
-});
+}, Effect.scoped);
 
 /** Starts the service by itself, so that it stays when what started it closes. */
 const launch = Effect.fnUntraced(function* (directory: string, usualPort: number) {

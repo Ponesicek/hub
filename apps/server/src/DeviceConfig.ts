@@ -142,7 +142,7 @@ const answers = (running: typeof Running.Type) => {
  * Holds a file as long as this process lives. The system lets go of it after a crash, so nobody has
  * to guess from a process number whether a hub still runs.
  */
-const holdFile = (file: string): (() => void) | undefined => {
+export const holdFile = (file: string): (() => void) | undefined => {
   const held = new DatabaseSync(file);
   try {
     held.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE");

@@ -15,8 +15,9 @@ import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
+import { canMoveOn, dialog, finish, handOver, machinesFor, moveOn, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
 import { useHubState } from "../hub.ts";
+import { useMachines } from "../machines.ts";
 import { PullRequestLink } from "./TaskRow.tsx";
 
 export const Property = ({ label, children }: { readonly label: string; readonly children: ReactNode }) => (
@@ -42,9 +43,11 @@ export const value = "-ml-2 max-w-full justify-start px-2 font-normal";
 
 export const T3Properties = ({ task }: { readonly task: TaskRec }) => {
   const state = useHubState();
+  const machines = useMachines();
   const { handoff } = task;
   if (handoff === null || (task.place !== "t3" && handoff.threadUrl === null)) return null;
   const device = state.device.get(handoff.deviceId)?.name ?? "your computer";
+  const isOff = machines?.get(handoff.deviceId)?.isOn === false;
   return (
     <Property label="Thread">
       {handoff.threadUrl !== null ? (
@@ -54,7 +57,13 @@ export const T3Properties = ({ task }: { readonly task: TaskRec }) => {
       ) : handoff.status === "failed" ? (
         <span className="py-1.5 text-pretty text-destructive">{handoff.problem ?? "The thread didn’t start."}</span>
       ) : (
-        <span className="text-fg-2">{handoff.status === "queued" ? `Starts when ${device} is online` : `Starting on ${device}`}</span>
+        <span className="grid justify-items-start gap-1 py-1.5 text-fg-2">
+          {handoff.status === "queued" ? (isOff ? `Waiting for ${device}, which is off` : `Waiting for ${device}`) : `Starting on ${device}`}
+          {canMoveOn(task) &&
+            machinesFor(task)
+              .filter((machine) => machine.id !== handoff.deviceId && !machine.isOff)
+              .map((machine) => <Button key={machine.id} size="sm" variant="outline" onClick={() => moveOn(task, machine.id)}>Give it to {machine.name} instead</Button>)}
+        </span>
       )}
     </Property>
   );
