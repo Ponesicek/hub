@@ -249,7 +249,7 @@ describe("letting someone in", () => {
     Effect.gen(function* () {
       const { url, accessKey } = yield* makeHub("pcpc");
       const status = (path: string, headers: Record<string, string> = {}) => Effect.promise(async () => (await fetch(url + path, { headers })).status);
-      for (const path of ["/api/live", "/API/live", "/%61pi/live", "/API/export"]) {
+      for (const path of ["/api/live", "/API/live", "/%61pi/live", "/API/export", "/mcp", "/MCP"]) {
         assert.strictEqual(yield* status(path), 401, path);
       }
       assert.strictEqual(yield* status("/API/export", { authorization: `Bearer ${accessKey}` }), 200);

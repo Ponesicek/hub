@@ -1,4 +1,3 @@
-import type { ProjectColor } from "@hub/contracts/model";
 import { suggestProject } from "@hub/domain/capture";
 import { newId } from "@hub/domain/ids";
 import * as Rules from "@hub/domain/rules";
@@ -8,7 +7,6 @@ import { isBig, isHandedOver, openSubTasks } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
-import { colors } from "~/components/project-mark.tsx";
 
 import { count } from "./ui/format.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
@@ -251,12 +249,6 @@ export const addDocumentPicture = async (noteId: string, file: File): Promise<st
 
 export const picturesFrom = (data: DataTransfer | null): ReadonlyArray<File> =>
   [...(data?.files ?? [])].filter((file) => file.type.startsWith("image/"));
-
-/** The colour used least, so neighbours look different. */
-export const freeColor = (used: ReadonlyArray<{ readonly color: ProjectColor }>): ProjectColor =>
-  [...colors].sort(
-    (a, b) => used.filter((item) => item.color === a).length - used.filter((item) => item.color === b).length,
-  )[0] ?? "coral";
 
 export const suggestionFor = (task: TaskRec): ProjectRec | undefined =>
   suggestProject(state(), `${task.title} ${task.details}`);

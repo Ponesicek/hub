@@ -23,8 +23,8 @@ const saved = () => JSON.parse(readFileSync(join(data, "cloudflare.json"), "utf8
 const start = () => serveHub(data, hub?.port ?? 0, { isNew: true, env: { HUB_CLOUDFLARE_STAND_IN: cloudflare.origin } });
 const uploads = () => cloudflare.log.filter((line) => line === "PUT /accounts/acc/workers/scripts/hub").length;
 /** Asks the hub on Cloudflare itself. */
-const online = (path: string, init: RequestInit = {}) =>
-  fetch(cloudflare.origin + path, { ...init, headers: { authorization: `Bearer ${saved().key}`, "content-type": "application/json" } });
+const online = (path: string, init: RequestInit = {}, headers: Record<string, string> = {}) =>
+  fetch(cloudflare.origin + path, { ...init, headers: { authorization: `Bearer ${saved().key}`, "content-type": "application/json", ...headers } });
 const call = async (tag: string, payload: unknown = null) => {
   const response = await online("/api/rpc", { method: "POST", body: JSON.stringify([{ _tag: "Request", id: "1", tag, payload, headers: [] }]) });
   return JSON.stringify(await response.json());
@@ -92,6 +92,17 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     expect(Buffer.from(await (await online(`/api/files/${hash}`)).arrayBuffer()).equals(picture)).toBe(true);
     expect(await call("BackUpNow")).toContain("Success");
     expect(await call("ListBackups")).toContain(".json.gz");
+  });
+
+  it("answers agents there", async () => {
+    const ask = (method: string, params: unknown, headers: Record<string, string> = {}) =>
+      online("/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, { accept: "application/json, text/event-stream", ...headers });
+    expect((await fetch(`${cloudflare.origin}/mcp`, { method: "POST", body: "{}" })).status).toBe(401);
+    const hello = await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    const session = { "mcp-session-id": hello.headers.get("mcp-session-id") ?? "", "mcp-protocol-version": "2025-11-25" };
+    const answer = await ask("tools/call", { name: "create_task", arguments: { title: "From an agent" } }, session);
+    expect(await answer.text()).toContain("From an agent");
+    expect(await call("Pull", { since: 0, withHistory: false })).toContain("From an agent");
   });
 
   it("puts it there again without losing the key or the data", async () => {

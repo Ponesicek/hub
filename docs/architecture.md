@@ -113,6 +113,16 @@ While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 sec
 
 On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can start and which misread special characters. That's why folders are always passed as the working directory and messages through standard input, never as arguments.
 
+## Agents
+
+`/mcp` is the hub for agents, on a computer and on Cloudflare alike. `McpTools.ts` in `server-core` says what the tools are called, take and answer; `Mcp.ts` does the work, on Effect's MCP server.
+
+- The tools run the same rules from `domain` as the interface. Where the interface would ask you something, such as what leaves a full Today, the tool refuses and says what to decide.
+- A refusal is a sentence for the agent. Write it so that the agent knows what to do next.
+- A project is found by its id or its exact name, never by a guess.
+- Replacing a document's text takes the version the agent read. If you wrote in it since, the agent has to read it again.
+- On Cloudflare a day starts at midnight UTC, because the server doesn't know your time zone.
+
 ## The interface
 
 It follows Linear: neutral greys, 13px text, one inset panel, and status icons instead of checkboxes. The tokens and type scale are at the top of `apps/web/src/index.css`; the greys and sizes come from what Linear's own site uses.
@@ -146,5 +156,6 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`). Its name has the port in it, because browsers share cookies between the ports of a host and several hubs may run on one.
 - A route that needs the key gets `needsKey` from `Http.ts`. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
+- On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

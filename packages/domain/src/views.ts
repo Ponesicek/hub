@@ -1,3 +1,5 @@
+import { NamedColor, type ProjectColor } from "@hub/contracts/model";
+
 import { addDays, dayOf, daysBetween, startOfWeek } from "./days.ts";
 import { documentsOf, homeId, isOwned, noteBody, noteVersions, titleOf } from "./notes.ts";
 import { byOrder } from "./order.ts";
@@ -128,6 +130,12 @@ export const weeklyWork = (moments: ReadonlyArray<number>, today: string): Reado
 
 export const visibleProjects = (state: HubState): ReadonlyArray<ProjectRec> =>
   [...state.project.values()].filter((project) => project.deletedAt === null).sort(byOrder);
+
+/** The colour used least, so neighbours look different. */
+export const freeColor = (used: ReadonlyArray<{ readonly color: ProjectColor }>): ProjectColor =>
+  [...NamedColor.literals].sort(
+    (a, b) => used.filter((item) => item.color === a).length - used.filter((item) => item.color === b).length,
+  )[0] ?? "coral";
 
 export const activeProjects = (state: HubState, today: string): ReadonlyArray<ProjectRec> =>
   visibleProjects(state).filter((project) => isActive(project, today));

@@ -5,7 +5,7 @@ import { labelProgress, labelsIn, labelsOf } from "@hub/domain/labels";
 import * as Rules from "@hub/domain/rules";
 import type { Rec } from "@hub/domain/state";
 import { bigOf } from "@hub/domain/tasks";
-import type { TaskRec } from "@hub/domain/views";
+import { freeColor, type TaskRec } from "@hub/domain/views";
 import { Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 
@@ -15,7 +15,7 @@ import { chip, LabelDot, LabelProgressIcon } from "~/components/label-chip.tsx";
 import { colorOf } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
-import { dialog, freeColor, setLabels } from "../actions.ts";
+import { dialog, setLabels } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { isTyping, noTaskOpen } from "../ui/cursor.ts";
 import { count, goalDay, longDay } from "../ui/format.ts";

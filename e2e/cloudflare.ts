@@ -29,6 +29,8 @@ interface Script {
   readonly key: string;
   readonly tag: string | undefined;
   readonly manifest: Record<string, { readonly hash: string }>;
+  /** Which addresses run the worker. All others are files. */
+  readonly workerFirst: ReadonlyArray<string>;
 }
 
 class Refusal extends Error {
@@ -90,7 +92,7 @@ export const playCloudflare = async (storage: string) => {
       return runtime;
     };
     const pretend = (version: string) => run(code.replaceAll(`"${VERSION}"`, `"${version}"`));
-    scripts.set(name, { runtime: await run(code), pretend, key, tag: metadata.migrations?.new_tag ?? before?.tag, manifest });
+    scripts.set(name, { runtime: await run(code), pretend, key, tag: metadata.migrations?.new_tag ?? before?.tag, manifest, workerFirst: metadata.assets.config.run_worker_first });
   };
   const pretendVersion = async (version: string) => {
     for (const [name, script] of scripts) {
@@ -135,7 +137,7 @@ export const playCloudflare = async (storage: string) => {
   const visit = async (request: Request, path: string): Promise<Response> => {
     const script = [...scripts.values()].at(-1);
     if (script === undefined) return new Response("Nothing here", { status: 404 });
-    if (path.startsWith("/api/")) {
+    if (script.workerFirst.some((rule) => (rule.endsWith("*") ? path.startsWith(rule.slice(0, -1)) : path === rule))) {
       const headers = Object.fromEntries(request.headers);
       const body = request.method === "GET" ? undefined : Buffer.from(await request.arrayBuffer());
       const response = await script.runtime.dispatchFetch(new URL(path + new URL(request.url).search, origin), {

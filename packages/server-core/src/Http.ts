@@ -12,6 +12,7 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import { strToU8, zipSync } from "fflate";
 
 import { Auth, sessionCookieName, sessionFrom, type Credentials } from "./Auth.ts";
+import * as Mcp from "./Mcp.ts";
 import { ObjectStore } from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
 
@@ -219,7 +220,7 @@ const rpc = RpcServer.layerHttp({
 
 /** All of the hub's HTTP routes except the live socket, which each host opens in its own way. */
 export const layer = Layer.mergeAll(
-  Layer.mergeAll(rpc, files, exporting, whoami).pipe(Layer.provide(needsKey)),
+  Layer.mergeAll(rpc, files, exporting, whoami, Mcp.layer).pipe(Layer.provide(needsKey)),
   session,
   health,
 ).pipe(Layer.provide(guard));

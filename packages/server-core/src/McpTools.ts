@@ -1,0 +1,273 @@
+/** What an agent can do with the hub: the tools' names, what goes in and what comes out. */
+import { Day, Note, Project, ProjectStatus, Task } from "@hub/contracts/model";
+import { ServerProblem } from "@hub/contracts/rpc";
+import * as Schema from "effect/Schema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
+
+/** The agent asked for something that can't be done. It reads the message, so that says what to do instead. */
+export class Refused extends Schema.TaggedError<Refused>()("Refused", { message: Schema.String }) {}
+
+const failure = Schema.Union([Refused, ServerProblem]);
+const maybe = Schema.optionalKey;
+const about = <S extends Schema.Top>(schema: S, description: string): S["Rebuild"] => schema.annotate({ description });
+
+/** The model calls it `t3`, from when only T3 Code could be working on something. */
+export const places = ["inbox", "next", "today", "in_progress", "done"] as const;
+const Place = Schema.Literals(places);
+
+// ---- What comes out -----------------------------------------------------------------------------
+
+const Named = Schema.Struct({ id: Schema.String, title: Schema.String });
+
+const taskFields = {
+  id: Schema.String,
+  title: Schema.String,
+  place: Place,
+  project: maybe(Schema.String),
+  partOf: maybe(Named),
+  labels: maybe(Schema.Array(Schema.String)),
+  date: maybe(Schema.String),
+  subTasks: maybe(Schema.Struct({ done: Schema.Int, all: Schema.Int })),
+  /** How far its hand-over to T3 Code is. */
+  t3Code: maybe(Schema.String),
+  pullRequest: maybe(Schema.String),
+};
+export const TaskLine = Schema.Struct(taskFields);
+export type TaskLine = typeof TaskLine.Type;
+
+const TaskInFull = Schema.Struct({
+  ...taskFields,
+  details: Schema.String,
+  links: Schema.Array(Schema.String),
+  parts: Schema.Array(TaskLine),
+  documents: Schema.Array(Named),
+  pictures: Schema.Int,
+  thread: maybe(Schema.String),
+  addedOn: Schema.String,
+  doneOn: maybe(Schema.String),
+});
+
+const projectFields = {
+  id: Schema.String,
+  name: Schema.String,
+  status: ProjectStatus,
+  goal: Schema.String,
+  stoppedAt: Schema.String,
+  openTasks: Schema.Int,
+  lastWorkedOn: Schema.String,
+};
+
+const ProjectInFull = Schema.Struct({
+  ...projectFields,
+  finishedWhen: Schema.String,
+  repoUrl: Schema.String,
+  siteUrl: Schema.String,
+  links: Schema.Array(Schema.Struct({ title: Schema.String, url: Schema.String })),
+  labels: Schema.Array(Schema.Struct({ name: Schema.String, date: maybe(Schema.String), done: Schema.Int, all: Schema.Int })),
+  /** The document that is the project's own page. */
+  page: Schema.Struct({ id: Schema.String, text: Schema.String }),
+  documents: Schema.Array(Schema.Struct({ ...Named.fields, inside: maybe(Schema.String) })),
+  recent: Schema.Array(Schema.Struct({ on: Schema.String, what: Schema.String })),
+});
+
+const DocumentLine = Schema.Struct({ ...Named.fields, project: maybe(Schema.String), version: Schema.NullOr(Schema.String) });
+
+// ---- What goes in -------------------------------------------------------------------------------
+
+const filled = Schema.isPattern(/\S/);
+const ProjectRef = about(Schema.String, "The project's id or its exact name.");
+const TaskRef = about(Schema.String, "The task's id.");
+const Title = about(Task.fields.title.check(filled), "Short, on one line.");
+const Details = about(Task.fields.details, "Markdown. Replaces all of it, so start from what get_task returned.");
+const Links = about(Task.fields.links, "Web addresses.");
+const Labels = about(Schema.Array(Schema.String), "Names of labels that the project already has.");
+const Documents = about(Schema.Array(Schema.String), "Ids of documents that belong to the task.");
+const DateNote = "YYYY-MM-DD. Hides a task in the Inbox until then; anywhere else it's a reminder.";
+
+const projectInput = {
+  goal: maybe(Project.fields.goal),
+  finishedWhen: maybe(about(Project.fields.finishedWhen, "How you can tell that the project is finished.")),
+  stoppedAt: maybe(about(Project.fields.stoppedAt, "Where work stopped, for whoever goes on with it. Keep it to a sentence or two.")),
+  repoUrl: maybe(Project.fields.repoUrl),
+  siteUrl: maybe(Project.fields.siteUrl),
+};
+
+// ---- Tools --------------------------------------------------------------------------------------
+
+const reads = <T extends Tool.Any>(tool: T): T => tool.annotate(Tool.Readonly, true).annotate(Tool.Destructive, false).annotate(Tool.OpenWorld, false) as unknown as T;
+const adds = <T extends Tool.Any>(tool: T): T => tool.annotate(Tool.Destructive, false).annotate(Tool.OpenWorld, false) as unknown as T;
+/** What it replaces is gone, or only in the bin. */
+const replaces = <T extends Tool.Any>(tool: T): T => tool.annotate(Tool.Destructive, true).annotate(Tool.OpenWorld, false) as unknown as T;
+
+export const tools = Toolkit.make(
+  reads(
+    Tool.make("list_projects", {
+      description: "All projects: what each is for, where work stopped, and how many tasks are open.",
+      success: Schema.Struct({ projects: Schema.Array(Schema.Struct(projectFields)) }),
+      failure,
+    }),
+  ),
+  reads(
+    Tool.make("get_project", {
+      description: "One project: its goal, links, labels, own page, documents, and what was done last. Its tasks are in list_tasks.",
+      parameters: Schema.Struct({ project: ProjectRef }),
+      success: ProjectInFull,
+      failure,
+    }),
+  ),
+  reads(
+    Tool.make("list_tasks", {
+      description: "Tasks in the order the user gave them. Without a place, every task that isn't done. Finished ones come last done first.",
+      parameters: Schema.Struct({
+        project: maybe(ProjectRef),
+        place: maybe(Place),
+        label: maybe(about(Schema.String, "The name of a label.")),
+        limit: maybe(about(Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 200 })), "50 if you leave it out.")),
+      }),
+      success: Schema.Struct({ tasks: Schema.Array(TaskLine), more: about(Schema.Int, "How many were left out by the limit.") }),
+      failure,
+    }),
+  ),
+  reads(
+    Tool.make("get_task", {
+      description: "Everything about one task: its details or plan, sub-tasks, links and documents.",
+      parameters: Schema.Struct({ id: TaskRef }),
+      success: TaskInFull,
+      failure,
+    }),
+  ),
+  reads(
+    Tool.make("search", {
+      description: "Finds projects, tasks and documents that have all the words, in their title or text.",
+      parameters: Schema.Struct({ query: Schema.String.check(filled) }),
+      success: Schema.Struct({
+        results: Schema.Array(Schema.Struct({ kind: Schema.Literals(["project", "task", "document"]), ...Named.fields, project: maybe(Schema.String), place: maybe(Place) })),
+      }),
+      failure,
+    }),
+  ),
+  adds(
+    Tool.make("create_task", {
+      description: "Adds a task: to a project's Next list, or to the Inbox if you name no project. With partOf it becomes a sub-task.",
+      parameters: Schema.Struct({
+        title: Title,
+        project: maybe(ProjectRef),
+        partOf: maybe(about(Schema.String, "The id of the bigger task it's a part of. It then goes in that one's project.")),
+        details: maybe(about(Task.fields.details, "Markdown.")),
+        links: maybe(Links),
+        labels: maybe(Labels),
+        documents: maybe(Documents),
+        date: maybe(about(Day, DateNote)),
+      }),
+      success: TaskLine,
+      failure,
+    }),
+  ),
+  replaces(
+    Tool.make("update_task", {
+      description: "Changes what you name and leaves the rest. Lists such as links and labels are replaced as a whole. To finish or start a task, use move_task.",
+      parameters: Schema.Struct({
+        id: TaskRef,
+        title: maybe(Title),
+        details: maybe(Details),
+        links: maybe(Links),
+        labels: maybe(Labels),
+        documents: maybe(Documents),
+        date: maybe(about(Schema.NullOr(Day), `${DateNote} Null removes it.`)),
+        project: maybe(ProjectRef),
+        partOf: maybe(about(Schema.NullOr(Schema.String), "The id of the bigger task it becomes a part of. Null makes it stand on its own.")),
+      }),
+      success: TaskLine,
+      failure,
+    }),
+  ),
+  adds(
+    Tool.make("move_task", {
+      description:
+        "Moves a task: next (waiting), today (the few the user chose for today), in_progress (someone works on it now) or done. Finishing a big task finishes its sub-tasks. Moving a finished task reopens it.",
+      parameters: Schema.Struct({
+        id: TaskRef,
+        place: Schema.Literals(["next", "today", "in_progress", "done"]),
+        swapWith: maybe(about(Schema.String, "When Today is full: the id of the task there that goes back to Next. Ask the user which.")),
+      }),
+      success: TaskLine,
+      failure,
+    }),
+  ),
+  replaces(
+    Tool.make("delete_task", {
+      description: "Puts a task and its sub-tasks in the bin. The user can bring them back from there for 30 days. For finished work use move_task.",
+      parameters: Schema.Struct({ id: TaskRef }),
+      success: Schema.Struct({ deleted: Schema.Array(Schema.String) }),
+      failure,
+    }),
+  ),
+  adds(
+    Tool.make("create_project", {
+      description: "Adds a project. Look in list_projects first.",
+      parameters: Schema.Struct({ name: Project.fields.name.check(filled), ...projectInput }),
+      success: Named,
+      failure,
+    }),
+  ),
+  replaces(
+    Tool.make("update_project", {
+      description: "Changes what you name and leaves the rest. When you stop working on a project, say where in stoppedAt.",
+      parameters: Schema.Struct({ project: ProjectRef, name: maybe(Project.fields.name.check(filled)), ...projectInput }),
+      success: Named,
+      failure,
+    }),
+  ),
+  reads(
+    Tool.make("get_document", {
+      description: "A document's text as Markdown, and its version, which update_document asks for.",
+      parameters: Schema.Struct({ id: about(Schema.String, "Its id. A project's own page is home:<project id>, a task's plan plan:<task id>.") }),
+      success: Schema.Struct({
+        ...DocumentLine.fields,
+        text: Schema.String,
+        pages: Schema.Array(Named),
+        otherVersions: maybe(about(Schema.Array(Schema.Struct({ version: Schema.String, text: Schema.String })), "Edited on two devices at once. The user chooses between them in the hub.")),
+      }),
+      failure,
+    }),
+  ),
+  adds(
+    Tool.make("create_document", {
+      description: "Adds a document: in a project, inside another document, or outside every project.",
+      parameters: Schema.Struct({
+        title: Note.fields.title.check(filled),
+        text: about(Schema.String.check(Schema.isMaxLength(1_000_000)), "Markdown, without the title."),
+        project: maybe(ProjectRef),
+        inside: maybe(about(Schema.String, "The id of the document it becomes a page of. It then goes in that one's project.")),
+      }),
+      success: DocumentLine,
+      failure,
+    }),
+  ),
+  adds(
+    Tool.make("update_document", {
+      description: "Changes a document's title, or its text: append adds to the end, text replaces all of it. The older text stays in the document's history.",
+      parameters: Schema.Struct({
+        id: about(Schema.String, "Its id. A project's own page is home:<project id>, a task's plan plan:<task id>."),
+        title: maybe(Note.fields.title.check(filled)),
+        append: maybe(Schema.String.check(Schema.isMaxLength(1_000_000))),
+        text: maybe(
+          about(
+            Schema.String.check(Schema.isMaxLength(1_000_000)),
+            "All of the new text. Keep the ^id at the end of a checkbox and [[links]] as they are: they connect it to tasks and documents.",
+          ),
+        ),
+        version: maybe(about(Schema.String, "With text: the version you started from, from get_document.")),
+      }),
+      success: DocumentLine,
+      failure,
+    }),
+  ),
+);
+
+export const instructions = `The Hub is where the user keeps the tasks and documents for all their projects.
+
+A task is in one place: the Inbox (no project yet), Next (waiting, in order), Today (the few the user chose for today), in progress, or done. A task with sub-tasks is a big one, and its details are its plan. Documents are Markdown.
+
+Most tools want an id: get it from list_tasks, search or get_project. Move a task to in_progress when you start on it and to done only when it's really finished. Today is the user's own choice, so put something there only when they ask.`;

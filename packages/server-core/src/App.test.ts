@@ -259,10 +259,10 @@ describe("over HTTP", () => {
       assert.strictEqual(yield* status("/api/health"), 200);
       // The router finds all of these, however they are written.
       const spellings = (path: string) => [path, path.toUpperCase(), `/%${path.charCodeAt(1).toString(16)}${path.slice(2)}`, `/${path}`, `${path}/`, `${path}?x=1`];
-      for (const path of ["/api/rpc", "/api/anything-else", ...["/api/export", "/api/files/x", "/api/whoami"].flatMap(spellings)]) {
+      for (const path of ["/api/rpc", "/api/anything-else", ...["/api/export", "/api/files/x", "/api/whoami", "/mcp"].flatMap(spellings)]) {
         assert.strictEqual(yield* status(path), 401, path);
       }
-      for (const path of spellings("/api/rpc")) {
+      for (const path of ["/api/rpc", "/mcp"].flatMap(spellings)) {
         assert.strictEqual(yield* status(path, { method: "POST", body: "[]", headers: { "content-type": "application/json" } }), 401, path);
       }
       assert.strictEqual(yield* status("/api/export", { headers: { authorization: "Bearer nope" } }), 401);
