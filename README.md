@@ -79,6 +79,8 @@ Drag a task by the handle in front of it to put it somewhere else, or press `Shi
 
 **Sort**, above what's waiting in a project, puts it in order of priority, of date, or with the newest first. Today then offers you the top two in that order too. Sub-tasks stay in the order you gave them. **Your own order** brings back the one you made by hand.
 
+Under what's open, **Done** has the tasks you finished, with the latest first. Press it to show or hide them; each device remembers that.
+
 ### The board
 
 Press `Shift V` in a project's tasks, or the button at the end of the line with the tabs, to see them as a board: **Next**, **Today**, **In progress** and **Done**. Each device remembers whether it shows the board or the list.

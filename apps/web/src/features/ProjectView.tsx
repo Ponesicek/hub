@@ -4,7 +4,7 @@ import { backlinksTo, documentsOf, homeId, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
 import { sorts } from "@hub/domain/sorts";
 import { bigOf } from "@hub/domain/tasks";
-import { activityOf, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
+import { activityOf, taskAttachments, type HistoryItem, type ProjectRec, type TaskRec } from "@hub/domain/views";
 import { HotkeysProvider } from "@tanstack/react-hotkeys";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { ArrowDownUp, Check, ChevronRight, Code, Ellipsis, GitCommitHorizontal, GitMerge, Github, Globe, Link2, List, Plus, SquareKanban } from "lucide-react";
@@ -28,15 +28,16 @@ import { AddLine, startAdding } from "./AddLine.tsx";
 import { Board } from "./Board.tsx";
 import { DocumentBody } from "./DocumentBody.tsx";
 import { DocumentRow, DocumentTree, useOpenDocument } from "./DocumentList.tsx";
-import { LabelBar, useShownLabel } from "./Labels.tsx";
+import { LabelBar, LabelChips, useShownLabel } from "./Labels.tsx";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
 import { ProjectSettings } from "./ProjectSettings.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
 import { TaskLine, TaskList } from "./TaskList.tsx";
-import { useOpenTask } from "./TaskRow.tsx";
+import { TaskRow, useOpenTask } from "./TaskRow.tsx";
 import { useDocumentText } from "./useDocumentText.ts";
 
 const HISTORY_PAGE = 40;
+const DONE_PAGE = 20;
 
 /** One line of what a project is: its name on the left, and the rest of the line for what it says. */
 const Property = ({ label, children }: { readonly label: string; readonly children: ReactNode }) => (
@@ -144,23 +145,29 @@ const tab = "relative flex h-9 items-center gap-1.5 text-fg-3 outline-none hover
 /** How many tasks are left in a project. A big one counts as what's left of it. */
 const openCount = (state: ReturnType<typeof useHubState>, projectId: string): number => activityOf(state).get(projectId)?.open ?? 0;
 
-const BOARD = "hub.board";
-/** Whether this device shows a project's tasks as a board. */
-const showsBoard = makeCell(localStorage.getItem(BOARD) === "yes");
-const setShowsBoard = (value: boolean): void => {
-  localStorage.setItem(BOARD, value ? "yes" : "no");
-  showsBoard.set(value);
+/** A choice between two ways to show something, which this device remembers. */
+const makeSwitch = (key: string) => {
+  const cell = makeCell(localStorage.getItem(key) === "yes");
+  const set = (value: boolean): void => {
+    localStorage.setItem(key, value ? "yes" : "no");
+    cell.set(value);
+  };
+  return { use: cell.use, set };
 };
+/** Whether a project's tasks are a board. */
+const showsBoard = makeSwitch("hub.board");
+/** Whether the list also shows what's done. */
+const showsDone = makeSwitch("hub.done");
 
 /** Switches between the list and the board. */
 const ViewSwitch = () => {
   const isBoard = showsBoard.use();
-  useKeys([["board", () => setShowsBoard(!isBoard), noTaskOpen]]);
+  useKeys([["board", () => showsBoard.set(!isBoard), noTaskOpen]]);
   const look = "text-fg-3 aria-pressed:bg-selected aria-pressed:text-foreground";
   return (
     <div role="group" aria-label="Show tasks as" className="-mr-1.5 ml-auto flex items-center gap-0.5">
-      <IconButton label="List" shortcut="board" size="icon-sm" aria-pressed={!isBoard} className={look} onClick={() => setShowsBoard(false)}><List /></IconButton>
-      <IconButton label="Board" shortcut="board" size="icon-sm" aria-pressed={isBoard} className={look} onClick={() => setShowsBoard(true)}><SquareKanban /></IconButton>
+      <IconButton label="List" shortcut="board" size="icon-sm" aria-pressed={!isBoard} className={look} onClick={() => showsBoard.set(false)}><List /></IconButton>
+      <IconButton label="Board" shortcut="board" size="icon-sm" aria-pressed={isBoard} className={look} onClick={() => showsBoard.set(true)}><SquareKanban /></IconButton>
     </div>
   );
 };
@@ -271,7 +278,33 @@ const SortMenu = ({ project }: { readonly project: ProjectRec }) => (
   </DropdownMenu>
 );
 
-/** The project's tasks, as a list of what's open or as a board. */
+/** What's done, with the latest first. It's folded away until you ask for it. */
+const DoneTasks = ({ tasks, readOnly }: { readonly tasks: ReadonlyArray<TaskRec>; readonly readOnly: boolean }) => {
+  const state = useHubState();
+  const today = useToday();
+  const isOpen = showsDone.use();
+  const [shown, setShown] = useState(DONE_PAGE);
+  if (tasks.length === 0) return null;
+  return (
+    <Group icon={<StatusIcon place="done" />} title="Done" count={tasks.length} fold={{ isOpen, onToggle: () => showsDone.set(!isOpen) }}>
+      <div data-finished>
+        {tasks.slice(0, shown).map((task) => (
+          <TaskRow
+            key={task.id}
+            task={task}
+            pictures={taskAttachments(state, task.id).length}
+            actions={!readOnly}
+            labels={<LabelChips task={task} />}
+            {...(task.doneAt === null ? {} : { note: dayLabel(dayOf(task.doneAt), today) })}
+          />
+        ))}
+      </div>
+      {tasks.length > shown && <Button size="sm" variant="ghost" className="mx-2 mt-1 text-fg-3" onClick={() => setShown(shown + 50)}>Show older</Button>}
+    </Group>
+  );
+};
+
+/** The project's tasks, as a list or as a board. */
 export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
   const state = useHubState();
   const label = useShownLabel(projectId);
@@ -287,7 +320,7 @@ export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
         const addLine = !readOnly && <AddLine label="New task" placeholder={label === undefined ? "Add a task" : `Add a task to ${label.name}`} onAdd={(title) => hub.act(Rules.createTask(hub.store.state, { title, projectId, labelIds: label === undefined ? [] : [label.id] }, Date.now()), `Added ${title}`)} />;
         // With a scope of its own, `h` goes a column to the left and doesn't also close the label.
         if (isBoard) return <>{labelBar}<HotkeysProvider scope="board"><Board tasks={tasks} readOnly={readOnly} fixed={fixed} sortMenu={sortMenu} addLine={addLine} /></HotkeysProvider></>;
-        const { next, today, t3 } = tasks;
+        const { next, today, t3, done } = tasks;
         const row = (task: TaskRec) => <TaskLine key={task.id} task={task} actions={!readOnly} />;
         return (
           <div className="pb-6">
@@ -298,6 +331,7 @@ export const ProjectTasks = ({ projectId }: { readonly projectId: string }) => {
               {readOnly ? next.map(row) : <TaskList tasks={next} fixed={fixed} />}
               {addLine}
             </Group>
+            <DoneTasks tasks={done} readOnly={readOnly} />
           </div>
         );
       }}

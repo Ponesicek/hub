@@ -7,7 +7,7 @@ import { keysAreTaken } from "./keys.ts";
 
 const SCROLL_STEP = 60;
 
-let last: { readonly path: string; readonly id: string; readonly index: number } | undefined;
+let last: { readonly path: string; readonly id: string; readonly index: number; readonly finished: boolean } | undefined;
 
 const page = () => document.querySelector<HTMLElement>("#page");
 const inRange = (index: number, count: number) => Math.min(count - 1, Math.max(0, index));
@@ -21,8 +21,11 @@ const rows = () => [...document.querySelectorAll<HTMLElement>("#main [data-row]"
 /** Puts the cursor on something's row, if it has one here. */
 export const goToRow = (id: string): void => rows().find((row) => row.dataset["row"] === id)?.focus();
 
+/** Whether a row is under what a list has of finished tasks. */
+const isFinished = (row: HTMLElement): boolean => row.closest("[data-finished]") !== null;
+
 const remember = (row: HTMLElement): void => {
-  last = { path: window.location.pathname, id: row.dataset["row"] ?? "", index: rows().indexOf(row) };
+  last = { path: window.location.pathname, id: row.dataset["row"] ?? "", index: rows().indexOf(row), finished: isFinished(row) };
 };
 /** Whether the list had the focus last. A menu or dialog over it doesn't count, and neither does the task beside it. */
 let cameFromRow = false;
@@ -65,9 +68,10 @@ export const currentId = (): string | undefined => openTaskId() ?? currentRow()?
 /** The row you were on, or the one that took its place. */
 const rememberedRow = (): HTMLElement | undefined => {
   if (last?.path !== window.location.pathname) return undefined;
-  const { id, index } = last;
+  const { id, index, finished } = last;
   const all = rows();
-  return all.find((row) => row.dataset["row"] === id) ?? all[inRange(index, all.length)];
+  // A task you just finished went to the end of the list. You stay where you were, at what's left.
+  return all.find((row) => row.dataset["row"] === id && (finished || !isFinished(row))) ?? all[inRange(index, all.length)];
 };
 
 /** Puts the focus back on the list, if this page still has the row or its neighbours. */

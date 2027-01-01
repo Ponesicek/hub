@@ -422,7 +422,7 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await expect.poll(() => picture.evaluate((image: HTMLImageElement) => image.naturalWidth)).toBe(1);
 
     // And back: what the phone does shows here without a reload.
-    await phone.getByRole("button", { name: "Done", exact: true }).click();
+    await phone.locator("aside").getByRole("button", { name: "Done", exact: true }).click();
     await row("One").waitFor({ state: "detached" });
     await phone.context().close();
   });
