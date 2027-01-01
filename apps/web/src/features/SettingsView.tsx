@@ -317,46 +317,74 @@ const HomeHub = () => {
   );
 };
 
-/** Starting without the desktop app, and letting other devices in without Cloudflare. */
+/** How the hub on this computer runs, and who gets to it: your browser, agents, and your other devices. */
 const Reach = () => {
   const [setup, setSetup] = useState<Setup | null>(null);
   const [phone, setPhone] = useState(false);
+  const [busy, setBusy] = useState(false);
   useEffect(() => {
     hub.call((rpc) => rpc.GetSetup()).then(setSetup).catch(sayProblem);
   }, []);
   if (setup === null) return null;
-  const { background, sharing } = setup;
-  const [address] = sharing.addresses;
+  const { background, local, hosting, plain } = setup;
+  const change = (run: Parameters<typeof hub.call<Setup, unknown>>[0]) => {
+    setBusy(true);
+    void hub.call(run).then(setSetup).catch(sayProblem).finally(() => setBusy(false));
+  };
   return (
     <>
       {background.supported && (
         <Row
           label="Keep running in the background"
-          hint="From login on, also without the app. After you turn it off, it can run until you log out."
+          hint={desktop === undefined ? "From login on, also without the app." : "From login on, and after you quit the app. Otherwise the hub stops with the app."}
           htmlFor="background"
         >
-          <Switch id="background" checked={background.on} onCheckedChange={(on: boolean) => void hub.call((rpc) => rpc.SetBackground({ on })).then(setSetup).catch(sayProblem)} />
-        </Row>
-      )}
-      {desktop !== undefined && (
-        <Row label="Use it in your browser" hint="Opens the hub there and signs you in.">
-          <Button variant="outline" onClick={() => desktop?.openInBrowser()}>Open in your browser</Button>
+          <Switch id="background" checked={background.on} disabled={busy} onCheckedChange={(on: boolean) => change((rpc) => rpc.SetBackground({ on }))} />
         </Row>
       )}
       <Row
-        label="Let my other devices in"
-        hint="Over your home network or Tailscale, without encryption of its own. Whoever has the key can open your hub and run programs on this computer."
-        htmlFor="sharing"
+        label="Browser and agents on this computer"
+        hint={local.on ? `They find the hub at http://localhost:${local.port}. The app doesn’t need this.` : "Opens a port that only this computer can reach. The app doesn’t need it."}
+        htmlFor="local"
       >
-        <Switch id="sharing" checked={sharing.on} onCheckedChange={(on: boolean) => void hub.call((rpc) => rpc.SetSharing({ on })).then(setSetup).catch(sayProblem)} />
+        <Switch id="local" checked={local.on} disabled={busy} onCheckedChange={(on: boolean) => change((rpc) => rpc.SetLocalPort({ on }))} />
       </Row>
-      {sharing.on && (
-        <Row wide label="Address" hint={address === undefined ? "This computer isn’t in a private network now." : sharing.addresses.join(", ")}>
-          {address !== undefined && <Button variant="outline" onClick={() => setPhone(true)}>Open on your phone</Button>}
-          {sharing.key !== null && <CopyButton text={sharing.key} label="Copy key" />}
+      {desktop !== undefined && (
+        <Row label="Use it in your browser" hint="Opens the hub there and signs you in. This turns the setting above on.">
+          <Button
+            variant="outline"
+            onClick={() => {
+              desktop?.openInBrowser();
+              setSetup({ ...setup, local: { ...local, on: true } });
+            }}
+          >
+            Open in your browser
+          </Button>
         </Row>
       )}
-      {phone && address !== undefined && <Phone link={`${address}/#key=${encodeURIComponent(sharing.key ?? "")}`} onClose={() => setPhone(false)} />}
+      <Row
+        label="Host it for my other devices"
+        hint="Through Tailscale, with HTTPS, while this computer is on. Whoever has the key can open your hub and run programs on this computer."
+        htmlFor="hosting"
+      >
+        <Switch id="hosting" checked={hosting.on} disabled={busy} onCheckedChange={(on: boolean) => change((rpc) => rpc.SetHosting({ on }))} />
+      </Row>
+      {hosting.on && (
+        <Row wide label="Address" hint={hosting.problem === null ? hosting.address : <span className="text-destructive">{hosting.problem}</span>}>
+          {hosting.address !== null && <Button variant="outline" onClick={() => setPhone(true)}>Open on your phone</Button>}
+          {hosting.key !== null && <CopyButton text={hosting.key} label="Copy key" />}
+        </Row>
+      )}
+      {plain.on && (
+        <Row
+          wide
+          label="The old way in is still open"
+          hint={`Without HTTPS, at ${plain.addresses.join(", ") || "no address now"}. A later version closes it. Turn on the setting above: computers then move by themselves, and phones when they scan the new code.`}
+        >
+          <Button variant="outline" disabled={busy} onClick={() => change((rpc) => rpc.ClosePlain())}>Close it now</Button>
+        </Row>
+      )}
+      {phone && hosting.address !== null && <Phone link={`${hosting.address}/#key=${encodeURIComponent(hosting.key ?? "")}`} onClose={() => setPhone(false)} />}
     </>
   );
 };

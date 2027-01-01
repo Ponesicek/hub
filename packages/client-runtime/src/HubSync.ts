@@ -9,6 +9,7 @@ import * as Queue from "effect/Queue";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as Stream from "effect/Stream";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
@@ -31,6 +32,8 @@ export interface HubSyncOptions {
   readonly persistence: Persistence;
   /** The server's origin, such as `http://localhost:4790`. */
   readonly origin: string;
+  /** How to hear of changes. The desktop app's window has no port to connect a socket to, so it reads a stream. */
+  readonly live?: "socket" | "stream";
 }
 
 /** Moves changes between the browser's store and the server. */
@@ -46,7 +49,7 @@ export class HubSync extends Context.Service<
 
 const decodeLive = Schema.decodeUnknownResult(Schema.fromJsonString(LiveMessage));
 
-const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyncOptions) {
+const make = Effect.fnUntraced(function* ({ store, persistence, origin, live = "socket" }: HubSyncOptions) {
   const rpc = yield* RpcClient.make(HubRpcs);
   const http = yield* HttpClient.HttpClient;
   const webSocket = yield* Socket.WebSocketConstructor;
@@ -121,19 +124,25 @@ const make = Effect.fnUntraced(function* ({ store, persistence, origin }: HubSyn
     ),
   );
 
-  const listen = Effect.gen(function* () {
+  const hear = (message: string | Uint8Array) => {
+    const heard = decodeLive(message);
+    return Result.isSuccess(heard) && heard.success.head !== store.cursor ? wake : Effect.void;
+  };
+  const listenToStream = Effect.gen(function* () {
+    const response = yield* http.get(`${origin}/api/live-stream`);
+    yield* wake;
+    yield* response.stream.pipe(Stream.decodeText(), Stream.splitLines, Stream.runForEach(hear));
+  }).pipe(Effect.ignore);
+  const listenToSocket = Effect.gen(function* () {
     const socket = yield* Socket.makeWebSocket(`${origin.replace(/^http/, "ws")}/api/live`);
     const { pull } = yield* socket.reader;
     yield* wake;
     for (;;) {
-      for (const message of yield* pull) {
-        const live = decodeLive(message);
-        if (Result.isSuccess(live) && live.success.head !== store.cursor) yield* wake;
-      }
+      for (const message of yield* pull) yield* hear(message);
     }
-  }).pipe(
+  }).pipe(Effect.ignore);
+  const listen: Effect.Effect<never> = (live === "stream" ? listenToStream : listenToSocket).pipe(
     Effect.scoped,
-    Effect.ignore,
     // A closed socket often means the server went away, so check the connection too.
     Effect.andThen(wake),
     Effect.andThen(Effect.sleep("3 seconds")),

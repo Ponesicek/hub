@@ -7,9 +7,14 @@ import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import { createHash } from "node:crypto";
 import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { newId } from "@hub/domain/ids";
+
+import { endpointOf, isHub } from "./Endpoint.ts";
 
 export class HubAlreadyRunning extends Schema.TaggedError<HubAlreadyRunning>()("HubAlreadyRunning", {
   pid: Schema.Int,
@@ -27,7 +32,10 @@ const Identity = Schema.fromJsonString(Schema.Struct({ deviceId: Schema.String, 
 export const Running = Schema.fromJsonString(
   Schema.Struct({
     pid: Schema.Int,
-    port: Schema.Int,
+    /** Only of a server that was started by hand. 0.3.4 and older can't read a file without one. */
+    port: Schema.optionalKey(Schema.Int),
+    /** Where the service listens. */
+    socket: Schema.optionalKey(Schema.String),
     /** Runs from login on, and not because an app or a terminal started it. */
     background: Schema.optionalKey(Schema.Boolean),
     /** Tells the desktop app whether this is the version it came with. */
@@ -43,6 +51,8 @@ export class DeviceConfig extends Context.Service<
     readonly objectsPath: string;
     readonly picturesPath: string;
     readonly runningPath: string;
+    /** Where the service listens: a file that only this user can open, or a named pipe on Windows. */
+    readonly socketPath: string;
     readonly deviceId: string;
     readonly accessKey: Redacted.Redacted<string>;
     readonly defaultName: string;
@@ -51,7 +61,7 @@ export class DeviceConfig extends Context.Service<
 
 export const defaultDirectory = (): string => process.env["HUB_HOME"] ?? `${NodeOS.homedir()}/.hub`;
 
-const isAlive = (pid: number): boolean => {
+export const isAlive = (pid: number): boolean => {
   try {
     process.kill(pid, 0);
     return true;
@@ -61,6 +71,35 @@ const isAlive = (pid: number): boolean => {
 };
 
 export const randomKey = () => Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64url");
+
+/** The system allows about 107 bytes, and a data folder can be deeper than that. */
+const LONGEST_SOCKET_PATH = 100;
+
+export const socketPathFor = (directory: string): string => {
+  // All users share these names, so nobody else may guess the next one. `running.json` has it.
+  if (process.platform === "win32") return `\\\\.\\pipe\\hub-${randomKey()}`;
+  const usual = NodePath.join(NodePath.resolve(directory), "hub.sock");
+  if (Buffer.byteLength(usual) <= LONGEST_SOCKET_PATH) return usual;
+  const name = createHash("sha256").update(NodePath.resolve(directory)).digest("hex").slice(0, 16);
+  const shared = process.env["XDG_RUNTIME_DIR"];
+  return shared === undefined ? NodePath.join(NodeOS.tmpdir(), `hub-${NodeOS.userInfo().uid}`, `${name}.sock`) : NodePath.join(shared, `hub-${name}.sock`);
+};
+
+/** Makes room for the socket. Only call it with the lock: a file that's still there is then from a service that was killed. */
+export const layerSocket = Layer.effectDiscard(
+  Effect.gen(function* () {
+    const { socketPath, directory } = yield* DeviceConfig;
+    if (process.platform === "win32") return;
+    const fs = yield* FileSystem.FileSystem;
+    const folder = NodePath.dirname(socketPath);
+    // The folder's rights keep others out, also of a folder that existed before the hub used it.
+    if (folder === NodePath.resolve(directory) || folder.startsWith(NodeOS.tmpdir())) {
+      yield* fs.makeDirectory(folder, { recursive: true, mode: 0o700 });
+      yield* fs.chmod(folder, 0o700);
+    }
+    yield* fs.remove(socketPath, { force: true });
+  }),
+);
 
 const make = Effect.fnUntraced(function* (directory: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -82,6 +121,7 @@ const make = Effect.fnUntraced(function* (directory: string) {
     objectsPath: path.join(directory, "objects"),
     picturesPath: path.join(directory, "pictures"),
     runningPath: path.join(directory, "running.json"),
+    socketPath: socketPathFor(directory),
     deviceId: identity.deviceId,
     accessKey: Redacted.make(identity.accessKey),
     defaultName: NodeOS.hostname(),
@@ -93,18 +133,34 @@ export const layer = (directory: string) => Layer.effect(DeviceConfig, make(dire
 const STARTUP_MS = 30_000;
 
 /** Whether the hub that `running.json` describes still answers. */
-const answers = (port: number) =>
-  Effect.tryPromise(async (signal) => {
-    const response = await fetch(`http://127.0.0.1:${port}/api/health`, { signal });
-    return ((await response.json()) as { app?: string }).app === "hub";
-  }).pipe(
-    Effect.timeout("2 seconds"),
-    Effect.orElseSucceed(() => false),
-  );
+const answers = (running: typeof Running.Type) => {
+  const endpoint = endpointOf(running);
+  return endpoint === undefined ? Effect.succeed(false) : Effect.promise(() => isHub(endpoint));
+};
+
+/**
+ * Holds a file as long as this process lives. The system lets go of it after a crash, so nobody has
+ * to guess from a process number whether a hub still runs.
+ */
+const holdFile = (file: string): (() => void) | undefined => {
+  const held = new DatabaseSync(file);
+  try {
+    held.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE");
+    return () => held.close();
+  } catch {
+    held.close();
+    return undefined;
+  }
+};
+/** 0.3.4 and older take a lock whose file is older than `STARTUP_MS`, unless a port answers. */
+const RENEW_LOCK = "10 seconds";
 
 /**
  * Two servers on one database would both start the same T3 Code thread. With `waits`, a second one
  * stays ready and takes over once the first has closed.
+ *
+ * `server.lock` is how 0.3.4 and older did it. We respect it, and hold it too, so that none of them
+ * starts beside us.
  */
 export const layerLock = (waits = false) =>
   Layer.effectDiscard(
@@ -128,12 +184,13 @@ export const layerLock = (waits = false) =>
           Effect.flatMap(Schema.decodeEffect(Running)),
           Effect.option,
         );
-        return Option.isSome(running) && (yield* answers(running.value.port));
+        return Option.isSome(running) && (yield* answers(running.value));
       });
 
       // While waiting, a hub that answered once counts for as long as it lives: it may just be busy.
       let known: number | undefined;
-      const claim = Effect.gen(function* () {
+      const hold = Effect.sync(() => holdFile(path.join(directory, "service.lock")));
+      const claimOld = Effect.gen(function* () {
         const pid = yield* holder;
         if (Option.isSome(pid)) {
           if ((pid.value === known && isAlive(pid.value)) || (yield* Effect.orElseSucceed(isHeldBy(pid.value), () => false))) {
@@ -151,6 +208,12 @@ export const layerLock = (waits = false) =>
         return yield* new HubAlreadyRunning({ pid: Option.getOrElse(yield* holder, () => 0), directory });
       });
 
+      const claim = Effect.gen(function* () {
+        const release = yield* hold;
+        if (release === undefined) return yield* new HubAlreadyRunning({ pid: Option.getOrElse(yield* holder, () => 0), directory });
+        return yield* claimOld.pipe(Effect.as(release), Effect.onError(() => Effect.sync(release)));
+      });
+
       yield* Effect.acquireRelease(
         waits
           ? claim.pipe(
@@ -158,7 +221,17 @@ export const layerLock = (waits = false) =>
               Effect.interruptible,
             )
           : claim,
-        () => Effect.ignore(Effect.flatMap(isOurs, (ours) => (ours ? fs.remove(lockPath, { force: true }) : Effect.void))),
+        (release) =>
+          Effect.flatMap(isOurs, (ours) => (ours ? fs.remove(lockPath, { force: true }) : Effect.void)).pipe(
+            Effect.ignore,
+            Effect.andThen(Effect.sync(release)),
+          ),
+      );
+      const now = Effect.sync(() => new Date());
+      yield* Effect.flatMap(now, (at) => fs.utimes(lockPath, at, at)).pipe(
+        Effect.ignore,
+        Effect.repeat(Schedule.spaced(RENEW_LOCK)),
+        Effect.forkScoped,
       );
     }),
   );

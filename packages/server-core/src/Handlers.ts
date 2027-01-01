@@ -95,7 +95,9 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       GetSetup: refuse("GetSetup"),
       FinishSetup: refuse("FinishSetup"),
       SetBackground: refuse("SetBackground"),
-      SetSharing: refuse("SetSharing"),
+      SetLocalPort: refuse("SetLocalPort"),
+      SetHosting: refuse("SetHosting"),
+      ClosePlain: refuse("ClosePlain"),
     });
   }),
 );

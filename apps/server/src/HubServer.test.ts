@@ -28,7 +28,7 @@ import { nameFor, unitFor } from "./Background.ts";
 import { parseLog, webAddress } from "./Git.ts";
 import * as HubServer from "./HubServer.ts";
 import { commandFor, splitCommand } from "./Programs.ts";
-import { privateAddresses } from "./Sharing.ts";
+import { privateAddresses } from "./Doors.ts";
 import { parseAddress } from "./Sync.ts";
 import { mainPullRequest } from "./T3Code.ts";
 
@@ -38,11 +38,11 @@ const temporaryFolder = Effect.acquireRelease(
 );
 
 /** A real hub on its own folder and port, with a client signed in to it. */
-const makeHub = (name: string, github = "no-gh-in-tests") =>
+const makeHub = (name: string, github = "no-gh-in-tests", tailscale = "no-tailscale-in-tests") =>
   Effect.gen(function* () {
     const directory = yield* temporaryFolder;
     yield* Layer.build(
-      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null, github }).pipe(Layer.provide(NodeServices.layer)),
+      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null, github, tailscale }).pipe(Layer.provide(NodeServices.layer)),
     );
     const read = (file: string) => JSON.parse(NodeFS.readFileSync(NodePath.join(directory, file), "utf8"));
     const { accessKey, deviceId } = read("identity.json") as { accessKey: string; deviceId: string };
@@ -97,6 +97,30 @@ console.log(state);
     states: (states: Record<string, string>) => NodeFS.writeFileSync(file, JSON.stringify(states)),
     asked: () => NodeFS.readFileSync(log, "utf8"),
   };
+};
+
+/** Stands in for Tailscale: keeps what it serves in a file, and can refuse like the real one. */
+const fakeTailscale = (folder: string) => {
+  const script = NodePath.join(folder, "tailscale.mjs");
+  const file = NodePath.join(folder, "tailscale.json");
+  const write = (state: { served: Record<string, unknown>; refuses?: string; certificates?: boolean }) => NodeFS.writeFileSync(file, JSON.stringify(state));
+  write({ served: {} });
+  NodeFS.writeFileSync(
+    script,
+    `import fs from "node:fs";
+const state = JSON.parse(fs.readFileSync(${JSON.stringify(file)}, "utf8"));
+const args = process.argv.slice(2);
+if (args[0] === "status") console.log(JSON.stringify({ BackendState: "Running", Self: { DNSName: "pc.tail.ts.net." }, CertDomains: state.certificates === false ? null : ["pc.tail.ts.net"] }));
+else if (args[1] === "status") console.log(JSON.stringify({ TCP: Object.fromEntries(Object.keys(state.served).map((port) => [port, { HTTPS: true }])), Web: Object.fromEntries(Object.entries(state.served).map(([port, Proxy]) => ["pc.tail.ts.net:" + port, { Handlers: { "/": { Proxy } } }])) }));
+else if (state.refuses) { console.error(state.refuses); process.exit(1); }
+else {
+  const port = args.find((arg) => arg.startsWith("--https=")).slice(8);
+  if (args.at(-1) === "off") delete state.served[port]; else state.served[port] = args.at(-1);
+  fs.writeFileSync(${JSON.stringify(file)}, JSON.stringify(state));
+}
+`,
+  );
+  return { command: `"${process.execPath}" "${script}"`, write, served: () => (JSON.parse(NodeFS.readFileSync(file, "utf8")) as { served: Record<string, string> }).served };
 };
 
 /** Stands in for T3 Code: keeps its threads and messages in a file, and knows only added folders. */
@@ -418,10 +442,14 @@ describe("starting on one data folder", () => {
       const refused = yield* Effect.flip(Effect.scoped(Layer.build(again)));
       assert.strictEqual(refused._tag, "HubAlreadyRunning");
 
-      // The same number, but whatever has it now isn't a hub.
-      const running = NodePath.join(hub.directory, "running.json");
-      NodeFS.writeFileSync(running, JSON.stringify({ pid: other.pid, port: 9 }));
-      yield* Effect.scoped(Layer.build(again));
+      // A process that lives, but isn't a hub: the system gave it the number of one that was killed.
+      const directory = yield* temporaryFolder;
+      NodeFS.writeFileSync(NodePath.join(directory, "server.lock"), String(other.pid));
+      NodeFS.utimesSync(NodePath.join(directory, "server.lock"), old, old);
+      NodeFS.writeFileSync(NodePath.join(directory, "running.json"), JSON.stringify({ pid: other.pid, port: 9 }));
+      yield* Effect.scoped(
+        Layer.build(HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null }).pipe(Layer.provide(NodeServices.layer))),
+      );
     }).pipe(Effect.scoped),
   );
 });
@@ -534,14 +562,19 @@ describe("the first start", () => {
   );
 
   it.live(
-    "opens the hub to other devices only while that is on",
+    "keeps the old way in for other devices open until you close it",
     () =>
       Effect.gen(function* () {
         const hub = yield* makeHub("pcpc");
         const isOpen = (address: string) =>
           Effect.promise(() => fetch(`${address}/api/health`).then((response) => response.ok, () => false));
-        assert.deepStrictEqual((yield* hub.client.GetSetup()).sharing, { on: false, addresses: [], key: null });
-        const { sharing } = yield* hub.client.SetSharing({ on: true });
+        assert.deepStrictEqual((yield* hub.client.GetSetup()).plain, { on: false, addresses: [], key: null });
+        // It was turned on before this version, which can only turn it off.
+        const database = new DatabaseSync(NodePath.join(hub.directory, "hub.sqlite"));
+        database.exec("INSERT INTO meta (key, value) VALUES ('sharing.on', '1')");
+        database.close();
+        yield* hub.client.SetHosting({ on: false });
+        const { plain: sharing } = yield* hub.client.GetSetup();
         assert.strictEqual(sharing.key, hub.accessKey);
         // A computer without a network has no addresses to test.
         for (const address of sharing.addresses) {
@@ -549,8 +582,35 @@ describe("the first start", () => {
           const stranger = yield* Effect.promise(() => fetch(`${address}/api/whoami`));
           assert.strictEqual(stranger.status, 401);
         }
-        assert.isFalse((yield* hub.client.SetSharing({ on: false })).sharing.on);
+        assert.isFalse((yield* hub.client.ClosePlain()).plain.on);
         for (const address of sharing.addresses) assert.isFalse(yield* isOpen(address), address);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "hosts through Tailscale, beside what else is served there",
+    () =>
+      Effect.gen(function* () {
+        const tailscale = fakeTailscale(yield* temporaryFolder);
+        const hub = yield* makeHub("pcpc", undefined, tailscale.command);
+        const port = Number(new URL(hub.url).port);
+        const refusal = Effect.map(Effect.flip(hub.client.SetHosting({ on: true })), (error) => error.message);
+        tailscale.write({ served: {}, refuses: "sending serve config: Access denied: serve config denied" });
+        assert.include(yield* refusal, "sudo tailscale set --operator=");
+        tailscale.write({ served: {}, certificates: false });
+        assert.include(yield* refusal, "https://login.tailscale.com/admin/dns");
+        assert.isFalse((yield* hub.client.GetSetup()).hosting.on);
+
+        tailscale.write({ served: { [port]: "http://127.0.0.1:1" } });
+        const { hosting } = yield* hub.client.SetHosting({ on: true });
+        assert.deepStrictEqual(hosting, { on: true, address: `https://pc.tail.ts.net:${port + 1}`, problem: null, key: hub.accessKey });
+        assert.deepStrictEqual(tailscale.served(), { [port]: "http://127.0.0.1:1", [port + 1]: hub.url });
+        assert.deepStrictEqual((yield* hub.client.SetHosting({ on: false })).hosting, { on: false, address: null, problem: null, key: null });
+        assert.deepStrictEqual(tailscale.served(), { [port]: "http://127.0.0.1:1" });
+
+        const without = yield* makeHub("laptop");
+        assert.include((yield* Effect.flip(without.client.SetHosting({ on: true }))).message, "This needs Tailscale.");
       }).pipe(Effect.scoped),
     30_000,
   );

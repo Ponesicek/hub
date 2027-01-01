@@ -1,0 +1,61 @@
+import { net } from "electron";
+import { Readable } from "node:stream";
+
+import * as Endpoint from "../../server/src/Endpoint.ts";
+
+export interface Target {
+  readonly endpoint: Endpoint.Endpoint;
+  /** The value of the hub's cookie. The page can't see it, and nor can anything that listens on a port. */
+  readonly session: string;
+}
+
+const PASSED_ON = ["accept", "content-type", "range", "if-none-match", "b3", "traceparent"];
+const WITHOUT_BODY = new Set([204, 205, 304]);
+
+/**
+ * Answers the app's own address from the service's socket. The address is the one that the windows
+ * always had, so what they keep there stays: drafts, the theme and the copy of the data.
+ *
+ * Electron leaves out what browsers add to keep sites apart: a request has no `Origin` here, and a
+ * frame of another site may send any. Only the page it comes from is known, and a site can't claim to
+ * be another one there. So only our own page gets the cookie, and an origin for the service to check.
+ */
+export const answerFrom = (url: string, target: () => Target) => {
+  const own = new URL(url);
+  return async (request: Request): Promise<Response> => {
+    const asked = new URL(request.url);
+    // Such as a picture from elsewhere in a document.
+    if (asked.origin !== own.origin) return net.fetch(request, { bypassCustomProtocolHandlers: true });
+    const { endpoint, session } = target();
+    const headers: Record<string, string> = { host: own.host };
+    if (URL.canParse(request.referrer) && new URL(request.referrer).origin === own.origin) {
+      headers["cookie"] = `hub_session=${session}`;
+      headers["origin"] = own.origin;
+    }
+    for (const name of PASSED_ON) {
+      const value = request.headers.get(name);
+      if (value !== null) headers[name] = value;
+    }
+    const hasBody = request.method !== "GET" && request.method !== "HEAD";
+    try {
+      const answer = await Endpoint.open(endpoint, {
+        path: asked.pathname + asked.search,
+        method: request.method,
+        headers,
+        body: hasBody ? new Uint8Array(await request.arrayBuffer()) : undefined,
+      });
+      const status = answer.statusCode ?? 502;
+      const given = new Headers();
+      for (const [name, value] of Object.entries(answer.headers)) {
+        if (value !== undefined && name !== "set-cookie") given.set(name, String(value));
+      }
+      // The service asks for none at all, and then our own page couldn't be told from others.
+      given.set("referrer-policy", "same-origin");
+      if (WITHOUT_BODY.has(status)) answer.resume();
+      return new Response(WITHOUT_BODY.has(status) ? null : (Readable.toWeb(answer) as ReadableStream), { status, headers: given });
+    } catch {
+      // It's just starting again. The page sees that as being offline, and tries again by itself.
+      return Response.error();
+    }
+  };
+};

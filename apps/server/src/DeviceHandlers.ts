@@ -8,14 +8,15 @@ import * as Option from "effect/Option";
 import { Background } from "./Background.ts";
 import { DeviceConfig } from "./DeviceConfig.ts";
 import { DevicePreferences } from "./DevicePreferences.ts";
+import { Doors } from "./Doors.ts";
 import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitWorker } from "./GitWorker.ts";
 import { Hosting } from "./Hosting.ts";
 import { Programs } from "./Programs.ts";
-import { Sharing } from "./Sharing.ts";
 import { Sync } from "./Sync.ts";
 import { T3Code } from "./T3Code.ts";
+import { Tailnet } from "./Tailnet.ts";
 
 export const layer = DeviceRpcs.toLayer(
   Effect.gen(function* () {
@@ -30,7 +31,8 @@ export const layer = DeviceRpcs.toLayer(
     const hosting = yield* Hosting;
     const github = yield* GitHub;
     const background = yield* Background;
-    const sharing = yield* Sharing;
+    const doors = yield* Doors;
+    const tailnet = yield* Tailnet;
     const fs = yield* FileSystem.FileSystem;
 
     const storage = serverProblem("reading this computer's settings");
@@ -59,7 +61,7 @@ export const layer = DeviceRpcs.toLayer(
       return project.size + task.size + note.size > 0;
     });
     const setup = Effect.gen(function* () {
-      return { done: yield* storage(isSetUp), background: yield* background.status, sharing: yield* storage(sharing.status) };
+      return { done: yield* storage(isSetUp), background: yield* background.status, hosting: yield* storage(tailnet.status), ...(yield* storage(doors.status)) };
     });
 
     return DeviceRpcs.of({
@@ -104,8 +106,18 @@ export const layer = DeviceRpcs.toLayer(
       GetSetup: () => setup,
       FinishSetup: () => storage(records.setMeta("setup.done", "1")),
       SetBackground: ({ on }) => Effect.andThen(background.set(on), setup),
-      SetSharing: ({ on }) =>
-        sharing.set(on).pipe(
+      SetLocalPort: ({ on }) =>
+        doors.setLocal(on).pipe(
+          Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
+          Effect.andThen(setup),
+        ),
+      SetHosting: ({ on }) =>
+        tailnet.set(on).pipe(
+          Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
+          Effect.andThen(setup),
+        ),
+      ClosePlain: () =>
+        doors.closePlain.pipe(
           Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
           Effect.andThen(setup),
         ),

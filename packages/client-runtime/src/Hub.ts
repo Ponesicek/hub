@@ -37,6 +37,7 @@ export interface Hub {
 export interface HubOptions {
   readonly origin: string;
   readonly persistence: (tab: string) => Persistence;
+  readonly live?: HubSync.HubSyncOptions["live"];
 }
 
 const messageOf = (cause: Cause.Cause<unknown>): Error => {
@@ -48,11 +49,11 @@ const messageOf = (cause: Cause.Cause<unknown>): Error => {
     : new Error("The hub didn't answer. Check the connection and try again.", { cause: error });
 };
 
-export const makeHub = ({ origin, persistence: makePersistence }: HubOptions): Hub => {
+export const makeHub = ({ origin, persistence: makePersistence, live = "socket" }: HubOptions): Hub => {
   const tab = newId();
   const persistence = makePersistence(tab);
   const store = new HubStore(`web${tab.slice(0, 12)}`);
-  const runtime = ManagedRuntime.make(HubSync.layer({ store, persistence, origin }));
+  const runtime = ManagedRuntime.make(HubSync.layer({ store, persistence, origin, live }));
   const local = new Map<string, string>();
   const wake = () => void runtime.runFork(Effect.flatMap(HubSync.HubSync, (sync) => sync.wake));
 

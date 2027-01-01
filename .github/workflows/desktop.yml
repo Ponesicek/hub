@@ -42,6 +42,26 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
 
+  # The service, its pipe and the app differ most there, and nobody tries them on every change.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm e2e:service
+      - run: node apps/desktop/node_modules/electron/install.js
+      - run: pnpm e2e:desktop
+        if: always()
+      - run: pnpm test
+        if: always()
+
   build:
     if: github.event_name == 'workflow_dispatch' || github.ref_type == 'tag' || contains(github.event.pull_request.labels.*.name, 'build')
     strategy:
@@ -73,7 +93,7 @@ jobs:
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
-    needs: [check, build]
+    needs: [check, windows, build]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:

@@ -22,7 +22,7 @@ export const layer = Layer.effectContext(
 );
 
 /** Each message only says how far the server is. The browser pulls what it doesn't have. */
-export const layerRoute = HttpRouter.use(
+export const layerRoutes = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const live = yield* Live;
     yield* router.add(
@@ -37,6 +37,18 @@ export const layerRoute = HttpRouter.use(
         yield* Effect.race(send, Effect.forever(pull)).pipe(Effect.ignore);
         return HttpServerResponse.empty();
       }).pipe(Effect.scoped, Effect.catchTags({ HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })), SocketError: () => Effect.succeed(HttpServerResponse.empty()) })),
+    );
+    // The same for the desktop app's window, which can't open a socket: it has no port to connect to.
+    yield* router.add(
+      "GET",
+      "/api/live-stream",
+      HttpServerResponse.stream(
+        Stream.merge(live.heads.pipe(Stream.map((value) => JSON.stringify({ head: value }))), Stream.tick("20 seconds").pipe(Stream.as(""))).pipe(
+          Stream.map((text) => `${text}\n`),
+          Stream.encodeText,
+        ),
+        { contentType: "application/x-ndjson", headers: { "cache-control": "no-store" } },
+      ),
     );
   }),
 ).pipe(Layer.provide(needsKey));

@@ -10,6 +10,10 @@ import { _electron, type ElectronApplication, type Page } from "playwright-core"
 import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { desktopPort } from "../scripts/dev-ports.ts";
+import * as Endpoint from "../apps/server/src/Endpoint.ts";
+import { createTask } from "../packages/domain/src/rules.ts";
+import { makeClock } from "../packages/domain/src/clock.ts";
+import { emptyState, stamp } from "../packages/domain/src/state.ts";
 import { serveHub } from "./server.ts";
 
 const root = mkdtempSync(join(tmpdir(), "hub-desktop-"));
@@ -21,6 +25,7 @@ let hub: ElectronApplication;
 let main: Page;
 let capture: Page;
 
+const service = () => JSON.parse(readFileSync(join(root, "data/running.json"), "utf8")) as Endpoint.Running;
 const visible = () =>
   hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((item) => item.isVisible()).map((item) => item.getTitle()));
 
@@ -54,6 +59,30 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     expect(await main.evaluate(() => "require" in window || "process" in window)).toBe(false);
     expect(await main.evaluate(() => document.cookie)).toBe("");
     expect(main.url()).not.toContain("key");
+  });
+
+  it("needs no port, and shows at once what changes elsewhere", async () => {
+    const running = service();
+    expect(running.port).toBeUndefined();
+    expect(main.url()).toContain(`http://127.0.0.1:${env["HUB_PORT"]}`);
+    expect(await fetch(main.url()).then(() => "open", () => "closed")).toBe("closed");
+    const { accessKey } = JSON.parse(readFileSync(join(root, "data/identity.json"), "utf8")) as { accessKey: string };
+    await main.getByRole("link", { name: "Inbox" }).first().click();
+    const records = stamp(createTask(emptyState, { title: "From another machine" }, Date.now(), "elsewhere"), makeClock("test"), Date.now());
+    await Endpoint.call(Endpoint.endpointOf(running)!, accessKey, "Push", { records });
+    await main.getByRole("button", { name: "From another machine" }).waitFor({ timeout: 3000 });
+  });
+
+  it("doesn't lend its way in to another page", async () => {
+    const address = new URL("/api/rpc", main.url()).href;
+    const ask = (referrer: string) =>
+      hub.evaluate(
+        async ({ session }, [url, from]) => (await session.defaultSession.fetch(url ?? "", { method: "POST", body: "[]", headers: { "content-type": "application/json" }, ...(from === "" ? {} : { referrer: from }) })).status,
+        [address, referrer],
+      );
+    expect(await ask("")).toBe(401);
+    expect(await ask("https://evil.test/")).toBe(401);
+    expect(await main.evaluate(async (url) => (await fetch(url, { method: "POST", body: "[]", headers: { "content-type": "application/json" } })).status, address)).toBe(200);
   });
 
   it("captures from the small window and hides it again", async () => {

@@ -21,6 +21,7 @@ import * as Cloudflare from "./Cloudflare.ts";
 import * as DeviceConfig from "./DeviceConfig.ts";
 import * as DeviceHandlers from "./DeviceHandlers.ts";
 import * as DevicePreferences from "./DevicePreferences.ts";
+import * as Doors from "./Doors.ts";
 import * as FileObjectStore from "./FileObjectStore.ts";
 import * as Git from "./Git.ts";
 import * as GitHub from "./GitHub.ts";
@@ -31,14 +32,19 @@ import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
 import * as PullRequestWorker from "./PullRequestWorker.ts";
-import * as Sharing from "./Sharing.ts";
 import * as Sync from "./Sync.ts";
 import * as T3Code from "./T3Code.ts";
+import * as Tailnet from "./Tailnet.ts";
 
 export interface Options {
   readonly directory: string;
   readonly host: string;
+  /** What a hub that's started by hand listens on. */
   readonly port: number;
+  /** The port that the service uses when it opens one. */
+  readonly usualPort?: number;
+  /** The service opens it in any case. That's how 0.3.4 and older started theirs. */
+  readonly opensPort?: boolean;
   /** The built web client. Without it the server only answers `/api`. */
   readonly webRoot: string | null;
   /** The built worker. It and the web client are what goes to Cloudflare. */
@@ -46,7 +52,8 @@ export interface Options {
   readonly cloudflare?: Cloudflare.Endpoints;
   /** The command of GitHub's program. Tests put their own in its place. */
   readonly github?: string;
-  /** Started at login. It waits while another hub uses the folder. */
+  readonly tailscale?: string;
+  /** The service: it listens on a socket, and waits while another hub uses the folder. */
   readonly background?: boolean;
 }
 
@@ -115,23 +122,24 @@ const securityHeaders = HttpRouter.middleware(
   { global: true },
 );
 
-/** Written once the port is open, and read by the desktop app. */
-const layerAnnouncePort = (background: boolean) => Layer.effectDiscard(
+/** Written once it listens, and read by the desktop app. */
+const layerAnnounce = (background: boolean) => Layer.effectDiscard(
   Effect.gen(function* () {
     const { address } = yield* HttpServer.HttpServer;
     const config = yield* DeviceConfig.DeviceConfig;
     const fs = yield* FileSystem.FileSystem;
-    if (address._tag === "UnixPathAddress") return;
+    const isSocket = address._tag === "UnixPathAddress";
+    if (isSocket && process.platform !== "win32") yield* fs.chmod(address.path, 0o600);
     const running = yield* Schema.encodeEffect(DeviceConfig.Running)({
       pid: process.pid,
-      port: address.port,
+      ...(isSocket ? { socket: address.path } : { port: address.port }),
       background,
       build: Program.build(),
     });
     yield* Effect.acquireRelease(fs.writeFileString(config.runningPath, running, { mode: 0o600 }), () =>
       Effect.ignore(fs.remove(config.runningPath, { force: true })),
     );
-    yield* Effect.logInfo(`The hub is running at http://localhost:${address.port}`);
+    yield* Effect.logInfo(isSocket ? "The hub's service is running" : `The hub is running at http://localhost:${address.port}`);
   }),
 );
 
@@ -149,35 +157,41 @@ const createServer = (): NodeHttp.Server => {
   return server;
 };
 
+/** An open window always waits for the next change, so waiting for it to finish is no use. */
+const CLOSING = { gracefulShutdownTimeout: "2 seconds" } as const;
+
+const layerSocketServer = (listen: () => NodeHttp.Server) =>
+  Layer.unwrap(Effect.map(DeviceConfig.DeviceConfig, ({ socketPath }) => NodeHttpServer.layer(listen, { ...CLOSING, path: socketPath }))).pipe(
+    Layer.provide(DeviceConfig.layerSocket),
+  );
+
 export const layer = (options: Options) => {
   const background = options.background ?? false;
-  const { webRoot, workerRoot = null } = options;
+  const { webRoot, workerRoot = null, usualPort = options.port } = options;
   const hosting: Hosting.Options = {
     endpoints: options.cloudflare ?? Cloudflare.endpoints,
     built: webRoot === null || workerRoot === null ? null : { worker: workerRoot, web: webRoot },
   };
   let server: NodeHttp.Server | undefined;
-  const layerComputer = Layer.mergeAll(
-    Background.layer({ isBackground: background }),
-    Sharing.layer({ host: options.host, server: () => server }),
+  const listen = () => (server = createServer());
+  const layerComputer = Layer.mergeAll(Background.layer({ isBackground: background, usualPort }), Tailnet.layer(options.tailscale ?? process.env["HUB_TAILSCALE"])).pipe(
+    Layer.provideMerge(Doors.layer({ host: options.host, usualPort, opensPort: options.opensPort ?? false, server: () => server })),
   );
   const routes = Layer.mergeAll(
     App.layerRoutes.pipe(Layer.provide(DeviceHandlers.layer)),
-    Live.layerRoute,
+    Live.layerRoutes,
     ...(options.webRoot === null ? [] : [HttpStaticServer.layer({ root: options.webRoot, spa: true, cacheControl: "no-cache" })]),
   ).pipe(Layer.provide(securityHeaders));
 
   return Layer.mergeAll(
     HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }),
     layerWorkers,
-    Sharing.layerBackground,
-    Background.layerBackground(background),
+    Doors.layerBackground,
+    Tailnet.layerBackground,
   ).pipe(
     Layer.provide(layerComputer),
-    Layer.provideMerge(layerAnnouncePort(background)),
-    Layer.provide(
-      NodeHttpServer.layer(() => (server = createServer()), { port: options.port, host: options.host }),
-    ),
+    Layer.provideMerge(layerAnnounce(background)),
+    Layer.provide(background ? layerSocketServer(listen) : NodeHttpServer.layer(listen, { ...CLOSING, port: options.port, host: options.host })),
     Layer.provide(layerServices(hosting, options.github)),
     Layer.provide(DeviceConfig.layerLock(background)),
     Layer.provide(DeviceConfig.layer(options.directory)),

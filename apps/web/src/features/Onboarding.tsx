@@ -1,4 +1,4 @@
-import type { Address, Setup } from "@hub/contracts/rpc";
+import type { Address } from "@hub/contracts/rpc";
 import { ArrowLeft, ChevronRight, Cloud, Link2, Monitor, Share2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -90,47 +90,23 @@ const Online = ({ address, onDone }: { readonly address: Address; readonly onDon
 };
 
 const Host = ({ onDone }: { readonly onDone: () => void }) => {
-  const [sharing, setSharing] = useState<Setup["sharing"] | null>(null);
+  const [address, setAddress] = useState<Address | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [phone, setPhone] = useState(false);
-  const [address] = sharing?.addresses ?? [];
-  if (sharing === null) {
-    return (
-      <div className="grid gap-4">
-        <Problem text={problem} />
-        <Button
-          size="lg"
-          onClick={() => void hub.call((rpc) => rpc.SetSharing({ on: true })).then((setup) => setSharing(setup.sharing)).catch((error: unknown) => setProblem(messageOf(error)))}
-        >
-          Let my devices in
-        </Button>
-      </div>
-    );
-  }
+  const [busy, setBusy] = useState(false);
+  if (address !== null) return <Online address={address} onDone={onDone} />;
+  const turnOn = () => {
+    setBusy(true);
+    setProblem(null);
+    hub
+      .call((rpc) => rpc.SetHosting({ on: true }))
+      .then(({ hosting }) => setAddress({ url: hosting.address ?? "", key: hosting.key ?? "" }))
+      .catch((error: unknown) => setProblem(messageOf(error)))
+      .finally(() => setBusy(false));
+  };
   return (
     <div className="grid gap-4">
-      {address === undefined ? (
-        <p className="text-pretty">This computer isn’t in a private network now. The hub opens as soon as it is, and Settings shows the address.</p>
-      ) : (
-        <div className="divide-y rounded-lg border">
-          {sharing.addresses.map((item) => (
-            <div key={item} className="flex items-center justify-between gap-3 px-4 py-2.5">
-              <span className="min-w-0 truncate font-mono text-xs">{item}</span>
-              <CopyButton text={item} />
-            </div>
-          ))}
-          <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-            <span>Your other devices also ask for the key.</span>
-            <CopyButton text={sharing.key ?? ""} label="Copy key" />
-          </div>
-          <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-            <span>On your phone, scan a code instead.</span>
-            <Button variant="outline" onClick={() => setPhone(true)}>Show code</Button>
-          </div>
-        </div>
-      )}
-      <Button size="lg" onClick={onDone}>Continue</Button>
-      {phone && address !== undefined && <Phone link={`${address}/#key=${encodeURIComponent(sharing.key ?? "")}`} onClose={() => setPhone(false)} />}
+      <Problem text={problem} />
+      <Button size="lg" disabled={busy} onClick={turnOn}>{busy ? "Asking Tailscale" : "Let my devices in"}</Button>
     </div>
   );
 };
@@ -152,7 +128,7 @@ const Onboarding = () => {
   const back = () => setStep("where");
   // Going back means choosing something else, so close what this step may have opened.
   const leaveHost = () => {
-    hub.call((rpc) => rpc.SetSharing({ on: false })).catch(() => undefined);
+    hub.call((rpc) => rpc.SetHosting({ on: false })).catch(() => undefined);
     back();
   };
 
@@ -163,7 +139,7 @@ const Onboarding = () => {
           <Choice icon={Monitor} title="Only on this computer" hint="Nothing to set up." onChoose={next} />
           <Choice icon={Cloud} title="Set up a new one on Cloudflare" hint="For your phone and other computers, from anywhere. Free, with a Cloudflare account." onChoose={() => setStep("new")} />
           <Choice icon={Link2} title="Connect to a hub I already have" hint="On Cloudflare, or on another computer of yours." onChoose={() => setStep("connect")} />
-          <Choice icon={Share2} title="Host it here for my other devices" hint="Over your home network or Tailscale, while this computer is on." onChoose={() => setStep("host")} />
+          <Choice icon={Share2} title="Host it here for my other devices" hint="From anywhere with Tailscale, while this computer is on." onChoose={() => setStep("host")} />
         </div>
         <div className="mt-4"><Problem text={problem} /></div>
       </Screen>
@@ -192,7 +168,7 @@ const Onboarding = () => {
   }
   if (step === "host") {
     return (
-      <Screen key={step} onBack={leaveHost} title="Host your hub on this computer" text="Your other devices reach it while this computer is on. The connection isn’t encrypted by itself, so use a network you trust. Whoever has the key can open your hub and run programs here.">
+      <Screen key={step} onBack={leaveHost} title="Host your hub on this computer" text="Your other devices reach it through Tailscale while this computer is on, so they need Tailscale too. Whoever has the key can open your hub and run programs here.">
         <Host onDone={next} />
       </Screen>
     );

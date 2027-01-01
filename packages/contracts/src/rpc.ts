@@ -140,8 +140,17 @@ export const Setup = Schema.Struct({
   done: Schema.Boolean,
   /** Runs from login on, so the browser and T3 Code don't need the desktop app. */
   background: Schema.Struct({ supported: Schema.Boolean, on: Schema.Boolean }),
-  /** Lets other devices in over the private network. The key is only given while this is on. */
-  sharing: Schema.Struct({ on: Schema.Boolean, addresses: Schema.Array(Schema.String), key: Schema.NullOr(Schema.String) }),
+  /** The port on this computer, for your browser and for agents here. The desktop app doesn't need it. */
+  local: Schema.Struct({ on: Schema.Boolean, port: Schema.Int }),
+  /** Lets your other devices in through Tailscale, with HTTPS. The key is only given while it's on. */
+  hosting: Schema.Struct({
+    on: Schema.Boolean,
+    address: Schema.NullOr(Schema.String),
+    problem: Schema.NullOr(Schema.String),
+    key: Schema.NullOr(Schema.String),
+  }),
+  /** Lets other devices in over plain HTTP. It can only be turned off. The key is only given while it's on. */
+  plain: Schema.Struct({ on: Schema.Boolean, addresses: Schema.Array(Schema.String), key: Schema.NullOr(Schema.String) }),
 });
 export type Setup = typeof Setup.Type;
 
@@ -253,7 +262,9 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("GetSetup", { success: Setup, error: deviceError }),
   Rpc.make("FinishSetup", { error: deviceError }),
   Rpc.make("SetBackground", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
-  Rpc.make("SetSharing", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
+  Rpc.make("SetLocalPort", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
+  Rpc.make("SetHosting", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
+  Rpc.make("ClosePlain", { success: Setup, error: deviceError }),
 );
 
 export const HubRpcs = CoreRpcs.merge(DeviceRpcs);
