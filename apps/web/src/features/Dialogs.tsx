@@ -2,7 +2,7 @@ import { addDays, parseDay } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
 import { bigOf } from "@hub/domain/tasks";
-import { visibleProjects } from "@hub/domain/views";
+import { freeColor, visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, FileText } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
@@ -15,7 +15,7 @@ import { Button } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { chooseProject, dialog, freeColor, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
+import { chooseProject, dialog, handOver, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
 import { settleCursor } from "../ui/cursor.ts";
 import { exactDay, nextMondayAfter } from "../ui/format.ts";

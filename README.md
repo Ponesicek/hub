@@ -79,6 +79,25 @@ Documents hold everything else, in a project or outside one, and can have pages 
 
 A document that belongs to a task goes to T3 Code with it. Everything is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
 
+### Agents
+
+Agents can read and change your tasks, projects and documents over MCP, at `/mcp`. They need the hub's key. For Claude Code, with the hub on this computer:
+
+```sh
+claude mcp add --scope user --transport http hub http://localhost:4790/mcp \
+  --header "Authorization: Bearer $(node -p 'require(os.homedir() + "/.hub/identity.json").accessKey')"
+```
+
+For Codex, put the key in `HUB_KEY`, where Codex can read it:
+
+```sh
+codex mcp add hub --url http://localhost:4790/mcp --bearer-token-env-var HUB_KEY
+```
+
+Any other client that speaks MCP over HTTP needs the same address and the header `Authorization: Bearer <key>`. For a hub on Cloudflare, use its own address and key. Clients that only sign in with OAuth, such as claude.ai, can't connect.
+
+What an agent deletes goes to the bin, and the older text of a document stays in its history. Agents can't give tasks to T3 Code: that stays with you. But the key itself opens everything, so give it only to agents you trust.
+
 ### Keys
 
 The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `c` to add something, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
