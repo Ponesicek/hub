@@ -1,5 +1,6 @@
 import * as Layer from "effect/Layer";
 
+import * as Agents from "./Agents.ts";
 import * as Auth from "./Auth.ts";
 import * as Handlers from "./Handlers.ts";
 import * as Http from "./Http.ts";
@@ -12,7 +13,8 @@ import * as Records from "./Records.ts";
  * The backend without a host. A host adds a database, an object store, an HTTP client, its identity,
  * a way to announce changes and the device handlers.
  */
-export const layerServices = Layer.mergeAll(Links.layer, Maintenance.layer, Auth.layer).pipe(
+export const layerServices = Layer.mergeAll(Links.layer, Maintenance.layer, Agents.layer).pipe(
+  Layer.provideMerge(Auth.layer),
   Layer.provideMerge(Records.layer),
   Layer.provideMerge(Migrations.layer),
 );

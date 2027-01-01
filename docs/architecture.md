@@ -137,6 +137,9 @@ On Windows, `t3` and most editors are `.cmd` files, which only `cmd.exe` can sta
 - A refusal is a sentence for the agent. Write it so that the agent knows what to do next.
 - A project is found by its id or its exact name, never by a guess.
 - Replacing a document's text takes the version the agent read. If you wrote in it since, the agent has to read it again.
+- Agents come in with OAuth (`Agents.ts`, `AgentRoutes.ts`), as the MCP specification describes it. A refused client reads `/.well-known/…`, introduces itself at `/oauth/register`, and sends you to `/connect`. That's a page of the web client, so you sign in there as always, and a `SameSite=Strict` cookie works although another site sent you.
+- A client's id contains what it said about itself. Registering is open to anyone, so nothing is stored for it, and its name proves nothing. `/connect` therefore always shows where the answer goes.
+- A token opens `/mcp` only. It's made with the hub's key, so a new key ends all of them. Each hub has its own agents, in a table that isn't synced or backed up.
 - On Cloudflare a day starts at midnight UTC, because the server doesn't know your time zone.
 
 ## The interface
@@ -171,7 +174,7 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`). Its name has the port in it, because browsers share cookies between the ports of a host and several hubs may run on one.
-- A route that needs the key gets `needsKey` from `Http.ts`. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
+- A route that needs the key gets `needsKey` from `Http.ts`. Only `/mcp` has `needsAgent` instead, which also takes an agent's token. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

@@ -5,6 +5,7 @@ import { Toaster } from "~/components/ui/toast.tsx";
 import { desktop } from "./desktop.ts";
 import { BinView } from "./features/BinView.tsx";
 import { CaptureBox } from "./features/CaptureBox.tsx";
+import { ConnectView } from "./features/ConnectView.tsx";
 import { DocumentView } from "./features/DocumentView.tsx";
 import { DocumentsView } from "./features/DocumentsView.tsx";
 import { InboxView } from "./features/InboxView.tsx";
@@ -100,8 +101,11 @@ const capture = createRoute({
   ),
 });
 
+/** Where an agent's client sends you to ask whether it may come in. */
+const connect = createRoute({ getParentRoute: () => root, path: "/connect", component: ConnectView });
+
 export const router = createRouter({
-  routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, projectTasks, projectHistory, task, documents, document, note, settings, bin]), capture]),
+  routeTree: root.addChildren([shell.addChildren([today, inbox, projects, project, projectTasks, projectHistory, task, documents, document, note, settings, bin]), capture, connect]),
   defaultPreload: false,
   scrollRestoration: true,
   scrollToTopSelectors: ["#page"],

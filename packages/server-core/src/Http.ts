@@ -11,21 +11,14 @@ import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as RpcServer from "effect/rpc/RpcServer";
 import { strToU8, zipSync } from "fflate";
 
-import { Auth, sessionCookieName, sessionFrom, type Credentials } from "./Auth.ts";
+import * as AgentRoutes from "./AgentRoutes.ts";
+import { Auth, sessionCookieName } from "./Auth.ts";
 import * as Mcp from "./Mcp.ts";
 import { ObjectStore } from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_BODY_BYTES = 30 * 1024 * 1024;
-
-export const credentialsOf = (request: HttpServerRequest.HttpServerRequest): Credentials => ({
-  method: request.method,
-  host: request.headers["host"],
-  origin: request.headers["origin"],
-  authorization: request.headers["authorization"],
-  cookie: sessionFrom(request.cookies, request.headers["host"]),
-});
 
 const signedOut = HttpServerResponse.jsonUnsafe({ error: "signed-out" }, { status: 401 });
 
@@ -39,7 +32,7 @@ export const needsKey = HttpRouter.middleware(
     return (handler) =>
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
-        return (yield* auth.isAllowed(credentialsOf(request))) ? yield* handler : signedOut;
+        return (yield* auth.isRequestAllowed(request)) ? yield* handler : signedOut;
       });
   }),
 ).layer;
@@ -54,7 +47,7 @@ const guard = HttpRouter.middleware(
       Effect.gen(function* () {
         const request = yield* HttpServerRequest.HttpServerRequest;
         const path = request.url.split("?")[0] ?? "/";
-        if (path.startsWith("/api/") && !openPaths.has(path) && !(yield* auth.isAllowed(credentialsOf(request)))) {
+        if (path.startsWith("/api/") && !openPaths.has(path) && !(yield* auth.isRequestAllowed(request))) {
           return signedOut;
         }
         if (Number(request.headers["content-length"] ?? 0) > MAX_BODY_BYTES) {
@@ -220,7 +213,9 @@ const rpc = RpcServer.layerHttp({
 
 /** All of the hub's HTTP routes except the live socket, which each host opens in its own way. */
 export const layer = Layer.mergeAll(
-  Layer.mergeAll(rpc, files, exporting, whoami, Mcp.layer).pipe(Layer.provide(needsKey)),
+  Layer.mergeAll(rpc, files, exporting, whoami).pipe(Layer.provide(needsKey)),
+  Mcp.layer.pipe(Layer.provide(AgentRoutes.needsAgent)),
+  AgentRoutes.layer,
   session,
   health,
 ).pipe(Layer.provide(guard));

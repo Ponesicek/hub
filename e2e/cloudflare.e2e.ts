@@ -98,6 +98,10 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     const ask = (method: string, params: unknown, headers: Record<string, string> = {}) =>
       online("/mcp", { method: "POST", body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }, { accept: "application/json, text/event-stream", ...headers });
     expect((await fetch(`${cloudflare.origin}/mcp`, { method: "POST", body: "{}" })).status).toBe(401);
+    // A client has to find the way in by itself, and must not get the web page for an answer.
+    const metadata = (await (await fetch(`${cloudflare.origin}/.well-known/oauth-protected-resource/mcp`)).json()) as { resource: string };
+    expect(metadata.resource).toBe(`${cloudflare.origin}/mcp`);
+    expect((await fetch(`${cloudflare.origin}/.well-known/openid-configuration`)).status).toBe(404);
     const hello = await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
     const session = { "mcp-session-id": hello.headers.get("mcp-session-id") ?? "", "mcp-protocol-version": "2025-11-25" };
     const answer = await ask("tools/call", { name: "create_task", arguments: { title: "From an agent" } }, session);
