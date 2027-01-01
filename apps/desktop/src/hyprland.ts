@@ -14,6 +14,14 @@ interface Bind {
 const unbindOurs = "if hub_capture_key then hub_capture_key:unbind() hub_capture_key = nil end";
 
 /**
+ * Hyprland gives the focus to the window under the mouse, so the capture box would lose it as soon as
+ * the mouse moves, close, and the rest of what you type would end up in another program.
+ */
+const keepFocus = (title: string) =>
+  `if hub_capture_focus then hub_capture_focus:set_enabled(true) else hub_capture_focus = hl.window_rule({ name = "hub-capture-focus", match = { title = "^${title}$" }, stay_focused = true }) end`;
+const dropFocus = "if hub_capture_focus then hub_capture_focus:set_enabled(false) end";
+
+/**
  * The portal's shortcuts are only names on Hyprland: it leaves it to you to bind a key to each.
  * You already chose the key in the hub, so this binds it, for as long as the hub runs. Your
  * configuration stays as it is.
@@ -69,7 +77,13 @@ export const connectHyprland = (profile: string) => {
           `if not hub_capture_key then error("no such key") end`,
       );
     },
-    unbind: () => run(unbindOurs),
+    /** Lets the window with this title keep the focus while it's open. Only plain words: Hyprland runs it. */
+    keepFocus: (title: string) => run(keepFocus(title)),
+    /** Takes back all that we changed. */
+    undo: async () => {
+      await run(unbindOurs);
+      await run(dropFocus);
+    },
     /** Reloading its configuration makes Hyprland forget our key. Returns how to stop listening. */
     onReload: (reloaded: () => void) => {
       const events = createConnection(join(folder, ".socket2.sock"));

@@ -86,6 +86,8 @@ describe("the desktop app", { timeout: 30_000 }, () => {
   });
 
   it("captures from the small window and hides it again", async () => {
+    // Hyprland's rule for this window goes by its title.
+    expect((await hub.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((window) => window.getTitle()))).sort()).toEqual(["Add to Hub", "Hub"]);
     spawnSync(electron, [...args, "--capture"], { env, timeout: 10_000 });
     await expect.poll(visible).toHaveLength(2);
     await capture.getByLabel("What do you want to remember?").fill("from the capture box");

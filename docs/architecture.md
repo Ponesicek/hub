@@ -65,7 +65,8 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 
 - The portal refuses programs that it can't look up. `desktopEntry.ts` adds the AppImage to the computer's programs before Electron introduces itself, which it does once per start.
 - Hyprland's portal gives the shortcut a name and leaves the key to the user. `hyprland.ts` binds the key to that name over Hyprland's socket, again after its configuration reloads, and takes it back on quit. So the hub registers once per start, and another key only needs another bind. Hyprland keeps the names of copies that are gone, so the hub works out its own one from its profile (`portalName.ts`). This needs a Hyprland with Lua configuration (`eval`).
-- A checkout does neither, so it can't take the key from the installed app.
+- Hyprland focuses the window under the mouse, and the capture box closes when it loses the focus. So `hyprland.ts` adds a window rule that lets it keep the focus while it's open. There, only `Esc` or the shortcut closes it.
+- A checkout does none of this, so it can't take the key from the installed app.
 
 ## Updates
 

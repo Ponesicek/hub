@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { Backend } from "./Backend.ts";
 import { Preferences } from "./Preferences.ts";
 
+export const CAPTURE_TITLE = "Add to Hub";
 const CAPTURE = { width: 640, height: 104, maxHeight: 420 };
 
 /** The main window and the capture box. Both stay loaded, so they appear at once. */
@@ -134,11 +135,13 @@ const make = Effect.gen(function* () {
     fullscreenable: false,
     alwaysOnTop: true,
     skipTaskbar: true,
-    title: "Add to Hub",
+    title: CAPTURE_TITLE,
     backgroundColor: background(),
     webPreferences,
   });
   guard(capture);
+  // The page would call it "Hub", like the main window, and Hyprland tells them apart by this.
+  capture.on("page-title-updated", (event) => event.preventDefault());
   // It would otherwise zoom along with the main window, and no longer fit its own.
   capture.webContents.setZoomMode("disabled");
   capture.on("close", (event) => {
