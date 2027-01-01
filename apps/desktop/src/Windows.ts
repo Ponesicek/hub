@@ -1,7 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { app, BrowserWindow, nativeTheme, screen, session, shell, type Rectangle } from "electron";
+import { app, BrowserWindow, nativeTheme, screen, session, shell, type Input, type Rectangle } from "electron";
 import { join } from "node:path";
 
 import { Backend } from "./Backend.ts";
@@ -31,6 +31,20 @@ const isOnScreen = (bounds: Rectangle): boolean => {
     bounds.y >= workArea.y - 10 &&
     bounds.y < workArea.y + workArea.height - 40
   );
+};
+
+/** Chromium counts zoom in levels of 20%. These limits are about 58% and 249%. */
+const ZOOM = { step: 0.5, min: -3, max: 5 };
+
+/** What a key does to the zoom level. Undefined if it isn't about zoom. */
+const zoomedBy = (input: Input, level: number): number | undefined => {
+  if (input.type !== "keyDown" || !input.control || input.alt || input.meta) return undefined;
+  // On many keyboards + is Shift and =, and browsers don't ask for the Shift.
+  if (input.key === "+" || input.key === "=") return Math.min(ZOOM.max, level + ZOOM.step);
+  if (input.key === "-") return Math.max(ZOOM.min, level - ZOOM.step);
+  // Some layouts, such as Czech and French, have a letter on this key until you hold Shift.
+  if (input.key === "0" || (input.code === "Digit0" && !input.shift)) return 0;
+  return undefined;
 };
 
 const make = Effect.gen(function* () {
@@ -84,6 +98,16 @@ const make = Effect.gen(function* () {
     webPreferences,
   });
   guard(main);
+  // These keys normally come with Electron's menu, which `main.ts` removes everywhere except on macOS.
+  // Chromium remembers the level itself.
+  if (process.platform !== "darwin") {
+    main.webContents.on("before-input-event", (event, input) => {
+      const level = zoomedBy(input, main.webContents.getZoomLevel());
+      if (level === undefined) return;
+      event.preventDefault();
+      main.webContents.setZoomLevel(level);
+    });
+  }
   if (saved.maximized && !startsHidden) main.maximize();
 
   let quitting = false;
@@ -115,6 +139,8 @@ const make = Effect.gen(function* () {
     webPreferences,
   });
   guard(capture);
+  // It would otherwise zoom along with the main window, and no longer fit its own.
+  capture.webContents.setZoomMode("disabled");
   capture.on("close", (event) => {
     if (quitting) return;
     event.preventDefault();
