@@ -53,7 +53,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
   };
   const taskTable = (projectId: string | null) =>
     [
-      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels"],
+      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels", "Priority"],
       ...liveTasks(state)
         .filter((task) => task.projectId === projectId)
         .map((task) => [
@@ -68,6 +68,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
           task.pullRequest?.url ?? "",
           bigOf(state, task)?.title ?? "",
           labelsOf(state, task).map((label) => label.name).join(", "),
+          task.priority ?? "",
         ]),
     ]
       .map((row) => row.map(cell).join(","))

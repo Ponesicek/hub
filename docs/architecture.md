@@ -89,6 +89,8 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.
 
+**Order.** A task has an `order` in its project or big task, and a `todayOrder` in Today. They're apart because positions of different projects can't be compared. A project's `sort` says what its Next list goes by. Ask `nextUp` or `sortTasks` (`domain/sorts.ts`) and not `order` for what comes first; your own order is kept and decides between equals. A sub-task goes by its big task, so sorting never changes the steps of a plan.
+
 **What Markdown stores for the hub's own things.** A line that is a task ends in its id (`- [ ] Text ^id`). The box is drawn from the task's state, so finishing a task never edits the document. A link is `[[id|Title]]`, `[[task:id|Title]]` or `[[project:id|Name]]`: the id finds it, and the hub shows today's name. `plainMarkdown` replaces all of this for export and for T3 Code. Backlinks are read from the texts and stored nowhere.
 
 **New fields.** A record without one of its fields is incomplete and stays hidden. So a field added later needs its value for older records in `laterFields` (`contracts/model.ts`); it's filled in when a record is read, and nothing has to be migrated.
@@ -168,6 +170,7 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 - `ui/keys.ts` lists every key once. The bindings, the labels on buttons, the `?` help and Settings all read it. Bind with `useKeys`, never with `keydown`.
 - The innermost place wins: an open dialog or menu turns off all keys outside it, a page's keys (scope `page`) win over the hub's own in `Shell.tsx`.
 - `ui/cursor.ts` knows where you are. A list takes part when its rows have `data-row`. Task keys act on the open task, or else on the row with the focus. Pointing at a row gives it the focus, so a key always acts on the row it’s shown on.
+- `ui/arrange.ts` knows which lists on the page can be put in another order. Show one with `SortableTasks`, and dragging, the keys and the menu all work.
 - `features/TaskMenu.tsx` lists once what you can do with a task. The right-click menu and the search box both show it, so a new action goes there.
 - Holding a key repeats only movement. A key that doesn't continue a sequence cancels it and does nothing else.
 

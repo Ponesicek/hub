@@ -67,6 +67,14 @@ A label is for tasks of one project that have something in common, such as "Art"
 
 The labels stand above the project's tasks, and the ring around each fills up as its tasks get done. Click one, or press `f`, to see only its tasks. What you add then gets the label too.
 
+### Priority and order
+
+Press `Shift P` on a task to say how much it matters: urgent, high, medium or low. Its row then shows it.
+
+Drag a task by the handle in front of it to put it somewhere else, or press `Shift J` and `Shift K` to move it down and up. On a phone, hold the task and choose **Move up** or **Move down**. This works for what's in Today, for what's waiting in a project, and for the sub-tasks of a big task.
+
+**Sort**, above what's waiting in a project, puts it in order of priority, of date, or with the newest first. Today then offers you the top two in that order too. Sub-tasks stay in the order you gave them. **Your own order** brings back the one you made by hand.
+
 ### Documents and project pages
 
 A project opens on its overview, which reads like a document: where you stopped, what's next, what you wrote about it, and its documents. Press `v` for its tasks, and again for its history.

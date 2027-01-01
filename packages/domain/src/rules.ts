@@ -1,11 +1,12 @@
-import type { Change, Handoff, Label, Models, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
+import type { Change, Handoff, Label, Models, Priority, Project, ProjectLink, PullRequest, Settings, Task } from "@hub/contracts/model";
 import { SETTINGS_ID } from "@hub/contracts/model";
 
 import { parseCapture } from "./capture.ts";
 import { addDays, dayOf } from "./days.ts";
 import { newId } from "./ids.ts";
 import { homeId, noteVersions, pagesInside, planId } from "./notes.ts";
-import { byOrder, orderAtEnd, orderAtStart, orderBetween } from "./order.ts";
+import { byOrder, orderAll, orderAt, orderAtEnd, orderAtStart, orderBetween } from "./order.ts";
+import { sortOf, sortTasks } from "./sorts.ts";
 import type { HubState, Rec } from "./state.ts";
 import { bigOf, isBig, isHandedOver, openSubTasks, placeOf, subTasks } from "./tasks.ts";
 
@@ -35,10 +36,10 @@ const live = new WeakMap<object, ReadonlyArray<Rec<"task">>>();
 export const nextTasks = (state: HubState, projectId: string): ReadonlyArray<Rec<"task">> =>
   liveTasks(state).filter((item) => item.place === "next" && item.projectId === projectId);
 
-/** What you can start on, in order. The sub-tasks of a big task stand in its place, unless T3 Code has all of it. */
+/** What you can start on, in the order the project shows. The sub-tasks of a big task stand in its place, unless T3 Code has all of it. */
 export const nextUp = (state: HubState, projectId: string): ReadonlyArray<Rec<"task">> =>
-  liveTasks(state).flatMap((item) => {
-    if (item.projectId !== projectId || bigOf(state, item) !== undefined) return [];
+  sortTasks(state, liveTasks(state).filter((item) => item.projectId === projectId), sortOf(state, projectId)).flatMap((item) => {
+    if (bigOf(state, item) !== undefined) return [];
     const open = openSubTasks(state, item.id);
     if (open.length > 0) return isHandedOver(item) ? [] : open.filter((sub) => sub.place === "next");
     return placeOf(state, item) === "next" ? [item] : [];
@@ -47,7 +48,14 @@ export const nextUp = (state: HubState, projectId: string): ReadonlyArray<Rec<"t
 export const todayTasks = (state: HubState): ReadonlyArray<Rec<"task">> =>
   liveTasks(state)
     .filter((item) => item.place === "today" && !isDropped(state, item.projectId) && !isBig(state, item.id))
-    .sort((a, b) => (a.todaySince ?? "").localeCompare(b.todaySince ?? "") || byOrder(a, b));
+    // Without a position it came in before Today had them, so it's older than those that have one.
+    .sort((a, b) => compareText(a.todayOrder ?? "", b.todayOrder ?? "") || compareText(a.todaySince ?? "", b.todaySince ?? "") || byOrder(a, b));
+
+/** As computers compare text, which is what the positions are made for. */
+const compareText = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+const inToday = (state: HubState): ReadonlyArray<{ readonly id: string; readonly order: string }> =>
+  todayTasks(state).map((item) => ({ id: item.id, order: item.todayOrder ?? "" }));
 
 export const isDropped = (state: HubState, projectId: string | null): boolean => {
   if (projectId === null) return false;
@@ -71,6 +79,7 @@ export interface NewTask {
   readonly noteId?: string | null;
   readonly documentIds?: ReadonlyArray<string>;
   readonly labelIds?: ReadonlyArray<string>;
+  readonly priority?: Priority | null;
   /** The bigger task it's part of. It then goes in that one's project. */
   readonly parentId?: string | null;
 }
@@ -82,20 +91,22 @@ export const createTask = (state: HubState, input: NewTask, now: number, id = ne
   const big = input.parentId == null ? undefined : state.task.get(input.parentId);
   const projectId = big === undefined ? (input.projectId ?? null) : big.projectId;
   // The first step of something you picked for today is for today too.
-  const inToday = big?.place === "today" && !isBig(state, big.id);
+  const forToday = big?.place === "today" && !isBig(state, big.id);
   return [
     ...(big === undefined ? [] : leaveToday(state, big)),
     task(id, {
       title: input.title,
       details: input.details ?? "",
       links: input.links ?? [],
-      place: projectId === null ? "inbox" : inToday ? "today" : "next",
+      place: projectId === null ? "inbox" : forToday ? "today" : "next",
       projectId,
       parentId: big?.id ?? null,
       order: orderAtEnd(projectId === null ? [] : nextTasks(state, projectId)),
       date: null,
       remindedFor: null,
-      todaySince: inToday ? big.todaySince : null,
+      todaySince: forToday ? big.todaySince : null,
+      todayOrder: forToday ? big.todayOrder : null,
+      priority: input.priority ?? null,
       keptAt: null,
       noteId: input.noteId ?? null,
       documentIds: input.documentIds ?? [],
@@ -174,9 +185,21 @@ export const putBack = (state: HubState, id: string): Changes => {
   return [task(id, { place: "next", order: orderAtStart(others), todaySince: null, doneAt: null })];
 };
 
-export const reorder = (id: string, before: string | null, after: string | null): Changes => [
-  task(id, { order: orderBetween(before, after) }),
-];
+/** Moves a task to another place in a list, which has the tasks in the order you gave them. */
+export const reorder = (list: ReadonlyArray<Rec<"task">>, id: string, to: number): Changes =>
+  orderAt(list, id, to).map((item) => task(item.id, { order: item.order }));
+
+/** The same in Today, which has an order of its own. */
+export const reorderToday = (state: HubState, id: string, to: number): Changes => {
+  const list = inToday(state);
+  // The first time all of them get a position, because those from before Today had them need one too.
+  if (list.some((item) => item.order === "")) {
+    const ids = list.map((item) => item.id).filter((other) => other !== id);
+    ids.splice(to, 0, id);
+    return orderAll(ids).map((item) => task(item.id, { todayOrder: item.order }));
+  }
+  return orderAt(list, id, to).map((item) => task(item.id, { todayOrder: item.order }));
+};
 
 export const todayIsFull = (state: HubState): boolean => {
   const limit = settingsOf(state).todayLimit;
@@ -194,6 +217,7 @@ export const putInToday = (
   task(id, {
     place: "today",
     todaySince: dayOf(now),
+    todayOrder: orderAtEnd(inToday(state).filter((item) => item.order !== "")),
     doneAt: null,
     date: null,
     ...(options.projectId === undefined ? {} : { projectId: options.projectId }),
@@ -214,7 +238,7 @@ export const complete = (state: HubState, id: string, now: number): Changes =>
 
 export const editTask = (
   id: string,
-  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "labelIds" | "date">>,
+  fields: Partial<Pick<Task, "title" | "details" | "links" | "documentIds" | "labelIds" | "priority" | "date">>,
 ): Changes => [task(id, fields)];
 
 export const snooze = (id: string, date: string): Changes => [task(id, { date })];
@@ -242,7 +266,7 @@ export const splitTask = (state: HubState, id: string, titles: ReadonlyArray<str
   let before: string | null = null;
   const after = others[0]?.order ?? null;
   const parts = names.flatMap((title) => {
-    const [created] = createTask(state, { title, projectId: item.projectId, noteId: replaces ? item.noteId : null, documentIds: replaces ? item.documentIds : [] }, now);
+    const [created] = createTask(state, { title, projectId: item.projectId, noteId: replaces ? item.noteId : null, documentIds: replaces ? item.documentIds : [], priority: replaces ? item.priority : null }, now);
     if (created?.kind !== "task") return [];
     before = orderBetween(before, after);
     return [task(created.id, { ...created.fields, order: before, parentId: replaces ? item.parentId : id })];
@@ -331,6 +355,7 @@ export const createProject = (
     pausedUntil: null,
     quietAnsweredAt: null,
     order: orderAtEnd([...state.project.values()].sort(byOrder)),
+    sort: "manual",
     createdAt: now,
     deletedAt: null,
     ...input,

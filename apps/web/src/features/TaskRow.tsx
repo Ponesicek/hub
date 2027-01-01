@@ -7,6 +7,7 @@ import { memo, type MouseEvent, type ReactNode } from "react";
 
 import { IconButton } from "~/components/icon-button.tsx";
 import { KeyHint } from "~/components/keys.tsx";
+import { PriorityIcon, priorityNames } from "~/components/priority-icon.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { ProgressIcon, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
@@ -167,6 +168,9 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       {note !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{note}</span>}
       {task.pullRequest !== null && !isOver && <PullRequestLink pullRequest={task.pullRequest} />}
       {task.place === "t3" && <HandoffNote task={task} />}
+      {task.priority !== null && !isOver && (
+        <span role="img" aria-label={`${priorityNames[task.priority]} priority`} title={`${priorityNames[task.priority]} priority`}><PriorityIcon priority={task.priority} /></span>
+      )}
       {labels}
       {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}
       {task.date !== null && !isOver && (

@@ -1,4 +1,4 @@
-import { liveTasks, settingsOf } from "@hub/domain/rules";
+import { liveTasks, reorderToday, settingsOf } from "@hub/domain/rules";
 import { bigOf, progressOf } from "@hub/domain/tasks";
 import { taskAttachments, todayView, type TaskRec } from "@hub/domain/views";
 import { Link } from "@tanstack/react-router";
@@ -10,9 +10,10 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { carryOn, dialog, drop, handOver, putBack } from "../actions.ts";
-import { useHubState, useToday } from "../hub.ts";
+import { hub, useHubState, useToday } from "../hub.ts";
 import { count, longDay } from "../ui/format.ts";
 import { Empty, Group, Page, PageTitle } from "./Page.tsx";
+import { SortableTasks } from "./TaskList.tsx";
 import { RowQuestion, TaskRow } from "./TaskRow.tsx";
 
 export const TodayView = () => {
@@ -67,30 +68,36 @@ export const TodayView = () => {
           ))}
 
           <Group icon={<StatusIcon place="today" />} title="Today" count={limit === null ? view.slots.length : `${view.slots.length} of ${limit}`}>
-            {view.slots.map(({ task, day, stuck }) => (
-              <div key={task.id}>
-                <TaskRow
-                  task={task}
-                  project={projectOf(task.projectId)}
-                  partOf={bigNameOf(task)}
-                  pictures={picturesOf(task.id)}
-                  note={day > 1 && !stuck && `Day ${day}`}
-                />
-                {stuck && (
-                  <RowQuestion
-                    actions={
-                      <>
-                        <Button size="sm" variant="outline" onClick={() => dialog.set({ type: "split", taskId: task.id })}>Split it up</Button>
-                        <Button size="sm" variant="outline" onClick={() => handOver(task)}>Give it to T3 Code</Button>
-                        <Button size="sm" variant="outline" onClick={() => putBack(task)}>Put it back</Button>
-                      </>
-                    }
-                  >
-                    <span className="text-amber">Here for {day} days.</span> What now?
-                  </RowQuestion>
-                )}
-              </div>
-            ))}
+            <SortableTasks tasks={view.slots.map(({ task }) => task)} onMove={(id, to) => hub.act(reorderToday(hub.store.state, id, to), "Moved a task")}>
+              {(task, handle) => {
+                const { day, stuck } = view.slots.find((slot) => slot.task.id === task.id) ?? { day: 1, stuck: false };
+                return (
+                  <>
+                    <TaskRow
+                      task={task}
+                      handle={handle}
+                      project={projectOf(task.projectId)}
+                      partOf={bigNameOf(task)}
+                      pictures={picturesOf(task.id)}
+                      note={day > 1 && !stuck && `Day ${day}`}
+                    />
+                    {stuck && (
+                      <RowQuestion
+                        actions={
+                          <>
+                            <Button size="sm" variant="outline" onClick={() => dialog.set({ type: "split", taskId: task.id })}>Split it up</Button>
+                            <Button size="sm" variant="outline" onClick={() => handOver(task)}>Give it to T3 Code</Button>
+                            <Button size="sm" variant="outline" onClick={() => putBack(task)}>Put it back</Button>
+                          </>
+                        }
+                      >
+                        <span className="text-amber">Here for {day} days.</span> What now?
+                      </RowQuestion>
+                    )}
+                  </>
+                );
+              }}
+            </SortableTasks>
             {view.free > 0 && (
               <p className="mx-2 flex h-9 items-center gap-2.5 px-3 text-fg-4 max-md:h-12 max-md:gap-3 max-md:px-2">
                 <StatusIcon place="inbox" />

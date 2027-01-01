@@ -1,3 +1,4 @@
+import type { Priority, TaskSort } from "@hub/contracts/model";
 import { suggestProject } from "@hub/domain/capture";
 import { untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
@@ -10,6 +11,7 @@ import type { ProjectRec, TaskRec } from "@hub/domain/views";
 
 import { authorName, hub, serverInfo } from "./hub.ts";
 
+import { moveInList } from "./ui/arrange.ts";
 import { count } from "./ui/format.ts";
 import { keys, type KeyId } from "./ui/keys.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
@@ -29,6 +31,7 @@ export type DialogState =
   | { readonly type: "date"; readonly taskId: string }
   | { readonly type: "into"; readonly taskId: string }
   | { readonly type: "labels"; readonly taskId: string }
+  | { readonly type: "priority"; readonly taskId: string }
   | { readonly type: "label"; readonly projectId: string; readonly labelId?: string; readonly taskId?: string; readonly name?: string }
   | { readonly type: "pause"; readonly projectId: string }
   | { readonly type: "move-document"; readonly noteId: string }
@@ -139,6 +142,23 @@ export const setDocuments = (task: TaskRec, documentIds: ReadonlyArray<string>):
 /** Changes which labels a task has. */
 export const setLabels = (task: TaskRec, labelIds: ReadonlyArray<string>): void =>
   hub.act(Rules.editTask(task.id, { labelIds }), `Labelled ${task.title}`);
+
+export const setPriority = (task: TaskRec, priority: Priority | null): void => {
+  if (priority === task.priority) return;
+  hub.act(Rules.editTask(task.id, { priority }), priority === null ? `Took the priority off ${task.title}` : `Changed the priority of ${task.title}`);
+};
+
+/** Moves a task one place in the list it's shown in. */
+export const moveTask = (task: TaskRec, step: 1 | -1): void => {
+  const problem = moveInList(task.id, step);
+  if (problem !== undefined) say(problem);
+};
+
+export const sortNames: Record<TaskSort, string> = { manual: "Your own order", priority: "Priority", date: "Date", newest: "Newest first" };
+
+export const sortProject = (project: ProjectRec, sort: TaskSort): void => {
+  if (sort !== project.sort) hub.act(Rules.editProject(project.id, { sort }), `Sorted ${project.name}`);
+};
 
 /** Marks a task as something you're working on yourself. */
 export const start = (task: TaskRec, projectId = task.projectId): void => {

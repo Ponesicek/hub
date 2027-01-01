@@ -11,10 +11,11 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { dialog, finish, handOver, moveTask, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
-import { currentId, editName, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
+import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
+import { isInOrder } from "../ui/arrange.ts";
 import { useKeys, type Binding } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
@@ -157,6 +158,8 @@ const useHubKeys = () => {
     ["last", () => moveToEnd("last")],
     ["halfDown", () => moveHalfPage(1)],
     ["halfUp", () => moveHalfPage(-1)],
+    ["moveDown", act((task) => followRow(task.id, () => moveTask(task, 1))), is((task) => isInOrder(task.id))],
+    ["moveUp", act((task) => followRow(task.id, () => moveTask(task, -1))), is((task) => isInOrder(task.id))],
     ["open", openRow, () => noTaskOpen() && isOnRow()],
     ["close", () => {
       if (leaveField()) return;
@@ -172,6 +175,7 @@ const useHubKeys = () => {
     ["project", act((task) => dialog.set({ type: "project", taskId: task.id, after: "next" })), is(() => true)],
     ["into", act((task) => dialog.set({ type: "into", taskId: task.id })), is((task) => task.place !== "done" && !isBig(hub.store.state, task.id))],
     ["labels", act((task) => dialog.set({ type: "labels", taskId: task.id })), is((task) => task.projectId !== null)],
+    ["priority", act((task) => dialog.set({ type: "priority", taskId: task.id })), is((task) => task.place !== "done")],
     ["fold", () => {
       const task = current();
       const big = task === undefined ? undefined : (bigOf(hub.store.state, task) ?? task);

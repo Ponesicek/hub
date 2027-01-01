@@ -127,6 +127,24 @@ describe("the hub for agents", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("gives a task a priority, and lists a project's tasks the way the user sorted them", () =>
+    Effect.gen(function* () {
+      const { use, refusal, act } = yield* makeAgent;
+      const { id: project } = yield* use("create_project", { name: "Cave" });
+      const a = yield* use("create_task", { title: "a", project });
+      assert.notProperty(a, "priority");
+      assert.deepInclude(yield* use("create_task", { title: "b", project, priority: "high" }), { priority: "high" });
+      assert.include(yield* refusal("create_task", { title: "x", project, priority: "huge" }), "priority");
+      const titles = Effect.map(use<{ tasks: Array<Line> }>("list_tasks", { project }), ({ tasks }) => tasks.map((task) => task.title));
+      assert.deepStrictEqual(yield* titles, ["a", "b"]);
+      yield* act(() => Rules.editProject(project, { sort: "priority" }));
+      assert.deepStrictEqual(yield* titles, ["b", "a"]);
+      assert.deepInclude(yield* use("update_task", { id: a.id, priority: "urgent" }), { priority: "urgent" });
+      assert.deepStrictEqual(yield* titles, ["a", "b"]);
+      assert.notProperty(yield* use("update_task", { id: a.id, priority: null }), "priority");
+    }).pipe(Effect.scoped),
+  );
+
   it.live("leaves it to the user what goes back when Today is full", () =>
     Effect.gen(function* () {
       const { use, refusal } = yield* makeAgent;

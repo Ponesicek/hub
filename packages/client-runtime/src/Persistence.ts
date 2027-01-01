@@ -106,6 +106,8 @@ export const indexedDbPersistence = (tab: string): Persistence => {
       for (const key of myKeys) if (!next.has(key)) store.delete(key);
       for (const [key, delta] of next) store.put(delta, key);
       myKeys = new Set(next.keys());
+      // Without this the browser drops it when you leave the page right after a change.
+      transaction.commit();
       await done(transaction);
     },
     putFile: async (hash, file) => {

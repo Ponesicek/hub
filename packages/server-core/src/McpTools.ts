@@ -1,5 +1,5 @@
 /** What an agent can do with the hub: the tools' names, what goes in and what comes out. */
-import { Day, Note, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
+import { Day, Note, Priority, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
 import { ServerProblem } from "@hub/contracts/rpc";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
@@ -27,6 +27,7 @@ const taskFields = {
   project: maybe(Schema.String),
   partOf: maybe(Named),
   labels: maybe(Schema.Array(Schema.String)),
+  priority: maybe(Priority),
   date: maybe(Schema.String),
   subTasks: maybe(Schema.Struct({ done: Schema.Int, all: Schema.Int })),
   /** How far its hand-over to T3 Code is. */
@@ -82,6 +83,7 @@ const Title = about(Task.fields.title.check(filled), "Short, on one line.");
 const Details = about(Task.fields.details, "Markdown. Replaces all of it, so start from what get_task returned.");
 const Links = about(Task.fields.links, "Web addresses.");
 const Labels = about(Schema.Array(Schema.String), "Names of labels that the project already has.");
+const PriorityNote = "How much it matters. Set it only when the user says so.";
 const Documents = about(Schema.Array(Schema.String), "Ids of documents that belong to the task.");
 const DateNote = "YYYY-MM-DD. Hides a task in the Inbox until then; anywhere else it's a reminder.";
 
@@ -118,7 +120,7 @@ export const tools = Toolkit.make(
   ),
   reads(
     Tool.make("list_tasks", {
-      description: "Tasks in the order the user gave them. Without a place, every task that isn't done. Finished ones come last done first.",
+      description: "Tasks in the user's order, or in a project the order its Next list is sorted by. Without a place, every task that isn't done. Finished ones come last done first.",
       parameters: Schema.Struct({
         project: maybe(ProjectRef),
         place: maybe(Place),
@@ -158,6 +160,7 @@ export const tools = Toolkit.make(
         links: maybe(Links),
         labels: maybe(Labels),
         documents: maybe(Documents),
+        priority: maybe(about(Priority, PriorityNote)),
         date: maybe(about(Day, DateNote)),
       }),
       success: TaskLine,
@@ -174,6 +177,7 @@ export const tools = Toolkit.make(
         links: maybe(Links),
         labels: maybe(Labels),
         documents: maybe(Documents),
+        priority: maybe(about(Schema.NullOr(Priority), `${PriorityNote} Null removes it.`)),
         date: maybe(about(Schema.NullOr(Day), `${DateNote} Null removes it.`)),
         project: maybe(ProjectRef),
         partOf: maybe(about(Schema.NullOr(Schema.String), "The id of the bigger task it becomes a part of. Null makes it stand on its own.")),
