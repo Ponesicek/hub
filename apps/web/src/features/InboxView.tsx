@@ -10,7 +10,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { dialog, finish, handOver, remove, start, suggestionFor, toNote, toProject, toToday } from "../actions.ts";
+import { dialog, finish, handOver, remove, start, suggestionFor, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
@@ -162,10 +162,7 @@ export const InboxView = () => {
           ["accept", decide.accept, noTaskOpen],
           ["today", decide.today, noTaskOpen],
           ["start", decide.start, noTaskOpen],
-          ["t3", () => decide.t3(), noTaskOpen],
-          ["t3Worktree", () => decide.t3({ worktree: true }), noTaskOpen],
-          ["t3FullSend", () => decide.t3({ fullSend: true }), noTaskOpen],
-          ["t3Both", () => decide.t3({ worktree: true, fullSend: true }), noTaskOpen],
+          ...t3Keys.map((key): Binding => [key, () => decide.t3(wishesOf(key)), noTaskOpen]),
           ["note", decide.note, noTaskOpen],
           ["project", decide.choose, noTaskOpen],
           ["date", decide.later, noTaskOpen],

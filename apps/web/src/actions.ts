@@ -1,4 +1,5 @@
 import { suggestProject } from "@hub/domain/capture";
+import { untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
 import { readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
@@ -10,6 +11,7 @@ import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { authorName, hub, serverInfo } from "./hub.ts";
 
 import { count } from "./ui/format.ts";
+import { keys, type KeyId } from "./ui/keys.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
 import { makeCell } from "./ui/store.ts";
 
@@ -166,6 +168,20 @@ export const unlinkPullRequest = (task: TaskRec): void => {
   sayDone("Took it off the task");
 };
 
+/** The keys that give a task to T3 Code. They differ in what they ask for. */
+export const t3Keys = ["t3", "t3Worktree", "t3Full", "t3FullWorktree"] as const;
+
+export const wishesOf = (key: (typeof t3Keys)[number]): Rules.HandoffWishes => ({
+  worktree: key === "t3Worktree" || key === "t3FullWorktree",
+  ...(key === "t3Full" || key === "t3FullWorktree" ? { until: Rules.settingsOf(state()).goesUntil } : {}),
+});
+
+/** What a key does, with the settings as they are now. */
+export const nameOfKey = (current: HubState, key: KeyId): string => {
+  const full = untilNames[Rules.settingsOf(current).goesUntil];
+  return key === "t3Full" ? `${full} with T3 Code` : key === "t3FullWorktree" ? `${full} in a worktree` : keys[key].name;
+};
+
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */
 export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, projectId = given.projectId): void => {
   const task = refresh(given);
@@ -185,7 +201,7 @@ export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, proje
   hub.act([...move, ...Rules.handOver(task.id, deviceId, now(), wishes)], `Gave ${task.title} to T3 Code`);
   const name = state().device.get(deviceId)?.name;
   const where = deviceId === info?.deviceId || name === undefined ? "T3 Code" : `T3 Code on ${name}`;
-  say(`${wishes.fullSend === true ? "Full send: given" : "Given"} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}`);
+  say(`${wishes.until === undefined ? "Given" : `${untilNames[wishes.until]}: given`} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}`);
 };
 
 /** For the button of a task. When a thread didn't start, it asks for the same as before. */

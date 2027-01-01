@@ -261,6 +261,33 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     }
   });
 
+  it("asks for a full stop instead when Settings say so", async () => {
+    await go("Settings");
+    const choice = page.getByRole("radiogroup", { name: "How far an agent goes on its own" });
+    expect(await choice.getByRole("radio", { name: "Full send" }).isChecked()).toBe(true);
+    await page.getByText("Full send with T3 Code").waitFor();
+    await choice.getByText("Full stop").click();
+    await page.getByText("Full stop with T3 Code").waitFor();
+    await page.getByRole("link", { name: "Cave game" }).click();
+    await openTab("Tasks");
+    await page.keyboard.press("c");
+    await page.getByLabel("What do you want to remember?").fill("Reed #cave");
+    await page.keyboard.press("Enter");
+    await row("Reed").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Full stop in a worktree/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await row("Reed").focus();
+    await page.keyboard.press("Control+a");
+    await toast("Full stop: given to T3 Code").waitFor();
+    await row("Reed").getByRole("link", { name: "Thread" }).waitFor();
+    const message = (JSON.parse(readFileSync(t3File, "utf8")) as Array<{ message: string }>).at(-1)!.message;
+    expect(message).toContain("Full stop: ");
+    expect(message).not.toContain("Full send");
+    await row("Reed").focus();
+    await page.keyboard.press("Space");
+    await row("Reed").waitFor({ state: "detached" });
+  });
+
   it("follows a pull request that you link yourself", async () => {
     await openTab("Tasks");
     await page.keyboard.press("c");

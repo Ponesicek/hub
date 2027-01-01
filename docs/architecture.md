@@ -107,10 +107,11 @@ The place `t3` means "in progress", whoever does it. Only a task with a `handoff
 
 Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` on that computer sees it, marks it "starting", and runs `t3 thread start`. So `A` also works from a phone, and exactly one computer acts on it. If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
 
-`Shift A`, `Ctrl A` and both together write the same record with `worktree`, `fullSend` or both, so they too work from a phone. Trying again asks for the same.
+`Shift A`, `Ctrl A` and both together write the same record with `worktree`, `until` or both, so they too work from a phone. Trying again asks for the same.
 
 - A worktree starts from the remote's main branch (`Git.mainBranch`), not from the branch that's checked out. Only when git doesn't know the remote's main branch is it what's checked out. T3 Code makes it, and fetches first if its own settings say so.
-- A full send only changes the last line of the message, and replaces the project's wish for a pull request. The words "full send" are what an agent's own instructions listen for, so keep them.
+- `until` says how far the agent goes by itself: `merged` is a full send, `ready` a full stop. Which of them `Ctrl A` asks for is a setting (`goesUntil`), copied into the record when you press it, so changing the setting changes nothing that waits.
+- It only changes the last line of the message, and replaces the project's wish for a pull request. The words "full send" and "full stop" (`untilNames`) are what an agent's own instructions listen for, so keep them.
 
 The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. A big task brings its plan and what's left of it; a part brings the plan of the whole, and is told to do only its part. After that come the documents that belong to it. Then it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
 

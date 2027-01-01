@@ -61,6 +61,10 @@ export type Project = typeof Project.Type;
 export const Place = Schema.Literals(["inbox", "next", "today", "t3", "done"]);
 export type Place = typeof Place.Type;
 
+/** How far an agent goes by itself: until the pull request is merged, or until it's ready for you to merge. */
+export const GoesUntil = Schema.Literals(["merged", "ready"]);
+export type GoesUntil = typeof GoesUntil.Type;
+
 /**
  * The hand-over to T3 Code. Whoever presses A writes `queued`; only the device named here starts the
  * thread, so two devices can never both start one.
@@ -74,8 +78,8 @@ export const Handoff = Schema.Struct({
   problem: Schema.NullOr(Schema.String),
   /** Works in a git worktree of its own, not in the project's folder. Older hand-overs don't say. */
   worktree: Schema.optionalKey(Schema.Boolean),
-  /** The agent goes on by itself until the pull request is merged. */
-  fullSend: Schema.optionalKey(Schema.Boolean),
+  /** Only there when the agent should do all of it by itself. */
+  until: Schema.optionalKey(GoesUntil),
 });
 export type Handoff = typeof Handoff.Type;
 
@@ -209,6 +213,8 @@ export const Settings = Schema.Struct({
   /** How many tasks fit in Today. Null removes the limit. */
   todayLimit: Schema.NullOr(Schema.Int),
   asksAboutQuietProjects: Schema.Boolean,
+  /** What Ctrl A asks an agent for. */
+  goesUntil: GoesUntil,
 });
 export type Settings = typeof Settings.Type;
 export const SETTINGS_ID = "settings";
@@ -252,6 +258,7 @@ export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
   task: { documentIds: [], labelIds: [], parentId: null },
   note: { parentId: null, taskId: null, template: false },
   attachment: { noteId: null },
+  settings: { goesUntil: "merged" },
 };
 
 const delta = <const K extends Kind, F extends Schema.Struct.Fields>(kind: K, struct: Schema.Struct<F>) =>

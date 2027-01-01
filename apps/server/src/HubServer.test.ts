@@ -240,8 +240,8 @@ describe("a hub on a computer", () => {
         assert.deepStrictEqual(yield* give("no-remote", { worktree: true }), { args: ["--worktree", "HEAD"], isFullSend: false });
         git("symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk");
         assert.deepStrictEqual(yield* give("worktree", { worktree: true }), { args: ["--worktree", "origin/trunk"], isFullSend: false });
-        assert.deepStrictEqual(yield* give("full", { fullSend: true }), { args: [], isFullSend: true });
-        assert.deepStrictEqual(yield* give("both", { worktree: true, fullSend: true }), { args: ["--worktree", "origin/trunk"], isFullSend: true });
+        assert.deepStrictEqual(yield* give("full", { until: "merged" }), { args: [], isFullSend: true });
+        assert.deepStrictEqual(yield* give("both", { worktree: true, until: "merged" }), { args: ["--worktree", "origin/trunk"], isFullSend: true });
       }).pipe(Effect.scoped),
     30_000,
   );

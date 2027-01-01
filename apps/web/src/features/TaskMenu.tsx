@@ -9,10 +9,10 @@ import { KeyHint } from "~/components/keys.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, start, toToday } from "../actions.ts";
+import { dialog, finish, handOver, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { settleCursor } from "../ui/cursor.ts";
-import { keys, type KeyId } from "../ui/keys.ts";
+import type { KeyId } from "../ui/keys.ts";
 import { useOpenTask } from "./TaskRow.tsx";
 
 export interface TaskAction {
@@ -25,6 +25,8 @@ export interface TaskAction {
   readonly deletes?: true;
 }
 
+const t3Icons = { t3: <Bot />, t3Worktree: <GitFork />, t3Full: <Rocket />, t3FullWorktree: <Rocket /> };
+
 /** What you can do with a task right now. The right-click menu and the search box both list this. */
 export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>) => {
   const openTask = useOpenTask();
@@ -32,18 +34,13 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
   return (task) => {
     const { place, handoff, pullRequest } = task;
     const isOver = place === "done";
-    const key = (shortcut: KeyId, icon: ReactNode, run: () => void, title = keys[shortcut].name): TaskAction => ({ title, icon, shortcut, run: () => { run(); settleCursor(); } });
+    const key = (shortcut: KeyId, icon: ReactNode, run: () => void, title = nameOfKey(hub.store.state, shortcut)): TaskAction => ({ title, icon, shortcut, run: () => { run(); settleCursor(); } });
     const link = (title: string, icon: ReactNode, url: string): TaskAction => ({ title, icon, run: () => void window.open(url, "_blank", "noreferrer") });
     return [
       isOver ? key("done", <Undo2 />, () => reopen(task), "Reopen") : key("done", <StatusIcon place="done" />, () => { openTask(undefined); finish(task); }),
       ...(place === "today" ? [] : [key("today", <StatusIcon place="today" />, () => toToday(task))]),
       ...(isOver || place === "t3" ? [] : [key("start", <StatusIcon place="t3" />, () => start(task))]),
-      ...(isOver || isHandedOver(task) ? [] : [
-        key("t3", <Bot />, () => handOver(task)),
-        key("t3Worktree", <GitFork />, () => handOver(task, { worktree: true })),
-        key("t3FullSend", <Rocket />, () => handOver(task, { fullSend: true })),
-        key("t3Both", <Rocket />, () => handOver(task, { worktree: true, fullSend: true })),
-      ]),
+      ...(isOver || isHandedOver(task) ? [] : t3Keys.map((each) => key(each, t3Icons[each], () => handOver(task, wishesOf(each))))),
       ...(place === "today" || place === "t3" ? [key("putBack", <StatusIcon place="next" />, () => putBack(task))] : []),
       ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
       { ...key("project", <Box />, () => dialog.set({ type: "project", taskId: task.id, after: "next" })), starts: true },

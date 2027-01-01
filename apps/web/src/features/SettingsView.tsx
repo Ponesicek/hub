@@ -1,12 +1,13 @@
 import type { Backup, DeviceSettings, Setup, SyncStatus } from "@hub/contracts/rpc";
 import { dayOf } from "@hub/domain/days";
+import { untilNames } from "@hub/domain/handoff";
 import * as Rules from "@hub/domain/rules";
 import { Link } from "@tanstack/react-router";
 import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 
 import { CopyButton } from "~/components/copy-button.tsx";
 import { Modal } from "~/components/form.tsx";
-import { KeyList } from "~/components/keys.tsx";
+import { KeyHint, KeyList } from "~/components/keys.tsx";
 import { Button, buttonVariants } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
 import { Switch } from "~/components/ui/switch.tsx";
@@ -51,6 +52,26 @@ const Row = ({ label, hint, children, htmlFor, wide = false }: RowProps) => (
 
 const RowInput = (props: ComponentProps<typeof Input>) => <Input spellCheck={false} className="w-60 max-sm:w-full" {...props} />;
 
+interface ChoiceProps<Value extends string> {
+  readonly label: string;
+  readonly value: Value;
+  /** Each value and what it's called. */
+  readonly choices: Readonly<Record<Value, string>>;
+  readonly onChange: (value: Value) => void;
+}
+
+/** One of a few, side by side. */
+const Choice = <Value extends string>({ label, value, choices, onChange }: ChoiceProps<Value>) => (
+  <div role="radiogroup" aria-label={label} className="flex rounded-md border border-input p-0.5">
+    {(Object.keys(choices) as Array<Value>).map((each) => (
+      <label key={each} className="grid h-6 place-items-center rounded-[4px] px-2.5 whitespace-nowrap text-fg-3 hover:text-foreground has-checked:bg-selected has-checked:font-medium has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-9 pointer-coarse:px-4">
+        <input type="radio" name={label} className="sr-only" checked={value === each} onChange={() => onChange(each)} />
+        {choices[each]}
+      </label>
+    ))}
+  </div>
+);
+
 type Theme = "system" | "light" | "dark";
 
 const Appearance = () => {
@@ -67,14 +88,7 @@ const Appearance = () => {
   };
   return (
     <Row label="Theme">
-      <div role="radiogroup" aria-label="Theme" className="flex rounded-md border border-input p-0.5">
-        {(["system", "light", "dark"] as const).map((value) => (
-          <label key={value} className="grid h-6 place-items-center rounded-[4px] px-2.5 text-fg-3 hover:text-foreground has-checked:bg-selected has-checked:font-medium has-checked:text-foreground has-focus-visible:ring-2 has-focus-visible:ring-ring pointer-coarse:h-9 pointer-coarse:px-4">
-            <input type="radio" name="theme" className="sr-only" checked={theme === value} onChange={() => choose(value)} />
-            {value === "system" ? "System" : value === "light" ? "Light" : "Dark"}
-          </label>
-        ))}
-      </div>
+      <Choice label="Theme" value={theme} choices={{ system: "System", light: "Light", dark: "Dark" }} onChange={choose} />
     </Row>
   );
 };
@@ -409,6 +423,9 @@ export const SettingsView = () => {
           </Row>
           <Row label="Ask about quiet projects" hint="After 21 days without a finished task, commit or document." htmlFor="quiet">
             <Switch id="quiet" checked={settings.asksAboutQuietProjects} onCheckedChange={(on: boolean) => hub.act(Rules.editSettings(state, { asksAboutQuietProjects: on }))} />
+          </Row>
+          <Row wide label="How far an agent goes on its own" hint={<>For <KeyHint of="t3Full" /> and <KeyHint of="t3FullWorktree" />. A full send merges the pull request, a full stop leaves that to you.</>}>
+            <Choice label="How far an agent goes on its own" value={settings.goesUntil} choices={untilNames} onChange={(goesUntil) => hub.act(Rules.editSettings(state, { goesUntil }))} />
           </Row>
           <Appearance />
           <DesktopOptions />
