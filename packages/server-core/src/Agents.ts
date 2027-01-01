@@ -92,6 +92,8 @@ export class Agents extends Context.Service<
     readonly isToken: (token: string) => Effect.Effect<boolean, SqlError>;
     readonly list: Effect.Effect<ReadonlyArray<Agent>, SqlError>;
     readonly remove: (id: string) => Effect.Effect<void, SqlError>;
+    /** Forgets every agent that came in with an older key. None of their tokens work any more. */
+    readonly forgetOld: Effect.Effect<void, SqlError>;
   }
 >()("@hub/server-core/Agents") {}
 
@@ -249,12 +251,15 @@ const make = Effect.gen(function* () {
     Effect.map((rows) => rows.map(({ id, name, redirectUri, createdAt, usedAt }) => ({ id, name, place: placeOf(redirectUri), createdAt, usedAt }))),
   );
 
-  // After the key has changed no token works, so these agents aren't connected any more.
-  const mark = yield* digest("agents-v1");
-  yield* sql`DELETE FROM agents WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'agents.key' AND value = ${mark})`;
-  yield* sql`INSERT INTO meta (key, value) VALUES ('agents.key', ${mark}) ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+  const forgetOld = Effect.gen(function* () {
+    const mark = yield* digest("agents-v1");
+    yield* sql`DELETE FROM agents WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key = 'agents.key' AND value = ${mark})`;
+    yield* sql`INSERT INTO meta (key, value) VALUES ('agents.key', ${mark}) ON CONFLICT (key) DO UPDATE SET value = excluded.value`;
+  });
+  // The key may have changed while the hub was off.
+  yield* forgetOld;
 
-  return Agents.of({ register, describe, allow, exchange, revoke, isToken, list, remove });
+  return Agents.of({ register, describe, allow, exchange, revoke, isToken, list, remove, forgetOld });
 });
 
 /** The address that tokens are for. Some clients leave out the path or add a slash. */

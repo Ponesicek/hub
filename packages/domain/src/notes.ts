@@ -1,4 +1,6 @@
-import type { HubState, Rec } from "./state.ts";
+import type { NoteFormat } from "@hub/contracts/model";
+
+import { isCanceled, type HubState, type Rec } from "./state.ts";
 
 /** A line that became a task ends in ` ^<task id>`. The checkbox itself follows the task's state. */
 export const taskLine = /^(\s*[-*+] )\[[ xX]\] (.*?) \^([0-9a-z]{16})\s*$/;
@@ -224,6 +226,16 @@ export const picturesIn = (body: string): ReadonlyArray<string> => [
   ...new Set([...body.matchAll(picturePattern)].map(([, hash = ""]) => hash)),
 ];
 
+/** A line that's a task, with a real checkbox instead of its id. What you canceled is crossed out. */
+const plainLine = (state: HubState, line: string): string => {
+  const match = taskLine.exec(line);
+  if (match === null) return line;
+  const [, bullet, text = "", id = ""] = match;
+  const task = state.task.get(id);
+  if (task !== undefined && isCanceled(task) && text.trim() !== "") return `${bullet}[x] ~~${text.trim()}~~`;
+  return `${bullet}[${task?.place === "done" ? "x" : " "}] ${text}`;
+};
+
 /**
  * A document as plain Markdown, for export and for T3 Code: real checkboxes, names instead of ids,
  * and pictures at the address that `picture` gives them.
@@ -231,12 +243,7 @@ export const picturesIn = (body: string): ReadonlyArray<string> => [
 export const plainMarkdown = (state: HubState, body: string, picture?: (hash: string) => string | undefined): string =>
   body
     .split("\n")
-    .map((line) => {
-      const match = taskLine.exec(line);
-      if (match === null) return line;
-      const [, bullet, text, id = ""] = match;
-      return `${bullet}[${state.task.get(id)?.place === "done" ? "x" : " "}] ${text}`;
-    })
+    .map((line) => plainLine(state, line))
     .join("\n")
     .replace(linkPattern, (link: string, kind: LinkKind = "note", id: string, title: string | undefined) => {
       const name = linkName(state, { kind, id }) ?? title;
@@ -253,16 +260,18 @@ export const plainMarkdown = (state: HubState, body: string, picture?: (hash: st
 export const sharedMarkdown = (state: HubState, body: string, picture: (hash: string) => string): string =>
   body
     .split("\n")
-    .map((line) => {
-      const match = taskLine.exec(line);
-      if (match === null) return line;
-      const [, bullet, text, id = ""] = match;
-      return `${bullet}[${state.task.get(id)?.place === "done" ? "x" : " "}] ${text}`;
-    })
+    .map((line) => plainLine(state, line))
     .join("\n")
     .replace(linkPattern, (_link, _kind, _id, title: string | undefined) => title ?? "…")
     .replace(/&#x20;$/gm, "")
     .replace(picturePattern, (_address, hash: string) => picture(hash));
 
+/** A document's text for elsewhere. HTML has nothing of the hub's in it, so it stays as it is. */
+export const plainText = (state: HubState, { format }: { readonly format: NoteFormat }, body: string, picture?: (hash: string) => string | undefined): string =>
+  format === "html" ? body : plainMarkdown(state, body, picture);
+
+/** What you'd read on an HTML page, for searching: a word in its code isn't what it's about. */
+export const wordsOf = (html: string): string => html.replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)|<!--[\s\S]*?(?:-->|$)|<[^<>]*>/gi, " ");
+
 /** A text to start another document from: the tasks in it become plain checkboxes. */
-export const asTemplate = (body: string): string => body.replace(new RegExp(taskLine, "gm"), "$1[ ] $2");
+export const asTemplate = ({ format }: { readonly format: NoteFormat }, body: string): string => (format === "html" ? body : body.replace(new RegExp(taskLine, "gm"), "$1[ ] $2"));

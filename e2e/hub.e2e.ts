@@ -505,6 +505,33 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await row("Written offline").waitFor();
   });
 
+  it("signs out every other browser with a new key, and stays signed in", async () => {
+    const other = await openHub();
+    await page.goto(`${base}/settings`);
+    await page.getByRole("button", { name: "Rotate key" }).click();
+    await page.getByRole("button", { name: "Sign them out" }).click();
+    await toast("Every other device is signed out").waitFor();
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    // Nobody has to touch it: its connection ends, and it may not come back.
+    await other.getByLabel("Key").waitFor();
+    await other.getByLabel("Key").fill(key);
+    await other.getByRole("button", { name: "Open" }).click();
+    await other.getByText("That key isn’t right.").waitFor();
+
+    const before = key;
+    ({ accessKey: key } = JSON.parse(readFileSync(join(data, "identity.json"), "utf8")) as { accessKey: string });
+    expect(key).not.toBe(before);
+    await other.getByLabel("Key").fill(key);
+    await other.getByRole("button", { name: "Open" }).click();
+    await capture("after the new key");
+    await go("Inbox", other);
+    await other.getByRole("button", { name: "After the new key" }).waitFor();
+    await other.context().close();
+    await page.reload();
+    await go("Inbox");
+    await page.getByRole("button", { name: "After the new key" }).waitFor();
+  });
+
   it("never threw an error in the browser", () => {
     expect(problems).toEqual([]);
   });

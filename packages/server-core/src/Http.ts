@@ -1,9 +1,11 @@
 import { HubRpcs, SESSION_COOKIE } from "@hub/contracts/rpc";
 import { exportFiles, exportPictures } from "@hub/domain/export";
 import * as Effect from "effect/Effect";
+import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Semaphore from "effect/Semaphore";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -12,10 +14,13 @@ import * as RpcServer from "effect/rpc/RpcServer";
 import { strToU8, zipSync } from "fflate";
 
 import * as AgentRoutes from "./AgentRoutes.ts";
+import { Agents } from "./Agents.ts";
 import { Auth, proofText, sessionCookieName } from "./Auth.ts";
+import { Home } from "./Home.ts";
 import * as Mcp from "./Mcp.ts";
 import { ObjectStore } from "./ObjectStore.ts";
 import { Records } from "./Records.ts";
+import { Announcer } from "./Server.ts";
 
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const MAX_BODY_BYTES = 30 * 1024 * 1024;
@@ -61,32 +66,39 @@ const guard = HttpRouter.middleware(
 
 const SignIn = Schema.Struct({ key: Schema.String });
 
+const cookieOptions = (request: HttpServerRequest.HttpServerRequest) => ({
+  httpOnly: true,
+  sameSite: "strict" as const,
+  path: "/",
+  secure: request.headers["origin"]?.startsWith("https://") === true,
+});
+/** Says yes, and signs the browser that asked in. */
+const withSession = Effect.gen(function* () {
+  const auth = yield* Auth;
+  const request = yield* HttpServerRequest.HttpServerRequest;
+  return HttpServerResponse.setCookieUnsafe(
+    HttpServerResponse.empty({ status: 204 }),
+    sessionCookieName(request.headers["host"]),
+    yield* auth.sessionCookie,
+    { ...cookieOptions(request), maxAge: "400 days" },
+  );
+});
+
 const session = HttpRouter.use(
   Effect.fnUntraced(function* (router) {
     const auth = yield* Auth;
-    const cookieOptions = (request: HttpServerRequest.HttpServerRequest) => ({
-      httpOnly: true,
-      sameSite: "strict" as const,
-      path: "/",
-      secure: request.headers["origin"]?.startsWith("https://") === true,
-    });
     yield* router.add(
       "POST",
       "/api/session",
       Effect.gen(function* () {
-        const request = yield* HttpServerRequest.HttpServerRequest;
         const { key } = yield* HttpServerRequest.schemaBodyJson(SignIn);
         if (!(yield* auth.isKey(key))) {
           yield* Effect.sleep("500 millis");
           return HttpServerResponse.jsonUnsafe({ error: "wrong-key" }, { status: 401 });
         }
-        return HttpServerResponse.setCookieUnsafe(
-          HttpServerResponse.empty({ status: 204 }),
-          sessionCookieName(request.headers["host"]),
-          yield* auth.sessionCookie,
-          { ...cookieOptions(request), maxAge: "400 days" },
-        );
+        return yield* withSession;
       }).pipe(
+        Effect.provideService(Auth, auth),
         Effect.catchTags({
           SchemaError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
           HttpServerError: () => Effect.succeed(HttpServerResponse.empty({ status: 400 })),
@@ -101,6 +113,55 @@ const session = HttpRouter.use(
           (response, name) => HttpServerResponse.setCookieUnsafe(response, name, "", { ...cookieOptions(request), maxAge: 0 }),
           HttpServerResponse.empty({ status: 204 }),
         ),
+      ),
+    );
+  }),
+);
+
+const RotateKey = Schema.Struct({ key: Schema.String.check(Schema.isPattern(/^[\w-]{40,200}$/)) });
+
+/**
+ * Gives the hub a new key, which signs out everyone but the one who asks. They choose the key: if the
+ * answer gets lost, they still have it and can find out whether it counts.
+ */
+const rotateKey = HttpRouter.use(
+  Effect.fnUntraced(function* (router) {
+    const auth = yield* Auth;
+    const agents = yield* Agents;
+    const home = yield* Home;
+    const announcer = yield* Announcer;
+    const oneAtATime = yield* Semaphore.make(1);
+    yield* router.add(
+      "POST",
+      "/api/rotate-key",
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const { key } = yield* HttpServerRequest.schemaBodyJson(RotateKey);
+        const replace = Effect.gen(function* () {
+          // Someone else may have been first, and then this one is signed out.
+          if (!(yield* auth.isRequestAllowed(request))) return false;
+          // The home hub can be out of reach, so it comes first. Nothing has changed then.
+          yield* home.replaceKey;
+          yield* auth.replaceKey(key);
+          // Their tokens are worth nothing already. The next start forgets them too, so this mustn't keep the new cookie from you.
+          yield* Effect.catch(agents.forgetOld, (error) => Effect.logError("Forgetting the old agents failed", error));
+          return true;
+        }).pipe(Effect.tapCause((cause) => Effect.logError("Replacing the key failed", cause)));
+        // In a fiber of its own, because whoever asked may go away halfway.
+        const done = yield* Effect.flatMap(Effect.forkDetach(oneAtATime.withPermit(replace)), Fiber.join);
+        if (!done) return signedOut;
+        // The others then notice at once. The one who asked needs its new cookie before that.
+        yield* Effect.forkDetach(Effect.delay(announcer.hangUp, "1 second"));
+        return yield* withSession;
+      }).pipe(
+        Effect.provideService(Auth, auth),
+        Effect.catchTags({
+          SchemaError: () => Effect.succeed(problem(400, "bad-key")),
+          HttpServerError: () => Effect.succeed(problem(400, "bad-body")),
+          HomeProblem: ({ message }) => Effect.succeed(HttpServerResponse.jsonUnsafe({ error: "home", message }, { status: 502 })),
+          PlatformError: () => Effect.succeed(problem(500, "storage")),
+          SqlError: () => Effect.succeed(problem(500, "storage")),
+        }),
       ),
     );
   }),
@@ -234,7 +295,7 @@ const rpc = RpcServer.layerHttp({
 
 /** All of the hub's HTTP routes except the live socket, which each host opens in its own way. */
 export const layer = Layer.mergeAll(
-  Layer.mergeAll(rpc, files, exporting, whoami).pipe(Layer.provide(needsKey)),
+  Layer.mergeAll(rpc, files, exporting, whoami, rotateKey).pipe(Layer.provide(needsKey)),
   Mcp.layer.pipe(Layer.provide(AgentRoutes.needsAgent)),
   AgentRoutes.layer,
   session,

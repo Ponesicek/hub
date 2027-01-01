@@ -8,6 +8,22 @@ export const script = (): string | undefined => {
   return file.endsWith(".mjs") ? NodePath.resolve(file) : undefined;
 };
 
+export interface Installation {
+  /** Has every version in `versions`, and the one that's used as `current`. */
+  readonly root: string;
+  readonly version: string;
+}
+
+/** Where `install.sh` put this program. Undefined for a checkout and for the desktop app's. */
+export const installation = (file = script()): Installation | undefined => {
+  if (file === undefined) return undefined;
+  const folder = NodePath.resolve(NodePath.dirname(file), "..");
+  const versions = NodePath.dirname(folder);
+  const root = NodePath.dirname(versions);
+  const isOurs = NodePath.basename(versions) === "versions" && NodeFS.existsSync(NodePath.join(root, "current/hub"));
+  return isOurs ? { root, version: NodePath.basename(folder) } : undefined;
+};
+
 const builtWith = (app: string, file: string): string | null => {
   const program = script();
   if (program === undefined) return null;
@@ -53,6 +69,9 @@ const FROM_APP_IMAGE = [
 export const launch = (): Launch | undefined => {
   const file = script();
   if (file === undefined) return undefined;
+  const installed = installation(file);
+  // Not this version's own folder, which a later update removes.
+  if (installed !== undefined) return { command: [NodePath.join(installed.root, "current/hub")], env: {} };
   if (process.versions["electron"] === undefined) return { command: [process.execPath, file], env: {} };
   const env = { ELECTRON_RUN_AS_NODE: "1" };
   const { APPIMAGE: image, APPDIR: mounted } = process.env;

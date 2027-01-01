@@ -41,7 +41,7 @@ interface Line {
 const makeAgent = Effect.gen(function* () {
   const host = Layer.mergeAll(
     Layer.succeed(Server, { kind: "cloud", deviceId: null, name: Effect.succeed("Test"), accessKey: Redacted.make(KEY) }),
-    Layer.succeed(Announcer, { announce: () => Effect.void }),
+    Layer.succeed(Announcer, { announce: () => Effect.void, hangUp: Effect.void }),
     SqliteClient.layer({ filename: ":memory:" }),
     ObjectStore.layerMemory,
     FetchHttpClient.layer,
@@ -125,6 +125,26 @@ describe("the hub for agents", () => {
       assert.include(yield* refusal("create_task", { title: "x", project: "Cave" }), '"Cave game"');
       assert.include(yield* refusal("create_task", { title: "x", project: cave.id, labels: ["Art"] }), 'It has: "Demo"');
       assert.include(yield* refusal("create_project", { name: "cave game" }), cave.id);
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("cancels a task, which is then neither open nor done", () =>
+    Effect.gen(function* () {
+      const { use } = yield* makeAgent;
+      const { id: project } = yield* use("create_project", { name: "Cave" });
+      const { id } = yield* use("create_task", { title: "Bats", project });
+      assert.strictEqual((yield* use("move_task", { id, place: "canceled" })).place, "canceled");
+      const titles = (filter: object) => Effect.map(use<{ tasks: Array<Line> }>("list_tasks", filter), ({ tasks }) => tasks.map((task) => task.title));
+      assert.deepStrictEqual(yield* titles({ project }), []);
+      assert.deepStrictEqual(yield* titles({ place: "done" }), []);
+      assert.deepStrictEqual(yield* titles({ place: "canceled" }), ["Bats"]);
+      const canceled = yield* use("get_task", { id });
+      assert.property(canceled, "canceledOn");
+      assert.notProperty(canceled, "doneOn");
+      const done = yield* use("move_task", { id, place: "done" });
+      assert.strictEqual(done.place, "done");
+      assert.property(yield* use("get_task", { id }), "doneOn");
+      assert.strictEqual((yield* use("move_task", { id, place: "next" })).place, "next");
     }).pipe(Effect.scoped),
   );
 
@@ -230,6 +250,23 @@ describe("the hub for agents", () => {
       yield* use("update_document", { id: home, text: "A cave." });
       assert.include(yield* refusal("update_document", { id: home, title: "x" }), "name of its project");
       assert.deepInclude(yield* use("get_project", { project }), { page: { id: home, text: "A cave." } });
+    }).pipe(Effect.scoped),
+  );
+
+  it.live("writes HTML documents, and keeps them HTML", () =>
+    Effect.gen(function* () {
+      const { use, refusal, state } = yield* makeAgent;
+      interface Doc { readonly id: string; readonly version: string; readonly text: string; readonly format: string }
+      const { id: project } = yield* use("create_project", { name: "Cave" });
+      const map = yield* use<Doc>("create_document", { title: "Map", format: "html", text: "<h1>Map</h1>", project });
+      assert.strictEqual(map.format, "html");
+      assert.include(yield* refusal("update_document", { id: map.id, append: "<p>More</p>" }), "HTML page");
+      yield* use("update_document", { id: map.id, text: "<h1>Bigger map</h1>", version: map.version });
+      assert.deepInclude(yield* use<Doc>("get_document", { id: map.id }), { format: "html", text: "<h1>Bigger map</h1>" });
+      assert.strictEqual((yield* state).note.get(map.id)?.format, "html");
+      assert.deepStrictEqual((yield* use<{ documents: Array<unknown> }>("get_project", { project })).documents, [{ id: map.id, title: "Map", format: "html" }]);
+      assert.strictEqual((yield* use<Doc>("create_document", { title: "Ideas", text: "Bats" })).format, "markdown");
+      yield* refusal("create_document", { title: "x", text: "x", format: "pdf" });
     }).pipe(Effect.scoped),
   );
 

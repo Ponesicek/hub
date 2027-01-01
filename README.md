@@ -20,6 +20,23 @@ The app looks for a new version when it starts and every six hours, and download
 
 If your hub is on Cloudflare, the new version goes there by itself after the restart.
 
+### On a server, without the app
+
+A Linux computer without a screen can be one of your machines too, so that tasks go to T3 Code there. It needs [Node](https://nodejs.org) 24 or newer.
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/Ponesicek/hub/main/install.sh | sh
+hub up https://<your hub>
+```
+
+`hub up` asks for the hub's key, which **Copy key** in Settings gives you on a computer that's connected. The hub then runs in the background, from login on. Run `loginctl enable-linger` once, so that it also runs while nobody is logged in.
+
+It opens port 4790 for that computer only, and prints a link to it. To choose the folders of your projects there, open that link through SSH: `ssh -L 4790:127.0.0.1:4790 <the server>`.
+
+It updates itself to the version of the hub that it's connected to. `hub update` installs the newest one now, and `hub update 0.5.0` a certain one. If a version doesn't start, the one before it comes back. `hub --help` lists the rest.
+
+To remove it, run `systemctl --user disable --now hub-background`, and delete `~/.local/share/hub`, `~/.local/bin/hub` and `~/.config/systemd/user/hub-background.service`. Your data stays in `~/.hub`.
+
 ## Run it from the source
 
 You need [Node](https://nodejs.org) 24 or newer and [pnpm](https://pnpm.io).
@@ -34,6 +51,7 @@ Installers end up in `apps/desktop/release`:
 ```sh
 pnpm dist:linux   # an AppImage
 pnpm dist:win     # a Windows installer (on Linux this needs Wine)
+pnpm dist:service # the service alone, in apps/server/release
 ```
 
 The first time, the hub asks where it should be: only on this computer, on Cloudflare, connected to one you already have, or hosted here for your other devices. Settings has the same choices later.
@@ -48,12 +66,7 @@ The service opens no port. Your browser and agents need one, so **Browser and ag
 
 On Linux, in the background, this is a systemd user service, `hub-background`; `journalctl --user -u hub-background` shows its log. Otherwise the log is `service.log` in the data folder. On Windows, running in the background needs the installed app.
 
-Without the desktop app, answer the same questions in a terminal:
-
-```sh
-pnpm build
-node apps/server/dist/bin.mjs setup     # start, stop and status are there too
-```
+Without the desktop app, `hub setup` asks the same questions in a terminal ([install it](#on-a-server-without-the-app) first). `hub start`, `hub stop` and `hub status` are there too. From the source that's `pnpm build`, and then `node apps/server/dist/bin.mjs setup`.
 
 ### If Ctrl Shift Space does nothing
 
@@ -68,6 +81,14 @@ Some desktops don't let programs register shortcuts. Add a shortcut in your syst
 When a task turns out too big for one go, open it and add a sub-task. It then has a plan, its sub-tasks and how many are done, beside the list or, with `Enter` once more, on a page of its own. In the project it's one line that you can fold with `z a`, and Today shows its sub-tasks with its name beside them. Press `m` on a task to make it part of a bigger one.
 
 T3 Code gets the plan along with a sub-task. Give it the big task, and it gets everything that's left.
+
+### Profiles
+
+To keep your job and your side projects apart, make a profile for each. Press the name at the top of the sidebar, or `g f`, and choose **New profile**. Give it a name and its projects; a project can be in several profiles, or in none.
+
+The sidebar, Today, search and everything else then show only that profile's projects. Today has room for three tasks in each. The Inbox, and documents without a project, are the same everywhere, and **All projects** shows all of it again. A new project goes into the profile you're looking at, and its settings say which ones it's in.
+
+Your profiles are the same on all your devices, but each device remembers which one it shows.
 
 ### Labels
 
@@ -85,11 +106,15 @@ Drag a task to put it somewhere else, or press `Shift J` and `Shift K` to move i
 
 Under what's open, **Done** has the tasks you finished, with the latest first. Press it to show or hide them; each device remembers that.
 
+### Canceled tasks
+
+Press `x` on a task that you won't do after all. It's then out of the way, under **Canceled** below **Done**, and doesn't count as work you did: not in the history, and not for its label or its big task. `Space` opens it again. Canceling a big task cancels what's left of it.
+
 ### The board
 
-Press `Shift V` in a project's tasks, or the button at the end of the line with the tabs, to see them as a board: **Next**, **Today**, **In progress** and **Done**. Each device remembers whether it shows the board or the list.
+Press `Shift V` in a project's tasks, or the button at the end of the line with the tabs, to see them as a board: **Next**, **Today**, **In progress** and **Done**, and **Canceled** once there is something in it. Each device remembers whether it shows the board or the list.
 
-Drag a card to where it should go. In **In progress** you work on it yourself; press `a` to give it to T3 Code. Without the mouse, `h` `j` `k` `l` or the arrows move between the cards, and the usual keys move the task: `t`, `w`, `b` and `Space`. On a phone, swipe to the other columns, and hold a card for its menu.
+Drag a card to where it should go. In **In progress** you work on it yourself; press `a` to give it to T3 Code. Without the mouse, `h` `j` `k` `l` or the arrows move between the cards, and the usual keys move the task: `t`, `w`, `b`, `x` and `Space`. On a phone, swipe to the other columns, and hold a card for its menu.
 
 A big task is one card, in the column where its sub-tasks are furthest. Drag it to **Today** and its next sub-task goes there; drag it back to **Next** and all of them go back.
 
@@ -114,7 +139,9 @@ Documents hold everything else, in a project or outside one, and can have pages 
 - `[[` or `@` links to a document, a task or a project. What you link to shows where it's linked from.
 - `Ctrl Enter` turns the line into a task of the hub.
 
-A document that belongs to a task goes to T3 Code with it. Everything is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
+A document that belongs to a task goes to T3 Code with it. What you write is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
+
+A document can also be an HTML page, for what Markdown can't show: a mockup, a chart, or a report you can click through. Mostly an agent writes those, but you can paste one: start a new document and choose **HTML**. Its scripts run, but they can't reach your hub or the internet, so everything it needs has to be in it. The button with the brackets, at the top, shows its code.
 
 ### Pull requests
 
@@ -142,13 +169,21 @@ What an agent deletes goes to the bin, and the older text of a document stays in
 
 ### Share a document
 
-**Share** in a document's menu makes a link. Anyone who has it can read that document and its pictures, as they are now and as you change them. They can't change anything, and see nothing else of your hub. What the document links to appears by its name. Pages inside it aren't shared.
+**Share** in a document's menu makes a link. Anyone who has it can read that document and its pictures, as they are now and as you change them. They can't change anything, and see nothing else of your hub. An HTML page looks and works there as it does in the hub. What the document links to appears by its name. Pages inside it aren't shared.
 
 **Settings → Shared documents** lists what's shared, and turns a link off. Others only reach it when your hub is on Cloudflare. With a hub on your own computer, they have to be in your tailnet.
 
 ### Several machines
 
 **Settings → Machines** lists the computers that run your hub, and whether they're on. When more than one has a project's folder, right-click a task and choose **Give to T3 Code on…**. The project's settings say which one it usually is. A task that waits for a machine that's off can go to another one.
+
+### Sign out everywhere else
+
+**Rotate key**, at the end of Settings, gives the hub a new key. The device you do it on stays signed in. All other phones, browsers, computers and agents are out until they get the new key, and so are scripts that use the old one. What they've copied stays on them, and shared documents stay shared.
+
+On a computer, this gives a new key to your home hub and to the hub on that computer. **Copy key** and **Open on your phone** have the new one from then on. In a browser on Cloudflare's address, the hub shows the new key only once, so copy it there. Your other computers ask for it in Settings, under **Your home hub**.
+
+If no device is signed in any more, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters. That one counts from then on.
 
 ### Keys
 
@@ -167,13 +202,13 @@ Choose **Set up a new one on Cloudflare** at the first start, or **Set it up** i
 - **Your own domain** works too, if it's in the same Cloudflare account: **Use a domain** in Settings. Your computers move to it by themselves, and a phone moves when you scan the new code. If the domain stops working, computers go on through the old address. Keep it renewed: whoever takes it over could trick a phone.
 - **If that hub has other data** than your computer, the app asks. Either it takes what's there and puts this computer's data in `~/.hub/set-aside`, or it combines both.
 - **The token** is in `~/.hub/cloudflare.json`, which only you can read. It can change every Worker in your Cloudflare account. Disconnecting deletes the file; take the token itself back on [Cloudflare's page](https://dash.cloudflare.com/profile/api-tokens).
-- **Whoever has the key has everything in the hub.** To lock everyone out, change `HUB_KEY` on Cloudflare, in the settings of the Worker `hub`, to at least 24 other random characters.
+- **Whoever has the key has everything in the hub.** If it got into the wrong hands, or you lost a phone, [sign everything else out](#sign-out-everywhere-else).
 
 Cloudflare's free plan holds 5 GB, with your pictures and backups.
 
 ### Or on a computer of your own
 
-This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
+This needs [Tailscale](https://tailscale.com) on that computer and on your other devices, with HTTPS certificates turned on in its admin console. Choose **Host it here for my other devices** at the first start, or turn on **Host it for my other devices** in Settings. Both show the address and the key. On a server without a screen, use `hub setup` as above, and run `loginctl enable-linger` so that the hub runs while nobody is logged in.
 
 The hub then has an address with HTTPS that only your tailnet can open. Whoever has the key can also run programs on that computer, because the key opens Settings.
 
@@ -189,6 +224,7 @@ node scripts/demo.ts .data   # example projects
 pnpm check        # types, lint and tests
 pnpm build && pnpm e2e           # a day of use in a real Chrome
 pnpm build && pnpm e2e:service   # the service; also works on Windows
+pnpm dist:service && pnpm e2e:install   # install.sh and its updates, on Linux
 pnpm build && pnpm e2e:desktop   # the real desktop app; needs a screen or xvfb-run
 pnpm cloud:dev    # the hub in Cloudflare's runtime, on this computer
 ```

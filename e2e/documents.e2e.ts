@@ -197,6 +197,75 @@ describe("documents and project pages", { timeout: 40_000 }, () => {
     expect(page.url()).toContain(`/documents/${id}`);
   });
 
+  it("shows a page that an agent wrote in HTML, and keeps it away from the hub", async () => {
+    const ask = async (method: string, params: unknown, headers: Record<string, string> = {}) =>
+      fetch(`${server.base}/mcp`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${server.key}`, "content-type": "application/json", accept: "application/json, text/event-stream", ...headers },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+      });
+    const hello = await ask("initialize", { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "test", version: "1" } });
+    const session = { "mcp-session-id": hello.headers.get("mcp-session-id") ?? "", "mcp-protocol-version": "2025-11-25" };
+    const text = `<!doctype html><html><head><title>Map</title></head><body><button onclick="this.textContent='Pressed'">Press</button>
+      <a href="https://example.com/caves">Out</a><p id="found"></p><script>
+      const attempt = async (name, run) => { let got = "refused"; try { got = String(await run()); } catch {} found.textContent += name + ":" + got + " "; };
+      (async () => {
+        await attempt("origin", () => origin);
+        await attempt("storage", () => localStorage.length);
+        await attempt("hub", () => parent.document.title);
+        await attempt("api", async () => (await fetch("/api/whoami")).status);
+        await attempt("picture", () => new Promise((yes, no) => { const image = new Image(); image.onload = () => yes("loaded"); image.onerror = no; image.src = "/icon.svg"; }));
+        await attempt("mode", () => document.compatMode);
+        parent.postMessage({ open: "https://example.com/unasked" }, "*");
+        found.textContent += "end";
+      })();
+    </script></body></html>`;
+    const made = await ask("tools/call", { name: "create_document", arguments: { title: "Cave map", format: "html", text } }, session);
+    expect(await made.text()).toContain("Cave map");
+
+    const opened: Array<string> = [];
+    await page.context().route("https://example.com/**", (route) => { opened.push(route.request().url()); return route.fulfill({ body: "outside" }); });
+    await side("Documents").click();
+    await row("Cave map").click();
+    const inside = page.frameLocator('iframe[title="Cave map"]');
+    await expect.poll(() => inside.locator("#found").textContent()).toBe("origin:null storage:refused hub:refused api:refused picture:refused mode:CSS1Compat end");
+    await inside.getByRole("button").click();
+    await inside.getByRole("button", { name: "Pressed" }).waitFor();
+    // Escape gives the keyboard back to the hub.
+    await page.keyboard.press("Escape");
+    await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true);
+    const [outside] = await Promise.all([page.waitForEvent("popup"), inside.getByRole("link", { name: "Out" }).click()]);
+    await outside.waitForURL("https://example.com/caves");
+    await outside.close();
+    expect(opened).toEqual(["https://example.com/caves"]);
+    // Opened by itself, where it would be at the hub's own address, the frame takes no page.
+    await page.goto(`${server.base}/page.html`);
+    await page.evaluate(() => window.postMessage("<h1>Taken</h1>", "*"));
+    await page.waitForTimeout(300);
+    expect(await page.locator("h1").count()).toBe(0);
+    await page.goBack();
+  });
+
+  it("edits that page, and starts another one from HTML", async () => {
+    await page.getByRole("button", { name: "Edit the HTML" }).click();
+    await page.locator(".cm-content").click();
+    await page.keyboard.press("Control+a");
+    await page.keyboard.insertText("<h1>A smaller map</h1>");
+    await page.getByRole("button", { name: "Show the page" }).click();
+    await page.frameLocator("iframe").getByRole("heading", { name: "A smaller map" }).waitFor();
+    await page.getByRole("button", { name: "Document options" }).click();
+    const [file] = await Promise.all([page.waitForEvent("download"), page.getByRole("menuitem", { name: "Download as HTML" }).click()]);
+    expect(file.suggestedFilename()).toBe("Cave map.html");
+    await side("Documents").click();
+    await page.keyboard.press("n");
+    await page.keyboard.type("By hand");
+    await page.getByRole("button", { name: "HTML", exact: true }).click();
+    await expect.poll(() => page.evaluate(() => document.activeElement?.className)).toContain("cm-content");
+    await page.keyboard.type("<p>Typed</p>");
+    await page.getByRole("button", { name: "Show the page" }).click();
+    await page.frameLocator("iframe").getByText("Typed", { exact: true }).waitFor();
+  });
+
   it("never threw an error in the browser", () => {
     expect(problems).toEqual([]);
   });

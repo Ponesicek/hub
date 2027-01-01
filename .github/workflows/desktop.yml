@@ -81,6 +81,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm dist:${{ matrix.name }}
+      # For computers without the desktop app. It's the same on all of them, so it's packed once.
+      - if: matrix.name == 'linux'
+        run: pnpm dist:service && pnpm e2e:install
       - uses: actions/upload-artifact@v7
         with:
           name: hub-${{ matrix.name }}
@@ -90,6 +93,8 @@ jobs:
             apps/desktop/release/Hub-Setup.exe
             apps/desktop/release/Hub-Setup.exe.blockmap
             apps/desktop/release/latest*.yml
+            apps/server/release/hub-server.tar.gz
+            apps/server/release/hub-server.tar.gz.sha256
 
   release:
     if: github.event_name == 'push' && github.ref_type == 'tag'
@@ -103,6 +108,8 @@ jobs:
         with:
           path: files
           merge-multiple: true
+      # With files from two folders, an artifact keeps the folders.
+      - run: find files -mindepth 2 -type f -exec mv -t files {} +
       # It stays a draft until every file is there, so no app finds half a release.
       - name: Publish the release
         working-directory: files
@@ -112,3 +119,4 @@ jobs:
         run: >
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "Hub ${GITHUB_REF_NAME#v}"
           Hub.AppImage latest-linux.yml Hub-Setup.exe Hub-Setup.exe.blockmap latest.yml
+          hub-server.tar.gz hub-server.tar.gz.sha256

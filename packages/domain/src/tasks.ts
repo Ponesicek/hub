@@ -7,9 +7,12 @@ import type { Period, Place } from "@hub/contracts/model";
 import { daysBetween, earliest, latest } from "./days.ts";
 import { noteBody, planId, plainMarkdown } from "./notes.ts";
 import { byOrder } from "./order.ts";
-import type { HubState, Rec } from "./state.ts";
+import { isCanceled, type HubState, type Rec } from "./state.ts";
 
 type Task = Rec<"task">;
+
+/** What the hub shows for a task. Canceled is a way to be over, and not a place of its own. */
+export type Status = Place | "canceled";
 
 /**
  * The big task a task is part of. Two devices can each put a task into the other's while apart. A
@@ -43,9 +46,9 @@ export const subTasks = (state: HubState, id: string): ReadonlyArray<Task> => by
 export const openSubTasks = (state: HubState, id: string): ReadonlyArray<Task> => subTasks(state, id).filter((task) => task.place !== "done");
 export const isBig = (state: HubState, id: string): boolean => subTasks(state, id).length > 0;
 
-/** How many sub-tasks are done, and how many there are. Nothing for a task without any. */
+/** How many sub-tasks are done, and how many there are. Those you canceled don't count, and nothing for a task without any other. */
 export const progressOf = (state: HubState, id: string): { readonly done: number; readonly all: number } | undefined => {
-  const subs = subTasks(state, id);
+  const subs = subTasks(state, id).filter((task) => !isCanceled(task));
   return subs.length === 0 ? undefined : { done: subs.filter((task) => task.place === "done").length, all: subs.length };
 };
 
@@ -61,9 +64,9 @@ export const placeOf = (state: HubState, task: Task): Place => {
 /** Whether both days exist, and the last one isn't before the first. */
 export const isPeriod = ({ from, until }: Period): boolean => daysBetween(from, until) >= 0;
 
-/** The sub-tasks that decide when a big task is planned. */
+/** The sub-tasks that decide when a big task is planned. What you canceled doesn't. */
 export const plannedParts = (state: HubState, id: string): ReadonlyArray<Task> =>
-  subTasks(state, id).filter(({ planned }) => planned !== null && isPeriod(planned));
+  subTasks(state, id).filter((sub) => !isCanceled(sub) && sub.planned !== null && isPeriod(sub.planned));
 
 /** When a task is planned. For a big one that's from its first planned sub-task until its last, if it has any. */
 export const plannedOf = (state: HubState, task: Task): Period | undefined => {
@@ -72,12 +75,18 @@ export const plannedOf = (state: HubState, task: Task): Period | undefined => {
   return task.planned !== null && isPeriod(task.planned) ? task.planned : undefined;
 };
 
+/** The same, with what you canceled apart from what's done. */
+export const statusOf = (state: HubState, task: Task): Status => {
+  const place = placeOf(state, task);
+  return place === "done" && isCanceled(task) ? "canceled" : place;
+};
+
 /** T3 Code works on it, or will as soon as it can. Something you do yourself is in progress too, but without this. */
 export const isHandedOver = (task: Task): boolean => task.place === "t3" && task.handoff !== null && task.handoff.status !== "failed";
 
-/** Every sub-task is done but the task isn't, and you haven't said yet that there's more to come. */
+/** Every sub-task that you didn't cancel is done but the task isn't, and you haven't said yet that there's more to come. */
 export const mayBeFinished = (state: HubState, task: Task): boolean => {
-  const subs = subTasks(state, task.id);
+  const subs = subTasks(state, task.id).filter((sub) => !isCanceled(sub));
   return subs.length > 0 && task.place !== "done" && subs.every((sub) => sub.place === "done" && (sub.doneAt ?? 0) >= (task.keptAt ?? 0));
 };
 

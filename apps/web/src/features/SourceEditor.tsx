@@ -1,9 +1,11 @@
 import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands";
+import { html } from "@codemirror/lang-html";
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown";
 import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { Annotation, Compartment, EditorState, RangeSetBuilder, type Extension } from "@codemirror/state";
 import { Decoration, EditorView, keymap, placeholder, ViewPlugin, WidgetType, type DecorationSet, type ViewUpdate } from "@codemirror/view";
 import { taskLine } from "@hub/domain/notes";
+import { isCanceled } from "@hub/domain/state";
 import type { TaskRec } from "@hub/domain/views";
 import { tags } from "@lezer/highlight";
 import { useEffect, useRef } from "react";
@@ -27,7 +29,7 @@ const highlight = HighlightStyle.define([
   { tag: [tags.link, tags.url], color: "var(--accent-text)" },
   { tag: tags.monospace, fontFamily: "ui-monospace, monospace", fontSize: "0.92em" },
   { tag: tags.quote, color: "var(--fg-3)" },
-  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator], color: "var(--fg-4)", fontWeight: "400" },
+  { tag: [tags.processingInstruction, tags.meta, tags.contentSeparator, tags.angleBracket, tags.comment], color: "var(--fg-4)", fontWeight: "400" },
 ]);
 
 class CheckboxWidget extends WidgetType {
@@ -44,7 +46,7 @@ class CheckboxWidget extends WidgetType {
   toDOM() {
     const box = document.createElement("input");
     box.type = "checkbox";
-    box.checked = this.task?.place === "done";
+    box.checked = this.task?.place === "done" && !isCanceled(this.task);
     box.disabled = this.task === undefined;
     box.setAttribute("aria-label", `Done: ${this.task?.title ?? "deleted task"}`);
     box.addEventListener("mousedown", (event) => event.preventDefault());
@@ -109,7 +111,7 @@ const taskLines = (tasks: ReadonlyMap<string, TaskRec>, handlers: { readonly cur
           mark,
           line.to,
           Decoration.replace({
-            widget: new OpenWidget(task === undefined ? "Deleted" : placeNames[task.place], () => task !== undefined && handlers.current.onOpen(id)),
+            widget: new OpenWidget(task === undefined ? "Deleted" : placeNames[isCanceled(task) ? "canceled" : task.place], () => task !== undefined && handlers.current.onOpen(id)),
           }),
         );
       }
@@ -151,14 +153,14 @@ const lineToTask = (handlers: { readonly current: Handlers }) => (view: EditorVi
   return true;
 };
 
-/** The document's Markdown as it is saved, for when you'd rather see it, or the page editor gets in your way. */
-export const SourceEditor = ({ value, label, onChange, onTask, onToggle, onOpen }: EditorProps) => {
+/** The document's Markdown as it is saved, for when you'd rather see it, or the page editor gets in your way. HTML is always written here. */
+export const SourceEditor = ({ value, label, format, onChange, onTask, onToggle, onOpen }: EditorProps) => {
   const parent = useRef<HTMLDivElement>(null);
   const editor = useRef<EditorView>(null);
   const tasksPart = useRef(new Compartment());
   const tasks = useHubState().task;
   const handlers = useRef<Handlers & Pick<EditorProps, "onChange">>({ onTask, onToggle, onOpen, onChange });
-  const initial = useRef({ value, tasks, label });
+  const initial = useRef({ value, tasks, label, isHtml: format === "html" });
 
   useEffect(() => {
     handlers.current = { onTask, onToggle, onOpen, onChange };
@@ -167,6 +169,7 @@ export const SourceEditor = ({ value, label, onChange, onTask, onToggle, onOpen 
   useEffect(() => {
     if (parent.current === null) return undefined;
     const part = tasksPart.current;
+    const { isHtml } = initial.current;
     const view = new EditorView({
       parent: parent.current,
       state: EditorState.create({
@@ -174,17 +177,17 @@ export const SourceEditor = ({ value, label, onChange, onTask, onToggle, onOpen 
         extensions: [
           history(),
           keymap.of([
-            { key: "Mod-Enter", run: lineToTask(handlers) },
+            ...(isHtml ? [] : [{ key: "Mod-Enter", run: lineToTask(handlers) }]),
             ...defaultKeymap,
             ...historyKeymap,
             indentWithTab,
           ]),
-          markdown({ base: markdownLanguage }),
+          isHtml ? html() : markdown({ base: markdownLanguage }),
           syntaxHighlighting(highlight),
           EditorView.lineWrapping,
-          EditorView.contentAttributes.of({ "aria-label": initial.current.label, spellcheck: "true" }),
-          placeholder("Write something. Ctrl Enter turns a line into a task…"),
-          part.of(taskLines(initial.current.tasks, handlers)),
+          EditorView.contentAttributes.of({ "aria-label": initial.current.label, spellcheck: String(!isHtml) }),
+          placeholder(isHtml ? "Paste or write a whole page, with its styles and scripts in it…" : "Write something. Ctrl Enter turns a line into a task…"),
+          part.of(isHtml ? [] : taskLines(initial.current.tasks, handlers)),
           EditorView.updateListener.of((update) => {
             if (update.docChanged && !update.transactions.some((item) => item.annotation(external) === true)) {
               handlers.current.onChange(update.state.doc.toString());
@@ -213,6 +216,7 @@ export const SourceEditor = ({ value, label, onChange, onTask, onToggle, onOpen 
   }, [value]);
 
   useEffect(() => {
+    if (initial.current.isHtml) return;
     editor.current?.dispatch({ effects: tasksPart.current.reconfigure(taskLines(tasks, handlers)) });
   }, [tasks]);
 

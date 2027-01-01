@@ -109,6 +109,11 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     expect(await call("Pull", { since: 0, withHistory: false })).toContain("From an agent");
   });
 
+  it("has the frame for HTML documents there too", async () => {
+    const frame = await fetch(`${cloudflare.origin}/page.html`);
+    expect(await frame.text()).toContain("default-src 'none'; script-src 'unsafe-inline'");
+  });
+
   it("puts it there again without losing the key or the data", async () => {
     await page.goto(`${hub.base}/settings`);
     await page.getByText("This computer puts new versions there by itself.").waitFor();
@@ -199,6 +204,57 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     await expect.poll(() => cloudflare.domains.size, { timeout: 15_000 }).toBe(0);
     await page.reload();
     await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
+  });
+
+  it("signs out everyone else there, from the computer and from a phone", async () => {
+    const openOnline = async (key: string) => {
+      const opened = await (await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" })).newPage();
+      opened.setDefaultTimeout(8000);
+      await opened.goto(`${cloudflare.origin}/#key=${encodeURIComponent(key)}`);
+      await opened.getByRole("heading", { level: 1, name: "Today" }).waitFor();
+      return opened;
+    };
+    const first = saved().key;
+    const lost = await openOnline(first);
+    await choose("Rotate key");
+    await choose("Sign them out");
+    await page.getByRole("heading", { name: "Every other device is signed out" }).waitFor();
+    await page.getByRole("dialog").getByText(cloudflare.origin).waitFor();
+    await choose("Done");
+    expect(saved().key).not.toBe(first);
+    expect((await fetch(`${cloudflare.origin}/api/whoami`, { headers: { authorization: `Bearer ${first}` } })).status).toBe(401);
+    expect(await call("Pull", { since: 0, withHistory: false })).toContain("rom the computer");
+    await lost.reload();
+    await lost.getByLabel("Key").waitFor();
+    await lost.context().close();
+
+    // The hub there can't show its key, so the phone that makes a new one has to.
+    const phone = await openOnline(saved().key);
+    await phone.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await phone.goto(`${cloudflare.origin}/settings`);
+    await phone.getByRole("button", { name: "Rotate key" }).click();
+    await phone.getByRole("button", { name: "Sign them out" }).click();
+    await phone.getByText("the hub won’t show it later").waitFor();
+    await phone.getByRole("button", { name: "Copy key" }).click();
+    await phone.getByRole("button", { name: "Copied" }).waitFor();
+    const key = await phone.evaluate(() => navigator.clipboard.readText());
+    await phone.reload();
+    await phone.getByRole("button", { name: "Rotate key" }).waitFor();
+    await phone.context().close();
+
+    // The computer finds out on its next round, and keeps its token for Cloudflare meanwhile.
+    await hub.stop();
+    hub = await start();
+    await page.reload();
+    await choose("Enter the new key");
+    await page.getByLabel("Key", { exact: true }).fill(first);
+    await choose("Connect");
+    await page.getByRole("alert").getByText("Your hub didn't accept this key.").waitFor();
+    await page.getByLabel("Key", { exact: true }).fill(key);
+    await choose("Connect");
+    await page.getByText("Up to date", { exact: true }).waitFor();
+    expect(saved()).toMatchObject({ key, url: cloudflare.origin });
+    await page.getByText("This computer puts new versions there by itself.").waitFor();
   });
 
   // The worker there is this one under an old number. A real 0.3.4 was tried by hand.

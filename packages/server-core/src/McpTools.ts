@@ -1,5 +1,5 @@
 /** What an agent can do with the hub: the tools' names, what goes in and what comes out. */
-import { Day, Note, Period, Priority, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
+import { Day, Note, NoteFormat, Period, Priority, Project, ProjectStatus, PullRequest, Task } from "@hub/contracts/model";
 import { ServerProblem } from "@hub/contracts/rpc";
 import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
@@ -13,7 +13,7 @@ const maybe = Schema.optionalKey;
 const about = <S extends Schema.Top>(schema: S, description: string): S["Rebuild"] => schema.annotate({ description });
 
 /** The model calls it `t3`, from when only T3 Code could be working on something. */
-export const places = ["inbox", "next", "today", "in_progress", "done"] as const;
+export const places = ["inbox", "next", "today", "in_progress", "done", "canceled"] as const;
 const Place = Schema.Literals(places);
 
 // ---- What comes out -----------------------------------------------------------------------------
@@ -48,6 +48,7 @@ const TaskInFull = Schema.Struct({
   thread: maybe(Schema.String),
   addedOn: Schema.String,
   doneOn: maybe(Schema.String),
+  canceledOn: maybe(Schema.String),
 });
 
 const projectFields = {
@@ -69,11 +70,11 @@ const ProjectInFull = Schema.Struct({
   labels: Schema.Array(Schema.Struct({ name: Schema.String, date: maybe(Schema.String), done: Schema.Int, all: Schema.Int })),
   /** The document that is the project's own page. */
   page: Schema.Struct({ id: Schema.String, text: Schema.String }),
-  documents: Schema.Array(Schema.Struct({ ...Named.fields, inside: maybe(Schema.String) })),
+  documents: Schema.Array(Schema.Struct({ ...Named.fields, format: NoteFormat, inside: maybe(Schema.String) })),
   recent: Schema.Array(Schema.Struct({ on: Schema.String, what: Schema.String })),
 });
 
-const DocumentLine = Schema.Struct({ ...Named.fields, project: maybe(Schema.String), version: Schema.NullOr(Schema.String) });
+const DocumentLine = Schema.Struct({ ...Named.fields, format: NoteFormat, project: maybe(Schema.String), version: Schema.NullOr(Schema.String) });
 
 // ---- What goes in -------------------------------------------------------------------------------
 
@@ -122,7 +123,7 @@ export const tools = Toolkit.make(
   ),
   reads(
     Tool.make("list_tasks", {
-      description: "Tasks in the user's order, or in a project the order its Next list is sorted by. Without a place, every task that isn't done. Finished ones come last done first.",
+      description: "Tasks in the user's order, or in a project the order its Next list is sorted by. Without a place, every task that's still open. Finished and canceled ones come with the latest first.",
       parameters: Schema.Struct({
         project: maybe(ProjectRef),
         place: maybe(Place),
@@ -172,7 +173,7 @@ export const tools = Toolkit.make(
   ),
   replaces(
     Tool.make("update_task", {
-      description: "Changes what you name and leaves the rest. Lists such as links and labels are replaced as a whole. To finish or start a task, use move_task.",
+      description: "Changes what you name and leaves the rest. Lists such as links and labels are replaced as a whole. To start, finish or cancel a task, use move_task.",
       parameters: Schema.Struct({
         id: TaskRef,
         title: maybe(Title),
@@ -199,10 +200,10 @@ export const tools = Toolkit.make(
   adds(
     Tool.make("move_task", {
       description:
-        "Moves a task: next (waiting), today (the few the user chose for today), in_progress (someone works on it now) or done. Finishing a big task finishes its sub-tasks. Moving a finished task reopens it.",
+        "Moves a task: next (waiting), today (the few the user chose for today), in_progress (someone works on it now), done or canceled (nobody will do it). Finishing or canceling a big task does the same to its open sub-tasks. Moving a finished or canceled task reopens it.",
       parameters: Schema.Struct({
         id: TaskRef,
-        place: Schema.Literals(["next", "today", "in_progress", "done"]),
+        place: Schema.Literals(["next", "today", "in_progress", "done", "canceled"]),
         swapWith: maybe(about(Schema.String, "When Today is full: the id of the task there that goes back to Next. Ask the user which.")),
       }),
       success: TaskLine,
@@ -211,7 +212,7 @@ export const tools = Toolkit.make(
   ),
   replaces(
     Tool.make("delete_task", {
-      description: "Puts a task and its sub-tasks in the bin. The user can bring them back from there for 30 days. For finished work use move_task.",
+      description: "Puts a task and its sub-tasks in the bin. The user can bring them back from there for 30 days. For work that's finished or that nobody will do, use move_task.",
       parameters: Schema.Struct({ id: TaskRef }),
       success: Schema.Struct({ deleted: Schema.Array(Schema.String) }),
       failure,
@@ -235,7 +236,7 @@ export const tools = Toolkit.make(
   ),
   reads(
     Tool.make("get_document", {
-      description: "A document's text as Markdown, and its version, which update_document asks for.",
+      description: "A document's text, as Markdown or HTML, and its version, which update_document asks for.",
       parameters: Schema.Struct({ id: about(Schema.String, "Its id. A project's own page is home:<project id>, a task's plan plan:<task id>.") }),
       success: Schema.Struct({
         ...DocumentLine.fields,
@@ -248,10 +249,14 @@ export const tools = Toolkit.make(
   ),
   adds(
     Tool.make("create_document", {
-      description: "Adds a document: in a project, inside another document, or outside every project.",
+      description: "Adds a document: in a project, inside another document, or outside every project. Write Markdown for anything the user will read or edit as text. Write HTML for what needs a layout, a drawing or something to try out, such as a mockup, a diagram, a chart or a report.",
       parameters: Schema.Struct({
         title: Note.fields.title.check(filled),
-        text: about(Schema.String.check(Schema.isMaxLength(1_000_000)), "Markdown, without the title."),
+        format: maybe(about(NoteFormat, "markdown if you leave it out. It can't be changed later.")),
+        text: about(
+          Schema.String.check(Schema.isMaxLength(1_000_000)),
+          "Markdown, without the title. Or, with format html, a whole page in one file. Its scripts run, but it can't load anything or send anything: put styles, scripts and data in it, and pictures as SVG or data: addresses. The user may have a light or a dark theme, and may open it on a phone.",
+        ),
         project: maybe(ProjectRef),
         inside: maybe(about(Schema.String, "The id of the document it becomes a page of. It then goes in that one's project.")),
       }),
@@ -261,7 +266,7 @@ export const tools = Toolkit.make(
   ),
   adds(
     Tool.make("update_document", {
-      description: "Changes a document's title, or its text: append adds to the end, text replaces all of it. The older text stays in the document's history.",
+      description: "Changes a document's title, or its text: append adds to the end, which only works for Markdown, and text replaces all of it. The older text stays in the document's history.",
       parameters: Schema.Struct({
         id: about(Schema.String, "Its id. A project's own page is home:<project id>, a task's plan plan:<task id>."),
         title: maybe(Note.fields.title.check(filled)),
@@ -269,7 +274,7 @@ export const tools = Toolkit.make(
         text: maybe(
           about(
             Schema.String.check(Schema.isMaxLength(1_000_000)),
-            "All of the new text. Keep the ^id at the end of a checkbox and [[links]] as they are: they connect it to tasks and documents.",
+            "All of the new text, in the format the document has. In Markdown, keep the ^id at the end of a checkbox and [[links]] as they are: they connect it to tasks and documents.",
           ),
         ),
         version: maybe(about(Schema.String, "With text: the version you started from, from get_document.")),
@@ -282,6 +287,6 @@ export const tools = Toolkit.make(
 
 export const instructions = `The Hub is where the user keeps the tasks and documents for all their projects.
 
-A task is in one place: the Inbox (no project yet), Next (waiting, in order), Today (the few the user chose for today), in progress, or done. A task with sub-tasks is a big one, and its details are its plan. Documents are Markdown.
+A task is in one place: the Inbox (no project yet), Next (waiting, in order), Today (the few the user chose for today), in progress, done, or canceled. A task with sub-tasks is a big one, and its details are its plan. Documents are Markdown, or HTML for what has to be seen and not only read.
 
-Most tools want an id: get it from list_tasks, search or get_project. Move a task to in_progress when you start on it and to done only when it's really finished. Today is the user's own choice, so put something there only when they ask.`;
+Most tools want an id: get it from list_tasks, search or get_project. Move a task to in_progress when you start on it and to done only when it's really finished. Cancel one only when the user decided against it. Today is the user's own choice, so put something there only when they ask.`;

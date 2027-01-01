@@ -1,4 +1,4 @@
-import { kinds, type Kind, type Period } from "@hub/contracts/model";
+import { kinds, type Kind, type NoteFormat, type Period } from "@hub/contracts/model";
 import { openProjects } from "@hub/domain/capture";
 import { dayOf } from "@hub/domain/days";
 import { newId } from "@hub/domain/ids";
@@ -7,8 +7,8 @@ import { documentsOf, homeId, isHome, isOwned, isPlan, nameOf, noteBody, noteVer
 import { isFromThread, readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { sortOf, sortTasks } from "@hub/domain/sorts";
-import type { HubState, Rec } from "@hub/domain/state";
-import { bigOf, isBig, isPeriod, openSubTasks, placeOf, plannedOf, plannedParts, planOf, progressOf, subTasks } from "@hub/domain/tasks";
+import { isCanceled, type HubState, type Rec } from "@hub/domain/state";
+import { bigOf, isBig, isPeriod, openSubTasks, placeOf, plannedOf, plannedParts, planOf, progressOf, statusOf, subTasks, type Status } from "@hub/domain/tasks";
 import { activityOf, freeColor, inboxView, search, taskAttachments, visibleProjects } from "@hub/domain/views";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
@@ -74,6 +74,7 @@ interface Document {
   readonly id: string;
   readonly title: string;
   readonly projectId: string | null;
+  readonly format: NoteFormat;
   /** What's there now. A plan that nobody wrote yet is what the task's details say. */
   readonly text: string;
 }
@@ -90,20 +91,20 @@ const documentIn = (state: HubState, id: string): Document => {
   const note = state.note.get(id);
   if (isPlan(id)) {
     const task = taskIn(state, id.slice(planId("").length));
-    return { id, title: task.title, projectId: task.projectId, text: planOf(state, task) };
+    return { id, title: task.title, projectId: task.projectId, format: "markdown", text: planOf(state, task) };
   }
   if (isHome(id)) {
     const project = projectIn(state, id.slice(homeId("").length));
-    return { id: homeId(project.id), title: project.name, projectId: project.id, text: noteBody(state, homeId(project.id)) };
+    return { id: homeId(project.id), title: project.name, projectId: project.id, format: "markdown", text: noteBody(state, homeId(project.id)) };
   }
   if (note === undefined) return refuse(`There's no document with the id "${id}". Find it with search or get_project.`);
   if (note.deletedAt !== null) return refuse(`"${titleOf(note)}" is in the bin. The user can bring it back in the hub.`);
-  return { id, title: titleOf(note), projectId: note.projectId, text: noteBody(state, id) };
+  return { id, title: titleOf(note), projectId: note.projectId, format: note.format, text: noteBody(state, id) };
 };
 
 // ---- What the agent sees ------------------------------------------------------------------------
 
-const placeName = (place: Task["place"]): (typeof places)[number] => (place === "t3" ? "in_progress" : place);
+const placeName = (place: Status): (typeof places)[number] => (place === "t3" ? "in_progress" : place);
 
 const projectName = (state: HubState, projectId: string | null): { readonly project?: string } => {
   const name = projectId === null ? undefined : state.project.get(projectId)?.name;
@@ -119,7 +120,7 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
   return {
     id: task.id,
     title: task.title,
-    place: placeName(placeOf(state, task)),
+    place: placeName(statusOf(state, task)),
     ...projectName(state, task.projectId),
     ...(big === undefined ? {} : { partOf: { id: big.id, title: big.title } }),
     ...(labels.length === 0 ? {} : { labels }),
@@ -144,7 +145,7 @@ const taskInFull = (state: HubState, task: Task) => ({
   pictures: taskAttachments(state, task.id).length,
   ...(task.handoff?.threadUrl == null ? {} : { thread: task.handoff.threadUrl }),
   addedOn: dayOf(task.createdAt),
-  ...(task.doneAt === null ? {} : { doneOn: dayOf(task.doneAt) }),
+  ...(task.doneAt === null ? {} : { [isCanceled(task) ? "canceledOn" : "doneOn"]: dayOf(task.doneAt) }),
 });
 
 const projectLine = (state: HubState, project: Project) => {
@@ -161,8 +162,8 @@ const projectLine = (state: HubState, project: Project) => {
 };
 
 const projectInFull = (state: HubState, project: Project) => {
-  const flat = (nodes: ReadonlyArray<DocumentNode>, inside?: string): ReadonlyArray<{ readonly id: string; readonly title: string; readonly inside?: string }> =>
-    nodes.flatMap(({ note, pages }) => [{ id: note.id, title: titleOf(note), ...(inside === undefined ? {} : { inside }) }, ...flat(pages, note.id)]);
+  const flat = (nodes: ReadonlyArray<DocumentNode>, inside?: string): ReadonlyArray<{ readonly id: string; readonly title: string; readonly format: NoteFormat; readonly inside?: string }> =>
+    nodes.flatMap(({ note, pages }) => [{ id: note.id, title: titleOf(note), format: note.format, ...(inside === undefined ? {} : { inside }) }, ...flat(pages, note.id)]);
   return {
     ...projectLine(state, project),
     finishedWhen: project.finishedWhen,
@@ -179,9 +180,10 @@ const projectInFull = (state: HubState, project: Project) => {
   };
 };
 
-const documentLine = (state: HubState, { id, title, projectId }: Document) => ({
+const documentLine = (state: HubState, { id, title, projectId, format }: Document) => ({
   id,
   title,
+  format,
   ...projectName(state, projectId),
   version: noteVersions(state, id)[0]?.id ?? null,
 });
@@ -198,16 +200,17 @@ const listTasks = (
     (label === undefined || labelsOf(state, task).some((item) => item.name.toLowerCase() === label.trim().toLowerCase()));
   if (place === "today") return Rules.todayTasks(state).filter(fits);
   if (place === "inbox") return inboxView(state, today).tasks.filter(fits);
-  const found = Rules.liveTasks(state).filter((task) => fits(task) && (place === undefined ? placeOf(state, task) !== "done" : placeName(placeOf(state, task)) === place));
-  return place === "done" ? [...found].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : projectId === undefined ? found : sortTasks(state, found, sortOf(state, projectId));
+  const found = Rules.liveTasks(state).filter((task) => fits(task) && (place === undefined ? placeOf(state, task) !== "done" : placeName(statusOf(state, task)) === place));
+  return place === "done" || place === "canceled" ? [...found].sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0)) : projectId === undefined ? found : sortTasks(state, found, sortOf(state, projectId));
 };
 
 // ---- What the agent changes ---------------------------------------------------------------------
 
 /** The same rules as in the interface. Where that would ask something, this says what to decide. */
-const moveTask = (state: HubState, now: number, id: string, place: "next" | "today" | "in_progress" | "done", swapWith: string | undefined): Rules.Changes => {
+const moveTask = (state: HubState, now: number, id: string, place: "next" | "today" | "in_progress" | "done" | "canceled", swapWith: string | undefined): Rules.Changes => {
   const task = taskIn(state, id);
-  if (place === "done") return task.place === "done" ? [] : Rules.complete(state, id, now);
+  if (place === "done") return task.place === "done" && !isCanceled(task) ? [] : Rules.complete(state, id, now);
+  if (place === "canceled") return isCanceled(task) ? [] : Rules.cancel(state, id, now);
   if (task.projectId === null) return refuse("This task is in the Inbox. Give it a project with update_task first; it then goes to Next.");
   if (place === "next") return task.place === "next" ? [] : Rules.putBack(state, id);
   if (place === "in_progress") return task.place === "t3" ? [] : Rules.start(state, id);
@@ -311,7 +314,7 @@ const handlers = tools.toLayer(
               id,
               title,
               ...(kind === "project" ? {} : projectName(state, projectId)),
-              ...(task === undefined ? {} : { place: placeName(placeOf(state, task)) }),
+              ...(task === undefined ? {} : { place: placeName(statusOf(state, task)) }),
             };
           }),
         })),
@@ -416,7 +419,7 @@ const handlers = tools.toLayer(
             ...(others.length === 0 ? {} : { otherVersions: others.map((version) => ({ version: version.id, text: version.body })) }),
           };
         }),
-      create_document: ({ title, text, project, inside }) => {
+      create_document: ({ title, format = "markdown", text, project, inside }) => {
         const id = newId();
         return changeDocument(id, (state, now) => {
           const parent = inside === undefined ? undefined : state.note.get(documentIn(state, inside).id);
@@ -424,13 +427,14 @@ const handlers = tools.toLayer(
           const named = project === undefined ? undefined : projectIn(state, project).id;
           if (parent !== undefined && named !== undefined && named !== parent.projectId) return refuse("A page is in the project of the document around it. Leave out project.");
           const projectId = parent === undefined ? (named ?? null) : parent.projectId;
-          return Rules.createNote(projectId, title.trim(), text, AUTHOR, now, id, { parentId: parent?.id ?? null });
+          return Rules.createNote(projectId, title.trim(), text, AUTHOR, now, id, { parentId: parent?.id ?? null, format });
         });
       },
       update_document: ({ id, title, text, append, version }) =>
         changeDocument(id, (state, now) => {
           const document = documentIn(state, id);
           if (text !== undefined && append !== undefined) return refuse("Give either text or append.");
+          if (append !== undefined && document.format === "html") return refuse("This document is an HTML page, and nothing goes after its end. Read it with get_document and give all of it in text.");
           if (title !== undefined && isOwned(document.id)) return refuse("This page goes by the name of its project or task. Change it there.");
           const current = noteVersions(state, document.id)[0]?.id;
           if (text !== undefined && version !== current) {

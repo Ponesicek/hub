@@ -2,9 +2,13 @@ import { SESSION_COOKIE } from "@hub/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
+import type * as PlatformError from "effect/PlatformError";
 import * as Redacted from "effect/Redacted";
 import type { HttpServerRequest } from "effect/http/HttpServerRequest";
+import type { SqlError } from "effect/sql/SqlError";
 
+import { Records } from "./Records.ts";
 import { Server } from "./Server.ts";
 
 const encoder = new TextEncoder();
@@ -69,6 +73,10 @@ const hostOf = (origin: string): string | undefined => (URL.canParse(origin) ? n
 export class Auth extends Context.Service<
   Auth,
   {
+    /** The key that counts now. */
+    readonly key: Effect.Effect<string>;
+    /** From now on only this key counts, and every cookie and token from before is worth nothing. */
+    readonly replaceKey: (key: string) => Effect.Effect<void, PlatformError.PlatformError | SqlError>;
     readonly isKey: (key: string) => Effect.Effect<boolean>;
     readonly sessionCookie: Effect.Effect<string>;
     readonly isAllowed: (credentials: Credentials) => Effect.Effect<boolean>;
@@ -78,29 +86,64 @@ export class Auth extends Context.Service<
   }
 >()("@hub/server-core/Auth") {}
 
+/** A key that took the place of the host's, for a host that can't change its own. */
+const REPLACEMENT = "auth.key";
+interface Replacement {
+  readonly key: string;
+  /** Which key of the host it replaced. Another one there was set later, by whoever has the host, so that one counts. */
+  readonly instead: string;
+}
+
 const make = Effect.gen(function* () {
   const server = yield* Server;
-  const digest = (text: string) =>
-    Effect.promise(() => signWith(Redacted.value(server.accessKey), text));
-  const session = yield* digest("hub-session-v1");
-  const keyDigest = yield* digest(Redacted.value(server.accessKey));
+  const records = yield* Records;
+
+  const prepare = async (key: string) => ({ key, session: await signWith(key, "hub-session-v1"), keyDigest: await signWith(key, key) });
+  const given = Redacted.value(server.accessKey);
+  const instead = yield* Effect.promise(() => signWith(given, "hub-key-v1"));
+  const startKey = Effect.gen(function* () {
+    if (server.saveKey !== undefined) return given;
+    const saved = Option.getOrElse(yield* records.getMeta(REPLACEMENT), () => "");
+    if (saved === "") return given;
+    const replacement = JSON.parse(saved) as Replacement;
+    if (replacement.instead === instead) return replacement.key;
+    yield* records.setMeta(REPLACEMENT, "");
+    return given;
+  });
+  const firstKey = yield* startKey;
+  let current = yield* Effect.promise(() => prepare(firstKey));
+
+  const digest = (text: string) => Effect.promise(() => signWith(current.key, text));
+  const replaceKey = Effect.fn("Auth.replaceKey")(function* (key: string) {
+    const next = yield* Effect.promise(() => prepare(key));
+    yield* server.saveKey === undefined ? records.setMeta(REPLACEMENT, JSON.stringify({ key, instead } satisfies Replacement)) : server.saveKey(key);
+    current = next;
+  }, Effect.uninterruptible);
 
   // Comparing digests hides the key's length too.
-  const isKey = (key: string) => Effect.map(digest(key), (value) => sameText(value, keyDigest));
+  const isKey = (key: string) => Effect.map(digest(key), (value) => sameText(value, current.keyDigest));
 
   const isAllowed = Effect.fnUntraced(function* (credentials: Credentials) {
     const bearer = credentials.authorization?.startsWith("Bearer ")
       ? credentials.authorization.slice("Bearer ".length)
       : undefined;
     if (bearer !== undefined) return yield* isKey(bearer);
-    if (credentials.cookie === undefined || !sameText(credentials.cookie, session)) return false;
+    if (credentials.cookie === undefined || !sameText(credentials.cookie, current.session)) return false;
     // Browsers attach the cookie by themselves, so another site's page must not be able to use it.
     return credentials.origin === undefined
       ? credentials.method === "GET" || credentials.method === "HEAD"
       : hostOf(credentials.origin) === credentials.host;
   });
 
-  return Auth.of({ isKey, sessionCookie: Effect.succeed(session), isAllowed, isRequestAllowed: (request) => isAllowed(credentialsOf(request)), digest });
+  return Auth.of({
+    key: Effect.sync(() => current.key),
+    replaceKey,
+    isKey,
+    sessionCookie: Effect.sync(() => current.session),
+    isAllowed,
+    isRequestAllowed: (request) => isAllowed(credentialsOf(request)),
+    digest,
+  });
 });
 
 export const layer = Layer.effect(Auth, make);

@@ -1,5 +1,6 @@
 import { documentsOf, pagesInside, pathTo, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
+import type { HubState } from "@hub/domain/state";
 import { visibleProjects } from "@hub/domain/views";
 import { Check, FileText, FileX, Plus } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -11,6 +12,7 @@ import { Command, CommandDialog, CommandEmpty, CommandInput, CommandItem, Comman
 
 import { setDocuments } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { sayDone, sayProblem } from "../ui/toast.ts";
 import { asUrl } from "./ProjectSettings.tsx";
 
@@ -67,8 +69,7 @@ export const PickDialog = ({ title, placeholder, picks, create, onClose }: PickD
 };
 
 /** Every document as something to choose, with where it is. */
-const useDocumentPicks = (run: (noteId: string) => void, except: ReadonlySet<string>): ReadonlyArray<Pick> => {
-  const state = useHubState();
+const documentPicks = (state: HubState, run: (noteId: string) => void, except: ReadonlySet<string>): ReadonlyArray<Pick> => {
   return [...documentsOf(state).byId.values()]
     .filter(({ note }) => !except.has(note.id))
     .sort((a, b) => b.editedAt - a.editedAt)
@@ -79,7 +80,8 @@ const useDocumentPicks = (run: (noteId: string) => void, except: ReadonlySet<str
 };
 
 export const MoveDocumentDialog = ({ noteId, onClose }: { readonly noteId: string; readonly onClose: () => void }) => {
-  const state = useHubState();
+  const projectId = useHubState().note.get(noteId)?.projectId;
+  const state = useShownState(projectId);
   const note = state.note.get(noteId);
   const move = (to: Parameters<typeof Rules.moveNote>[2], name: string) => {
     if (note === undefined) return;
@@ -87,7 +89,7 @@ export const MoveDocumentDialog = ({ noteId, onClose }: { readonly noteId: strin
     sayDone(`Moved to ${name}`);
   };
   const own = new Set([noteId, ...pagesInside(state, noteId).map((page) => page.id)]);
-  const documents = useDocumentPicks((parentId) => move({ parentId }, titleOf(state.note.get(parentId) ?? { title: "" })), own);
+  const documents = documentPicks(state, (parentId) => move({ parentId }, titleOf(state.note.get(parentId) ?? { title: "" })), own);
   const picks: ReadonlyArray<Pick> = [
     { id: "none", title: "No project", icon: <FileX />, run: () => move({ projectId: null }, "Documents") },
     ...visibleProjects(state)
@@ -99,9 +101,10 @@ export const MoveDocumentDialog = ({ noteId, onClose }: { readonly noteId: strin
 };
 
 export const AddDocumentDialog = ({ taskId, onClose }: { readonly taskId: string; readonly onClose: () => void }) => {
-  const state = useHubState();
+  const projectId = useHubState().task.get(taskId)?.projectId;
+  const state = useShownState(projectId);
   const task = state.task.get(taskId);
-  const picks = useDocumentPicks((id) => task !== undefined && setDocuments(task, [...task.documentIds, id]), new Set([...(task?.documentIds ?? []), task?.noteId ?? ""]));
+  const picks = documentPicks(state, (id) => task !== undefined && setDocuments(task, [...task.documentIds, id]), new Set([...(task?.documentIds ?? []), task?.noteId ?? ""]));
   return <PickDialog title="Add a document to the task" placeholder="Find a document…" picks={picks} onClose={onClose} />;
 };
 

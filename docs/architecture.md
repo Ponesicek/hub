@@ -75,6 +75,7 @@ Under Wayland a program has to ask the desktop for a shortcut, through the Globa
 - An update is installed only when you ask. Installing on every quit would end the background hub on Windows until the next login.
 - The updater starts the new version before the old one has closed. So `main.ts` closes the app's side first, and on Windows the service too, whose files couldn't be replaced, and `Updates.quit` gives up the lock that allows only one app.
 - The background hub isn't updated by itself. The new app replaces it when it starts, as above.
+- A hub from `install.sh` has no app, so it updates itself (`SelfUpdate.ts`). It follows the home hub's version (`Sync.homeVersions`): an older one would drop new fields, and a newer one couldn't sync. Each version has a folder in `~/.local/share/hub/versions`, and `current` leads to the one that's used. The service downloads the new one, waits until no task is being started, and runs `hub update`, which ends it. If the new one doesn't start, that goes back, and `skipped` keeps the service from trying it again.
 - The file names have no version in them. An AppImage then keeps its path, which the background service and starting at login point to.
 - Only an AppImage or an installed Windows app can update. A checkout says so in Settings.
 
@@ -100,16 +101,26 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 - A page inside a document has its `parentId`. Two devices can each move a page into the other's; `parentOf` (`domain/notes.ts`) then breaks the circle at the same place everywhere.
 - A project's own page is the document `home:<project id>`, so that two devices can't each start one. It's in no list.
 - A document with `template` set is a text to start others from.
+- Its `format` says whether the text is Markdown or a whole HTML page. It's chosen when the document is made, because nothing turns one into the other. HTML has none of the hub's own marks in it, so use `plainText` and not `plainMarkdown` for a text that could be either.
 
 **Big tasks.** A task with a `parentId` is part of that task, and a task with parts is a big one. Nothing else marks it, so it stops being one when its last part leaves. There is one level. `domain/tasks.ts` answers every question about them, also when two devices put two tasks into each other.
 
 - Ask `placeOf` where a big task is, not its `place`: it's wherever its parts are furthest. Today and the counts hold the parts, never the big task.
 - Its plan is the document `plan:<task id>`, which starts from the task's details and replaces them. A line of it that becomes a task becomes a part.
-- Finishing, deleting or moving it to another project does the same to its parts. When the last part is done the hub only asks; "Not yet" is saved in `keptAt`.
+- Finishing, canceling, deleting or moving it to another project does the same to its parts. When the last part is done the hub only asks; "Not yet" is saved in `keptAt`.
+
+**Canceled tasks.** A canceled task has the place `done`, and a `canceledAt` that equals its `doneAt`. A place of its own would be a new value, which versions before 9 refuse; they show it as done instead. It also means that everything that asks whether a task is still open needs nothing extra. Ask `isCanceled` (`domain/state.ts`) or `statusOf` where the difference matters: it's no work that was done, so history, labels and big tasks don't count it.
 
 **Planned days** are `planned` on a task, one field with both days, so that two devices can't make a period that ends before it starts. Ask `plannedOf` (`domain/tasks.ts`): a big task goes by its planned sub-tasks, and its own days only count while it has none. `planTask` moves all of them. `date` is something else, a reminder, which goes away when the task moves to Today.
 
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.
+
+**Profiles** are a choice of projects to look at together. Their names are in the settings, and a project keeps the ids of its own in `profileIds`. They aren't a kind of record, because older versions would refuse one.
+
+- Which profile you see is a choice of the device (`profile.ts` in `apps/web`), and isn't synced.
+- `shownIn` (`domain/profiles.ts`) is the state without what the profile hides. Lists, counts and choices use it, through `useShownState`. What you open by its address or a link uses the whole state, so a link into a hidden project works.
+- Today's limit counts what the profile shows. Agents have no profile, so for them it counts everything.
+- Reminders and the bin ignore the profile.
 
 **Order.** A task has an `order` in its project or big task, and a `todayOrder` in Today. They're apart because positions of different projects can't be compared. A project's `sort` says what its Next list goes by. Ask `nextUp` or `sortTasks` (`domain/sorts.ts`) and not `order` for what comes first; your own order is kept and decides between equals. A sub-task goes by its big task, so sorting never changes the steps of a plan.
 
@@ -196,7 +207,7 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 
 - `components/ui` is [shadcn](https://ui.shadcn.com) on [UI SDK](https://ui-sdk.dev), restyled. These files are ours to edit. Running `shadcn add --overwrite` on one throws the styling away.
 - UI SDK is a beta, so both of its packages are pinned to one exact version. Read its changelog before you move them.
-- `components/status-icon.tsx` draws the five places. Their shapes differ, so they work without colour.
+- `components/status-icon.tsx` draws the five places, and canceled. Their shapes differ, so they work without colour.
 - Rows, group headers and buttons share one edge: a row is inset by 8px and its content by another 12px. A project’s mark is as wide as a status icon.
 - The accent is for the main button, focus, and the T3 Code and Done icons. Nothing else.
 
@@ -208,6 +219,16 @@ It follows Linear: neutral greys, 13px text, one inset panel, and status icons i
 - Don't add its plugins for Chinese and Japanese text (`remark-cjk-friendly`). They make it drop the boxes of checklists.
 - `features/SourceEditor.tsx` edits the same text as plain Markdown, with CodeMirror. It's the way out if Plate fails on some device, and keeps nothing of its own.
 - The editor is large, so it loads when the hub is idle. Nothing outside `DocumentBody.tsx` may import it.
+
+### HTML documents
+
+An agent may have written an HTML document, or copied it from somewhere. So its scripts run, but in a site of its own that reaches nothing (`features/HtmlPage.tsx`).
+
+- The hub's own rules (`index.html`) forbid scripts in a page, and a page made from text in the hub would inherit them. So the frame is a file with rules of its own, `public/page.html`, which gets the text in a message and writes it into itself.
+- `sandbox="allow-scripts"` without `allow-same-origin` keeps it from your sign-in, and `default-src 'none'` from loading or sending anything. Never add either. `page.html` checks that it's kept apart before it takes a text.
+- Everything else may not be shown in a frame. `HubServer.ts` makes an exception for this one file.
+- A link in it asks the hub to open it. The frame can't open windows by itself, because Electron would open them without a click.
+- Without a connection there's no frame, since browsers don't ask a service worker for one like this. The page then shows without its scripts.
 
 ### Keys
 
@@ -225,9 +246,14 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 ## Security
 
 - One key per server. Browsers trade it for a cookie that scripts can't read; other sites can't use that cookie (`SameSite=Strict` plus a check of `Origin`). Its name has the port in it, because browsers share cookies between the ports of a host and several hubs may run on one.
+- **A new key** (`/api/rotate-key`) signs out everyone but the one who asks, because cookies and agents' tokens are made with the key. The answer has the new cookie. `Auth` knows the key that counts now; `accessKey` in `Server` and `DeviceConfig` is only the one from the start.
+  - A computer writes it to `identity.json`. A Worker can't change its own secret, so there it's in the database, together with a fingerprint of the `HUB_KEY` it replaced. Once `HUB_KEY` is another one, that counts again.
+  - Whoever asks chooses the key. If the answer gets lost, they can still find out whether the key counts, and get in with it. A computer keeps the one for its home hub in `sync.nextKey` until it knows.
+  - A connected computer changes its home hub's key first and its own after that. Without an answer from there, nothing changes.
+  - The server then ends every live connection, so the others notice at once. The desktop app reads `identity.json` again when its cookie is refused.
 - A route that needs the key gets `needsKey` from `Http.ts`. Only `/mcp` has `needsAgent` instead, which also takes an agent's token. Never decide that by comparing the address: the router also finds `/API/export` and `/%61pi/export`. A second check closes every other address under `/api`, so a new route there is closed until someone opens it.
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
-- **A shared document** (`Share.ts`) is a page at the hub's own address, where you're signed in. So it has no scripts, all HTML in it is shown as text, and `Content-Security-Policy: sandbox` makes it a site of its own. What it shows is worked out again for every request: the current text and the pictures in it. The service worker leaves `/s/` alone, or a shared page would become what the app starts with.
+- **A shared document** (`Share.ts`) is a page at the hub's own address, where you're signed in. So `Content-Security-Policy: sandbox` makes it a site of its own. A Markdown one has no scripts, and all HTML in it is shown as text. In an HTML one scripts run, under the same rules as in the hub (`page.html`): it can't load or send anything. What it shows is worked out again for every request: the current text and the pictures in it. The service worker leaves `/s/` alone, or a shared page would become what the app starts with.
 - A computer never sends the key to an address it was told about before the server there has proved that it has it. The proof names the address. On Cloudflare that's the one in the URL, so a stranger's server can't pass on ours. A hub on a computer goes by the `Host` it's sent, and a proxy in front of it has to leave that as it is.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

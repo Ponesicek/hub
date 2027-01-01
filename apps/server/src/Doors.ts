@@ -1,11 +1,11 @@
 import { DeviceProblem } from "@hub/contracts/rpc";
 import { Agents } from "@hub/server-core/Agents";
+import { Auth } from "@hub/server-core/Auth";
 import { Records } from "@hub/server-core/Records";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import type { SqlError } from "effect/sql/SqlError";
@@ -14,7 +14,6 @@ import * as NodeHttp from "node:http";
 import type { Socket } from "node:net";
 import * as NodeOS from "node:os";
 
-import { DeviceConfig } from "./DeviceConfig.ts";
 import { isPrivateHost } from "./Sync.ts";
 
 /**
@@ -73,7 +72,7 @@ interface Door {
 
 const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }: Options) {
   const records = yield* Records;
-  const config = yield* DeviceConfig;
+  const auth = yield* Auth;
   const agents = yield* Agents;
   const { address } = yield* HttpServer.HttpServer;
   /** A hub that was started by hand listens on a port itself, so that one is always open. */
@@ -146,7 +145,7 @@ const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }
       plain: {
         on: isOpen,
         addresses: isOpen ? reachable.map((at) => `http://${at.includes(":") ? `[${at}]` : at}:${on}`) : [],
-        key: isOpen ? Redacted.value(config.accessKey) : null,
+        key: isOpen ? yield* auth.key : null,
       },
     };
   });

@@ -1,5 +1,5 @@
 /** Labels of a project's tasks. Some have a date, and then say what those tasks are for. */
-import type { HubState, Rec } from "./state.ts";
+import { isCanceled, type HubState, type Rec } from "./state.ts";
 import { bigOf, isBig, placeOf } from "./tasks.ts";
 
 type Label = Rec<"label">;
@@ -20,7 +20,7 @@ export const labelsOf = (state: HubState, task: Rec<"task">): ReadonlyArray<Labe
 
 export interface LabelProgress {
   readonly done: number;
-  /** A big task counts as its sub-tasks. */
+  /** A big task counts as its sub-tasks, and what you canceled doesn't count. */
   readonly all: number;
   /** It had work, and none of it is open. */
   readonly finished: boolean;
@@ -28,7 +28,7 @@ export interface LabelProgress {
 
 export const labelProgress = (state: HubState, id: string): LabelProgress => {
   const tasks = [...state.task.values()].filter((task) => task.deletedAt === null && labelsOf(state, task).some((label) => label.id === id));
-  const steps = tasks.filter((task) => !isBig(state, task.id));
+  const steps = tasks.filter((task) => !isBig(state, task.id) && !isCanceled(task));
   return {
     done: steps.filter((task) => task.place === "done").length,
     all: steps.length,

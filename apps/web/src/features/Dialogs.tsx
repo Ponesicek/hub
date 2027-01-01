@@ -1,10 +1,11 @@
 import { addDays, parseDay } from "@hub/domain/days";
 import * as Rules from "@hub/domain/rules";
 import { newId } from "@hub/domain/ids";
+import { profilesOf } from "@hub/domain/profiles";
 import { bigOf } from "@hub/domain/tasks";
 import { freeColor, visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { Check, FileText } from "lucide-react";
+import { Check, FileText, Layers } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Field, Modal, Toggle } from "~/components/form.tsx";
@@ -17,6 +18,7 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { chooseProject, dialog, handOver, linkPullRequest, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
+import { currentProfileIds, useProfile, useShownState } from "../profile.ts";
 import { settleCursor } from "../ui/cursor.ts";
 import { exactDay, nextMondayAfter } from "../ui/format.ts";
 import { useKeys, useNumbers } from "../ui/keys.ts";
@@ -27,6 +29,7 @@ import { IntoDialog } from "./IntoDialog.tsx";
 import { LabelDialog, LabelsDialog } from "./Labels.tsx";
 import { PlanDialog } from "./Planned.tsx";
 import { PriorityDialog } from "./Priority.tsx";
+import { ProfileDialog, ProfilePicks, useShowProfile } from "./Profiles.tsx";
 import { PromptDialog } from "./PromptDialog.tsx";
 import { ColorPicker, FolderField, saveFolder } from "./ProjectSettings.tsx";
 
@@ -65,10 +68,11 @@ const Choices = ({ choices }: { readonly choices: ReadonlyArray<Choice> }) => {
 };
 
 const SwapDialog = ({ taskId, projectId, order }: Extract<DialogState, { type: "swap" }>) => {
-  const state = useHubState();
+  const all = useHubState();
+  const state = useShownState(projectId ?? all.task.get(taskId)?.projectId);
   return (
     <Modal onClose={close} title="Today is full">
-      <p className="text-pretty text-fg-3">Which one goes back to Next to make room for “{state.task.get(taskId)?.title}”?</p>
+      <p className="text-pretty text-fg-3">Which one goes back to Next to make room for “{all.task.get(taskId)?.title}”?</p>
       <Choices
         choices={Rules.todayTasks(state).map((task) => ({
           id: task.id,
@@ -90,8 +94,8 @@ const titles: Record<AfterProject, string> = {
 
 const ProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type: "project" }>) => {
   const state = useHubState();
-  const projects = visibleProjects(state).filter((project) => project.status !== "dropped");
   const current = state.task.get(taskId)?.projectId;
+  const projects = visibleProjects(useShownState(current)).filter((project) => project.status !== "dropped");
   const pick = (projectId: string | null) => {
     const task = state.task.get(taskId);
     if (task === undefined) return;
@@ -121,6 +125,7 @@ const NewProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type
   const navigate = useNavigate();
   const [color, setColor] = useState(() => freeColor(visibleProjects(state)));
   const [asks, setAsks] = useState(false);
+  const [profileIds, setProfileIds] = useState(currentProfileIds);
   const [folder, setFolder] = useState("");
   const submit = async (form: FormData) => {
     const text = (name: string) => String(form.get(name) ?? "").trim();
@@ -132,7 +137,7 @@ const NewProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type
       return sayProblem(`There's no folder at ${folder.trim()}.`);
     }
     hub.act(
-      Rules.createProject(state, { name, color, goal: text("goal"), finishedWhen: text("finishedWhen"), asksForPullRequest: asks }, Date.now(), id),
+      Rules.createProject(state, { name, color, goal: text("goal"), finishedWhen: text("finishedWhen"), asksForPullRequest: asks, profileIds }, Date.now(), id),
       `Added ${name}`,
     );
     if (server?.deviceId != null && folder.trim() !== "") await saveFolder(id, server.deviceId, folder.trim());
@@ -154,6 +159,7 @@ const NewProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type
         <Field label="Goal" name="goal" placeholder="One small game that friends finish" />
         <Field label="Finished when" name="finishedWhen" placeholder="Three caves, one ending, a download page" />
         <ColorPicker value={color} onChange={setColor} />
+        <ProfilePicks value={profileIds} onChange={setProfileIds} />
         {server?.kind === "device" && <FolderField value={folder} onChange={setFolder} />}
         <Toggle checked={asks} onChange={setAsks} label="Ask T3 Code for a pull request" hint="Adds “open a pull request” to the first message." />
         <div className="flex justify-end gap-2">
@@ -322,6 +328,30 @@ const PauseDialog = ({ projectId }: Extract<DialogState, { type: "pause" }>) => 
   );
 };
 
+const ProfilesDialog = () => {
+  const profiles = profilesOf(useHubState());
+  const current = useProfile();
+  const showProfile = useShowProfile();
+  const item = (id: string | null, name: string): Choice => ({
+    id: id ?? "all",
+    content: <><Layers className="size-3.5 text-fg-3" /> <span className="min-w-0 flex-1 truncate">{name}</span> {id === (current?.id ?? null) && <Check aria-label="Now" className="size-3.5 text-fg-2" />}</>,
+    pick: () => { close(); showProfile(id); },
+  });
+  const action = (id: string, name: string, pick: () => void): Choice => ({ id, content: <><span className="size-3.5" /> <span className="min-w-0 flex-1 truncate text-fg-3">{name}</span></>, pick });
+  return (
+    <Modal onClose={close} title="Which projects do you want to see?">
+      <Choices
+        choices={[
+          item(null, "All projects"),
+          ...profiles.map(({ id, name }) => item(id, name)),
+          ...(current === undefined ? [] : [action("edit", `Edit “${current.name}”`, () => dialog.set({ type: "profile", profileId: current.id }))]),
+          action("new", "New profile", () => dialog.set({ type: "profile" })),
+        ]}
+      />
+    </Modal>
+  );
+};
+
 export const Dialogs = () => {
   const current = dialog.use();
   switch (current?.type) {
@@ -345,6 +375,10 @@ export const Dialogs = () => {
       return <DateDialog {...current} />;
     case "plan":
       return <PlanDialog {...current} onClose={close} />;
+    case "profiles":
+      return <ProfilesDialog />;
+    case "profile":
+      return <ProfileDialog {...current} onClose={close} />;
     case "pause":
       return <PauseDialog {...current} />;
     case "move-document":

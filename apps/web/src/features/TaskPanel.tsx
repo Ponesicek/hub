@@ -13,6 +13,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 
 import { addSubTask, dialog, finish, handOverAgain, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
+import { useShownState } from "../profile.ts";
 import { enterPane, returnToList } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
 import { useKeys } from "../ui/keys.ts";
@@ -55,7 +56,8 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
   const navigate = useNavigate();
   const panel = useRef<HTMLElement>(null);
   const task = state.task.get(taskId);
-  const projects = useMemo(() => visibleProjects(state).filter((project) => project.status !== "dropped"), [state]);
+  const shown = useShownState(task?.projectId);
+  const projects = useMemo(() => visibleProjects(shown).filter((project) => project.status !== "dropped"), [shown]);
 
   const returnTo = useRef<Element>(null);
 

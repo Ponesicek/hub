@@ -1,6 +1,7 @@
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
+import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import { app, session } from "electron";
@@ -58,10 +59,12 @@ const make = Effect.gen(function* () {
     });
   });
 
+  /** Read each time, because the hub can get a new one at any moment. */
+  const keyNow = () => read<{ accessKey: string }>("identity.json").accessKey;
   const connect = Effect.tryPromise({
-    try: async (): Promise<Target & { readonly running: Endpoint.Running; readonly key: string }> => {
+    try: async (): Promise<Target & { readonly running: Endpoint.Running }> => {
       const running = read<Endpoint.Running>("running.json");
-      const { accessKey: key } = read<{ accessKey: string }>("identity.json");
+      const key = keyNow();
       const endpoint = Endpoint.endpointOf(running);
       if (endpoint === undefined || !(await Endpoint.hasKey(endpoint, key))) throw new Error("It doesn't have this hub's key.");
       const { headers } = await Endpoint.ask(endpoint, {
@@ -72,7 +75,7 @@ const make = Effect.gen(function* () {
       });
       const cookie = headers["set-cookie"]?.[0]?.split(";")[0]?.split("=")[1];
       if (cookie === undefined) throw new Error("It didn't sign the app in.");
-      return { endpoint, session: cookie, running, key };
+      return { endpoint, session: cookie, running };
     },
     catch: (error) => new BackendError({ message: "The hub's service started but didn't let the app in.", log: String(error) }),
   });
@@ -83,7 +86,19 @@ const make = Effect.gen(function* () {
     // From when the windows really connected there. Another program may use the port now.
     for (const { name } of await session.defaultSession.cookies.get({ url })) await session.defaultSession.cookies.remove(url, name);
   });
-  session.defaultSession.protocol.handle("http", answerFrom(url, () => service));
+  let signingIn: Promise<boolean> | undefined;
+  /** The hub has a new key, and the old cookie went with the old one. All windows ask at the same moment, so once is enough. */
+  const signInAgain = (refused: string) => {
+    if (service.session !== refused) return Promise.resolve(true);
+    signingIn ??= Effect.runPromise(Effect.option(connect))
+      .then((found) => {
+        if (Option.isSome(found)) service = found.value;
+        return Option.isSome(found);
+      })
+      .finally(() => (signingIn = undefined));
+    return signingIn;
+  };
+  session.defaultSession.protocol.handle("http", answerFrom(url, () => service, signInAgain));
 
   const gone = Effect.sync(() => !isAlive(service.running.pid)).pipe(
     Effect.repeat({ schedule: Schedule.spaced("1 second"), until: (isGone) => isGone }),
@@ -103,11 +118,11 @@ const make = Effect.gen(function* () {
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
-      const { running, endpoint, key } = service;
+      const { running, endpoint } = service;
       // Someone started this one by hand, and stops it there.
       if (running.background !== true) return;
       const stays = yield* Effect.promise(() =>
-        Endpoint.call<{ background: { on: boolean } }>(endpoint, key, "GetSetup").then(({ background }) => background.on, () => true),
+        Endpoint.call<{ background: { on: boolean } }>(endpoint, keyNow(), "GetSetup").then(({ background }) => background.on, () => true),
       );
       // Windows can't replace files that are in use, so an update needs all of the hub closed.
       if (stays && !(process.platform === "win32" && Updates.isInstalling())) return;
@@ -122,7 +137,8 @@ const make = Effect.gen(function* () {
 
   const browserLink = Effect.tryPromise({
     try: async () => {
-      const { endpoint, key } = service;
+      const { endpoint } = service;
+      const key = keyNow();
       const { local } = await Endpoint.call<{ local: { port: number } }>(endpoint, key, "SetLocalPort", { on: true });
       return `http://localhost:${local.port}/#key=${encodeURIComponent(key)}`;
     },

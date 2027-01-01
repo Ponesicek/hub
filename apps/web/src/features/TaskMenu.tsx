@@ -10,7 +10,7 @@ import { PriorityIcon } from "~/components/priority-icon.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { askForDays, canMoveOn, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { canMove } from "../ui/arrange.ts";
 import { settleCursor } from "../ui/cursor.ts";
@@ -52,6 +52,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
             .map(({ id, name, isOff }) => ({ title: `Give it to ${name} instead${isOff ? " (off)" : ""}`, icon: <Computer />, run: () => moveOn(task, id) }))
         : []),
       ...(place === "today" || place === "t3" ? [key("putBack", <StatusIcon place="next" />, () => putBack(task))] : []),
+      ...(isOver ? [] : [key("cancel", <StatusIcon place="canceled" />, () => { openTask(undefined); cancel(task); })]),
       ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
       { ...key("project", <Box />, () => dialog.set({ type: "project", taskId: task.id, after: "next" })), starts: true },
       ...(isOver || isBig(hub.store.state, task.id) ? [] : [key("into", <ListTree />, () => dialog.set({ type: "into", taskId: task.id }))]),

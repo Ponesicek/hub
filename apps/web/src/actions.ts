@@ -1,6 +1,6 @@
 import type { Period, Priority, TaskSort } from "@hub/contracts/model";
 import type { Column } from "@hub/domain/board";
-import { openProjects, suggestProject } from "@hub/domain/capture";
+import { openProjects } from "@hub/domain/capture";
 import { untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
 import { readPullRequest } from "@hub/domain/pull-requests";
@@ -13,6 +13,7 @@ import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { authorName, hub, serverInfo } from "./hub.ts";
 
 import { canMoveFrom, isOn } from "./machines.ts";
+import { shownState } from "./profile.ts";
 import { moveInList } from "./ui/arrange.ts";
 import { currentId } from "./ui/cursor.ts";
 import { count } from "./ui/format.ts";
@@ -39,6 +40,8 @@ export type DialogState =
   | { readonly type: "labels"; readonly taskId: string }
   | { readonly type: "priority"; readonly taskId: string }
   | { readonly type: "label"; readonly projectId: string; readonly labelId?: string; readonly taskId?: string; readonly name?: string }
+  | { readonly type: "profiles" }
+  | { readonly type: "profile"; /** The one to change. Without it this makes a new one. */ readonly profileId?: string }
   | { readonly type: "pause"; readonly projectId: string }
   | { readonly type: "move-document"; readonly noteId: string }
   | { readonly type: "add-document"; readonly taskId: string }
@@ -59,6 +62,13 @@ export const finish = (task: TaskRec): void => {
   hub.act(Rules.complete(state(), task.id, now()), task.title);
   sayDone(left === 0 ? "Done" : `Done, with ${count(left, "open sub-task")}`);
   if (task.projectId !== null) stoppedQuestion.set(task.projectId);
+};
+
+/** You won't do it, so nothing asks where you stopped. */
+export const cancel = (task: TaskRec): void => {
+  const left = openSubTasks(state(), task.id).length;
+  hub.act(Rules.cancel(state(), task.id, now()), `Canceled ${task.title}`);
+  sayDone(left === 0 ? "Canceled" : `Canceled, with ${count(left, "open sub-task")}`);
 };
 
 export const reopen = (task: TaskRec): void => {
@@ -85,7 +95,8 @@ export const toToday = (task: TaskRec, projectId = task.projectId, order: Rules.
     return;
   }
   if (task.place === "today") return;
-  if (Rules.todayIsFull(state())) {
+  // Each profile has room for its own tasks. What it hides doesn't count.
+  if (Rules.todayIsFull(shownState(projectId))) {
     dialog.set({ type: "swap", taskId: task.id, projectId, order });
     return;
   }
@@ -133,7 +144,7 @@ export const newDocument = (projectId: string | null, parentId: string | null = 
 
 /** A document's name and text as a new template, without its tasks. */
 export const saveAsTemplate = (note: Rec<"note">): void => {
-  hub.act(Rules.createNote(null, titleOf(note), asTemplate(noteBody(state(), note.id)), authorName(), now(), newId(), { template: true }), "Saved a template");
+  hub.act(Rules.createNote(null, titleOf(note), asTemplate(note, noteBody(state(), note.id)), authorName(), now(), newId(), { template: true, format: note.format }), "Saved a template");
   sayDone("Saved as a template");
 };
 
@@ -193,6 +204,7 @@ export const start = (task: TaskRec, projectId = task.projectId, order: Rules.Ch
 /** Moves a task to another column of the board. `order` is where in it, if you can choose that. */
 export const moveToColumn = (task: TaskRec, column: Column, order: Rules.Changes): void => {
   if (column === "done") return finish(task);
+  if (column === "canceled") return cancel(task);
   if (column === "t3") return start(task, task.projectId, order);
   if (column === "next") {
     hub.act([...Rules.putAllBack(state(), task.id), ...order], `Put back ${task.title}`);
@@ -283,15 +295,16 @@ export const moveOn = (given: TaskRec, to: string): void => {
 };
 
 /** The project of whatever has this id. */
-const projectBehind = (id = ""): string | null =>
+export const projectBehind = (id = ""): string | null =>
   state().project.has(id) ? id : ((state().task.get(id) ?? state().note.get(id))?.projectId ?? null);
 
 /** Asks for a prompt, for the project of what the cursor is on or of this page. */
 export const openPrompt = (): void => {
   if (serverInfo()?.kind === "cloud") return say("Only the hub on your computer can send a prompt to T3 Code.");
-  if (openProjects(state()).length === 0) return say("Add a project first. T3 Code works in its code folder.");
   const page = decodeURIComponent(window.location.pathname.split("/")[2] ?? "");
-  dialog.set({ type: "prompt", projectId: projectBehind(currentId()) ?? projectBehind(page) });
+  const projectId = projectBehind(currentId()) ?? projectBehind(page);
+  if (openProjects(shownState(projectId)).length === 0) return say("Add a project first. T3 Code works in its code folder.");
+  dialog.set({ type: "prompt", projectId });
 };
 
 /** Starts a T3 Code thread that no task knows about. */
@@ -325,7 +338,7 @@ export const setDate = (task: TaskRec, date: string | null): void => {
 /** Saves a captured line. Pictures and link names are filled in afterwards. */
 export const saveCapture = async (text: string, pictures: ReadonlyArray<File>): Promise<string> => {
   const id = newId();
-  const changes = Rules.capture(state(), text, now(), id);
+  const changes = Rules.capture(shownState(), text, now(), id);
   const created = changes[0]?.kind === "task" ? changes[0].fields : undefined;
   const title = created?.title === "" ? (pictures.length > 1 ? "Pictures" : "Picture") : undefined;
   hub.act([...changes, ...(title === undefined ? [] : Rules.editTask(id, { title }))], "Added a task");
@@ -385,9 +398,6 @@ export const addDocumentPicture = async (noteId: string, file: File): Promise<st
 export const picturesFrom = (data: DataTransfer | null): ReadonlyArray<File> =>
   [...(data?.files ?? [])].filter((file) => file.type.startsWith("image/"));
 
-export const suggestionFor = (task: TaskRec): ProjectRec | undefined =>
-  suggestProject(state(), `${task.title} ${task.details}`);
-
 export const openProjectFolder = (project: ProjectRec): void => {
   const info = serverInfo();
   if (info?.kind !== "device") return;
@@ -399,9 +409,10 @@ export const openProjectFolder = (project: ProjectRec): void => {
 };
 
 export const carryOn = (project: ProjectRec): void => {
-  const full = Rules.todayIsFull(state());
-  const top = Rules.nextUp(state(), project.id)[0];
-  hub.act(Rules.carryOn(state(), project.id, now()), `Carried on with ${project.name}`);
+  const shown = shownState(project.id);
+  const full = Rules.todayIsFull(shown);
+  const top = Rules.nextUp(shown, project.id)[0];
+  hub.act(Rules.carryOn(shown, project.id, now()), `Carried on with ${project.name}`);
   if (top === undefined) say(`${project.name} is active. It has no tasks in Next yet.`);
   else if (full) say(`${project.name} is active. Today is full, so its top task stays in Next.`);
   else sayDone(`“${top.title}” is in Today`);

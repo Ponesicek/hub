@@ -11,6 +11,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as NodeHttp from "node:http";
@@ -33,6 +34,7 @@ import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
 import * as PullRequestWorker from "./PullRequestWorker.ts";
+import * as SelfUpdate from "./SelfUpdate.ts";
 import * as Sync from "./Sync.ts";
 import * as T3Code from "./T3Code.ts";
 import * as Tailnet from "./Tailnet.ts";
@@ -66,6 +68,7 @@ const layerServer = Layer.effect(
       kind: "device",
       deviceId: config.deviceId,
       accessKey: config.accessKey,
+      saveKey: config.saveKey,
       name: Effect.succeed(config.defaultName),
     });
   }),
@@ -114,14 +117,15 @@ const layerWorkers = Layer.mergeAll(
 
 const securityHeaders = HttpRouter.middleware(
   (handler) =>
-    Effect.map(
-      handler,
-      HttpServerResponse.setHeaders({
-        "x-frame-options": "DENY",
+    Effect.gen(function* () {
+      const { url } = yield* HttpServerRequest.HttpServerRequest;
+      return HttpServerResponse.setHeaders(yield* handler, {
+        // The frame that the hub shows HTML documents in. It's empty until the hub writes in it.
+        "x-frame-options": url === "/page.html" ? "SAMEORIGIN" : "DENY",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
-      }),
-    ),
+      });
+    }),
   { global: true },
 );
 
@@ -189,6 +193,7 @@ export const layer = (options: Options) => {
   return Layer.mergeAll(
     HttpRouter.serve(routes, { disableLogger: true, disableListenLog: true }),
     layerWorkers,
+    ...(background ? [SelfUpdate.layerBackground(usualPort)] : []),
     Doors.layerBackground,
     Tailnet.layerBackground,
   ).pipe(

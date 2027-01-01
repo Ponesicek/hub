@@ -2,14 +2,13 @@ import type { Address } from "@hub/contracts/rpc";
 import { ArrowLeft, ChevronRight, Cloud, Link2, Monitor, Share2, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import { CopyButton } from "~/components/copy-button.tsx";
 import { Button } from "~/components/ui/button.tsx";
 
 import { desktop } from "../desktop.ts";
 import { finishFirstStart, hub } from "../hub.ts";
 import { Cloudflare } from "./Cloudflare.tsx";
 import { ConnectForm } from "./ConnectForm.tsx";
-import { Phone } from "./Phone.tsx";
+import { WayIn } from "./WayIn.tsx";
 
 type Step = "where" | "new" | "online" | "connect" | "host" | "background" | "ready";
 
@@ -65,29 +64,12 @@ const Choice = ({ icon: Icon, title, hint, onChoose }: ChoiceProps) => (
   </button>
 );
 
-const Online = ({ address, onDone }: { readonly address: Address; readonly onDone: () => void }) => {
-  const [phone, setPhone] = useState(false);
-  return (
-    <div className="grid gap-4">
-      <div className="divide-y rounded-lg border">
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-          <span className="min-w-0 truncate font-mono text-xs">{address.url}</span>
-          <CopyButton text={address.url} />
-        </div>
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-          <span className="text-pretty">Your key. It opens everything in the hub, so keep it in your password manager.</span>
-          <CopyButton text={address.key} label="Copy key" />
-        </div>
-        <div className="flex items-center justify-between gap-3 px-4 py-2.5">
-          <span>On your phone, scan a code instead.</span>
-          <Button variant="outline" onClick={() => setPhone(true)}>Show code</Button>
-        </div>
-      </div>
-      <Button size="lg" onClick={onDone}>Continue</Button>
-      {phone && <Phone link={`${address.url}/#key=${encodeURIComponent(address.key)}`} onClose={() => setPhone(false)} />}
-    </div>
-  );
-};
+const Online = ({ address, onDone }: { readonly address: Address; readonly onDone: () => void }) => (
+  <div className="grid gap-4">
+    <WayIn address={address} />
+    <Button size="lg" onClick={onDone}>Continue</Button>
+  </div>
+);
 
 const Host = ({ onDone }: { readonly onDone: () => void }) => {
   const [address, setAddress] = useState<Address | null>(null);

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import type { Change, Delta } from "../packages/contracts/src/model.ts";
 import { makeClock } from "../packages/domain/src/clock.ts";
 import { DAY_MS, dayOf } from "../packages/domain/src/days.ts";
+import { saveProfile } from "../packages/domain/src/profiles.ts";
 import * as Rules from "../packages/domain/src/rules.ts";
 import { applyDeltas, emptyReplica, stamp } from "../packages/domain/src/state.ts";
 
@@ -56,6 +57,8 @@ add("door", "cave", "Door between the caves", "", "second");
 for (const id of ["map", "walls"]) act(Rules.complete(state(), id, now - DAY_MS));
 add("done1", "cave", "Draw the first cave");
 act(Rules.complete(state(), "done1", now - 2 * DAY_MS));
+add("dropped", "cave", "Online leaderboard");
+act(Rules.cancel(state(), "dropped", now - DAY_MS));
 act([{ kind: "task", id: "photos", fields: { place: "today", todaySince: new Date(now - 3 * DAY_MS).toISOString().slice(0, 10) } }]);
 act(Rules.putInToday(state(), "backup", now));
 act([
@@ -157,6 +160,8 @@ for (const [task, from, until] of [["done1", -12, -7], ["map", -6, -3], ["walls"
 act(Rules.createLink(state(), "cave", { url: "https://freesound.org", title: "Sounds we may use" }, now));
 act(Rules.createLink(state(), "cave", { url: "https://www.redblobgames.com/articles/visibility/", title: "" }, now));
 act(Rules.editTask("torch", { documentIds: ["lantern"] }));
+act(saveProfile(state(), { id: "main", name: "Main" }, ["cave", "email", "server"]));
+act(saveProfile(state(), { id: "job", name: "Job" }, ["email", "server"]));
 
 const response = await fetch(`http://127.0.0.1:${port}/api/rpc`, {
   method: "POST",

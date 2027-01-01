@@ -29,6 +29,7 @@ export const keys = define({
   close: { hotkey: hotkey({ default: "Escape", alternates: ["H"] }), name: "Close, or stop typing" },
 
   done: { hotkey: "Space", name: "Done", needsPlace: true },
+  cancel: { hotkey: "X", name: "Cancel the task" },
   today: { hotkey: "T", name: "Put in Today" },
   start: { hotkey: "W", name: "Put in progress" },
   t3: { hotkey: "A", name: "Give to T3 Code" },
@@ -62,6 +63,7 @@ export const keys = define({
   goProjects: { hotkey: hotkey(["G", "P"]), name: "Projects" },
   goDocuments: { hotkey: hotkey(["G", "D"]), name: "Documents" },
   goSettings: { hotkey: hotkey(["G", "S"]), name: "Settings" },
+  goProfile: { hotkey: hotkey(["G", "F"]), name: "Another profile" },
   goQuestion: { hotkey: hotkey(["G", "Q"]), name: "Where did you stop?" },
   back: { hotkey: "Control+O", name: "Back", notInFields: true },
   forward: { hotkey: "Control+I", name: "Forward", notInFields: true },

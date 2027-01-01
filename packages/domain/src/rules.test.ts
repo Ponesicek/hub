@@ -8,12 +8,13 @@ import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
 import { ganttOf } from "./gantt.ts";
 import { handoffMessage } from "./handoff.ts";
-import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
+import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown, wordsOf } from "./notes.ts";
 import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
+import { profilesOf, removeProfile, saveProfile, shownIn } from "./profiles.ts";
 import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
-import { applyDeltas, emptyReplica, stamp } from "./state.ts";
-import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, plannedOf, planOf, progressOf, subTasks } from "./tasks.ts";
+import { applyDeltas, emptyReplica, isCanceled, stamp } from "./state.ts";
+import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, plannedOf, planOf, progressOf, statusOf, subTasks } from "./tasks.ts";
 import { activityOf, binView, inboxView, search, todayView, weeklyWork } from "./views.ts";
 
 const NOW = new Date(2026, 11, 30, 12).getTime();
@@ -68,6 +69,127 @@ describe("capture", () => {
   });
 });
 
+describe("a canceled task", () => {
+  it("is over, but isn't work that was done", () => {
+    const hub = withTasks("a", "b", "c");
+    hub.act(Rules.editTask("a", { date: today }));
+    hub.act(Rules.putInToday(hub.state, "a", NOW));
+    hub.act(Rules.editTask("a", { date: today }));
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act(Rules.cancel(hub.state, "b", NOW + 1));
+    const columns = tasksByColumn(hub.state, "cave");
+    expect([columns.today, columns.done, columns.canceled].map((tasks) => tasks.map((item) => item.id))).toEqual([[], [], ["b", "a"]]);
+    expect(activityOf(hub.state).get("cave")).toMatchObject({ open: 1, history: [], moments: [] });
+    expect(Rules.dueReminders(hub.state, today)).toEqual([]);
+    expect(search(hub.state, "a")[0]?.place).toBe("canceled");
+    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toMatch(/^a,,Canceled,[^,]*,,[^,]*,,/m);
+  });
+
+  it("can be finished or opened again, and canceling can be undone", () => {
+    const hub = withTasks("a");
+    const cancel = Rules.cancel(hub.state, "a", NOW);
+    const undo = Rules.inverse(hub.state, cancel, NOW);
+    hub.act(cancel);
+    hub.act(undo);
+    expect(hub.task("a")).toMatchObject({ place: "next", doneAt: null, canceledAt: null });
+    hub.act(cancel);
+    hub.act(Rules.complete(hub.state, "a", NOW));
+    expect(statusOf(hub.state, hub.task("a"))).toBe("done");
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act(Rules.putBack(hub.state, "a"));
+    expect(statusOf(hub.state, hub.task("a"))).toBe("next");
+  });
+
+  it("isn't canceled any more once an older version finished it, which knows nothing of canceling", () => {
+    const hub = withTasks("a");
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act([{ kind: "task", id: "a", fields: { place: "next", doneAt: null } }]);
+    expect(isCanceled(hub.task("a"))).toBe(false);
+    hub.act([{ kind: "task", id: "a", fields: { place: "done", doneAt: NOW + 1 } }]);
+    expect(isCanceled(hub.task("a"))).toBe(false);
+  });
+
+  it("stays canceled, whatever becomes of its pull request", () => {
+    const hub = withTasks("a");
+    hub.act(Rules.handOver("a", "pc", NOW));
+    hub.act(Rules.cancel(hub.state, "a", NOW));
+    hub.act(Rules.pullRequestSeen(hub.state, hub.task("a"), { url: "https://github.com/me/cave/pull/1", repository: "me/cave", number: 1, state: "merged" }, NOW));
+    expect(statusOf(hub.state, hub.task("a"))).toBe("canceled");
+  });
+
+  it("is crossed out in a document, and doesn't count for its label", () => {
+    const hub = makeHub();
+    const [bats, doors] = ["0000000000000bat", "000000000000door"] as const;
+    for (const id of [bats, doors]) hub.act(Rules.createTask(hub.state, { title: id, projectId: "cave", labelIds: ["art"] }, NOW, id));
+    hub.act(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art"));
+    hub.act(Rules.cancel(hub.state, bats, NOW));
+    expect(labelProgress(hub.state, "art")).toEqual({ done: 0, all: 1, finished: false });
+    hub.act(Rules.complete(hub.state, doors, NOW));
+    expect(labelProgress(hub.state, "art")).toEqual({ done: 1, all: 1, finished: true });
+    expect(plainMarkdown(hub.state, `- [ ] Bats ^${bats}\n- [ ] Doors ^${doors}`)).toBe("- [x] ~~Bats~~\n- [x] Doors");
+  });
+});
+
+describe("profiles", () => {
+  const withProfiles = () => {
+    const hub = withTasks("cave task");
+    hub.act(Rules.createTask(hub.state, { title: "Wrap long mails", projectId: "email" }, NOW, "mail task"));
+    hub.act(Rules.createTask(hub.state, { title: "Buy a cable" }, NOW, "loose"));
+    hub.act(Rules.createNote("email", "Mail plans", "", "PC", NOW, "mail note"));
+    hub.act(Rules.createNote(null, "Reading", "", "PC", NOW, "loose note"));
+    hub.act(saveProfile(hub.state, { id: "main", name: "Main" }, ["cave", "email"]));
+    hub.act(saveProfile(hub.state, { id: "job", name: "Job" }, ["email"]));
+    return hub;
+  };
+  const projectsIn = (hub: ReturnType<typeof makeHub>, id: string | null, also?: string) => [...shownIn(hub.state, id, also).project.keys()];
+
+  it("shows only its projects, and what has no project", () => {
+    const hub = withProfiles();
+    const job = shownIn(hub.state, "job");
+    expect([...job.project.keys()]).toEqual(["email"]);
+    expect([...job.task.keys()]).toEqual(["mail task", "loose"]);
+    expect(search(job, "cave")).toEqual([]);
+    expect(projectsIn(hub, "main")).toEqual(["cave", "email"]);
+    expect([...documentsOf(shownIn(hub.state, "job")).byId.keys()]).toEqual(["mail note", "loose note"]);
+    hub.act(saveProfile(hub.state, { id: "job", name: "Work" }, ["cave"]));
+    expect(profilesOf(hub.state)).toEqual([{ id: "main", name: "Main" }, { id: "job", name: "Work" }]);
+    expect([...documentsOf(shownIn(hub.state, "job")).byId.keys()]).toEqual(["loose note"]);
+    expect(hub.state.project.get("email")?.profileIds).toEqual(["main"]);
+  });
+
+  it("shows everything without a profile or with one that's gone, and keeps what you have open", () => {
+    const hub = withProfiles();
+    expect(shownIn(hub.state, null)).toBe(hub.state);
+    expect(projectsIn(hub, "job", "cave")).toEqual(["cave", "email"]);
+    hub.act(removeProfile(hub.state, "job"));
+    expect(shownIn(hub.state, "job")).toBe(hub.state);
+    expect(profilesOf(hub.state).map((item) => item.name)).toEqual(["Main"]);
+  });
+
+  it("counts only its own tasks in Today", () => {
+    const hub = withProfiles();
+    hub.act(Rules.editSettings(hub.state, { todayLimit: 1 }));
+    hub.act(Rules.putInToday(hub.state, "cave task", NOW));
+    expect(Rules.todayIsFull(hub.state)).toBe(true);
+    expect(Rules.todayIsFull(shownIn(hub.state, "job"))).toBe(false);
+  });
+
+  it("can be undone, also when nothing was set before", () => {
+    const hub = makeHub();
+    const changes = saveProfile(hub.state, { id: "job", name: "Job" }, ["email"]);
+    const back = Rules.inverse(hub.state, changes, NOW);
+    hub.act(changes);
+    hub.act(back);
+    expect(profilesOf(hub.state)).toEqual([]);
+    expect(hub.state.project.get("email")?.profileIds).toEqual([]);
+  });
+
+  it("changes only the settings you changed", () => {
+    const hub = withProfiles();
+    expect(Rules.editSettings(hub.state, { todayLimit: null })).toEqual([{ kind: "settings", id: "settings", fields: { todayLimit: null } }]);
+  });
+});
+
 describe("the board", () => {
   const ids = (hub: ReturnType<typeof makeHub>, labelId?: string) =>
     Object.fromEntries(Object.entries(tasksByColumn(hub.state, "cave", labelId)).map(([column, tasks]) => [column, tasks.map((item) => item.id)]));
@@ -79,7 +201,7 @@ describe("the board", () => {
     hub.act(Rules.start(hub.state, "c"));
     hub.act(Rules.complete(hub.state, "d", NOW));
     hub.act(Rules.complete(hub.state, "e", NOW + 1));
-    expect(ids(hub)).toEqual({ next: ["a"], today: ["b"], t3: ["c"], done: ["e", "d"] });
+    expect(ids(hub)).toEqual({ next: ["a"], today: ["b"], t3: ["c"], done: ["e", "d"], canceled: [] });
   });
 
   it("sorts only what's next, and can show one label", () => {
@@ -87,25 +209,25 @@ describe("the board", () => {
     for (const id of ["a", "b"]) hub.act(Rules.putInToday(hub.state, id, NOW));
     for (const id of ["b", "d"]) hub.act(Rules.editTask(id, { priority: "urgent" }));
     hub.act(Rules.editProject("cave", { sort: "priority" }));
-    expect(ids(hub)).toEqual({ next: ["d", "c"], today: ["a", "b"], t3: [], done: [] });
+    expect(ids(hub)).toEqual({ next: ["d", "c"], today: ["a", "b"], t3: [], done: [], canceled: [] });
     hub.act(Rules.createLabel("cave", { name: "Art", color: "gold", date: null }, NOW, "art"));
     for (const id of ["a", "d"]) hub.act(Rules.editTask(id, { labelIds: ["art"] }));
-    expect(ids(hub, "art")).toEqual({ next: ["d"], today: ["a"], t3: [], done: [] });
+    expect(ids(hub, "art")).toEqual({ next: ["d"], today: ["a"], t3: [], done: [], canceled: [] });
   });
 
   it("has one card for a big task, which goes back to Next with all its sub-tasks", () => {
     const hub = withTasks("other", "big");
     for (const id of ["one", "two", "three"]) hub.act(Rules.createTask(hub.state, { title: id, parentId: "big" }, NOW, id));
     hub.act(Rules.putInToday(hub.state, "two", NOW));
-    expect(ids(hub)).toEqual({ next: ["other"], today: ["big"], t3: [], done: [] });
+    expect(ids(hub)).toEqual({ next: ["other"], today: ["big"], t3: [], done: [], canceled: [] });
     hub.act(Rules.start(hub.state, "three"));
     hub.act(Rules.complete(hub.state, "one", NOW));
-    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: ["big"], done: [] });
+    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: ["big"], done: [], canceled: [] });
     hub.act(Rules.putAllBack(hub.state, "big"));
-    expect(ids(hub)).toEqual({ next: ["big", "other"], today: [], t3: [], done: [] });
+    expect(ids(hub)).toEqual({ next: ["big", "other"], today: [], t3: [], done: [], canceled: [] });
     expect(subTasks(hub.state, "big").map((item) => [item.id, item.place])).toEqual([["one", "done"], ["two", "next"], ["three", "next"]]);
     hub.act(Rules.complete(hub.state, "big", NOW));
-    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: [], done: ["big"] });
+    expect(ids(hub)).toEqual({ next: ["other"], today: [], t3: [], done: ["big"], canceled: [] });
   });
 });
 
@@ -317,6 +439,30 @@ describe("big tasks", () => {
     expect(place("big")).toBe("next");
   });
 
+  it("doesn't count a sub-task that you canceled, and cancels what's left with it", () => {
+    const { hub } = withBig();
+    const status = (id: string) => statusOf(hub.state, hub.task(id));
+    hub.act(Rules.complete(hub.state, "one", NOW));
+    hub.act(Rules.cancel(hub.state, "two", NOW));
+    expect(progressOf(hub.state, "big")).toEqual({ done: 1, all: 2 });
+    const before = hub.state;
+    hub.act(Rules.complete(hub.state, "three", NOW));
+    expect(mayBeFinished(hub.state, hub.task("big"))).toBe(true);
+    hub.act(Rules.inverse(before, Rules.complete(before, "three", NOW), NOW));
+    hub.act(Rules.cancel(hub.state, "big", NOW));
+    expect(["big", "one", "two", "three"].map(status)).toEqual(["canceled", "done", "canceled", "canceled"]);
+    hub.act(Rules.createTask(hub.state, { title: "four", parentId: "big" }, NOW, "four"));
+    expect(status("big")).toBe("next");
+  });
+
+  it("has nothing to count or to ask when you canceled every sub-task", () => {
+    const { hub } = withBig();
+    for (const id of ["one", "two", "three"]) hub.act(Rules.cancel(hub.state, id, NOW));
+    expect(progressOf(hub.state, "big")).toBeUndefined();
+    expect(mayBeFinished(hub.state, hub.task("big"))).toBe(false);
+    expect(activityOf(hub.state).get("cave")?.open).toBe(3);
+  });
+
   it("goes to the bin and to another project with its sub-tasks and plan", () => {
     const { hub } = withBig();
     hub.act(Rules.savePlan(hub.state, "big", [], "The plan", "PC", NOW));
@@ -431,6 +577,17 @@ describe("the Gantt chart", () => {
     expect([planned("big"), planned("one"), planned("two"), planned("three")]).toEqual([days(10, 17), days(14, 17), days(10, 12), undefined]);
     hub.act(Rules.complete(hub.state, "two", NOW));
     expect(planned("big")).toEqual(days(10, 17));
+  });
+
+  it("leaves out what you canceled, also as a part of a big task", () => {
+    const hub = withTasks("a", "big");
+    for (const id of ["one", "two"]) hub.act(Rules.createTask(hub.state, { title: id, parentId: "big" }, NOW, id));
+    hub.act([...Rules.planTask(hub.state, "a", days(1)), ...Rules.planTask(hub.state, "one", days(2, 3)), ...Rules.planTask(hub.state, "two", days(8, 9))]);
+    for (const id of ["a", "two"]) hub.act(Rules.cancel(hub.state, id, NOW));
+    const { planned } = ganttOf(hub.state, "cave");
+    expect(ids(planned)).toEqual(["big"]);
+    expect(planned[0]?.planned).toEqual(days(2, 3));
+    expect(ids(planned[0]?.parts ?? [])).toEqual(["one"]);
   });
 
   it("leaves out days that can't be right", () => {
@@ -756,11 +913,23 @@ describe("documents", () => {
     expect(handoffMessage(hub.state, hub.task("t"), [])).toContain('A document that belongs to this task, "spec":\n\nFive metres');
   });
 
+  it("takes an HTML document as it is, and finds it by what you'd read there", () => {
+    const { hub } = withPages();
+    const html = "<style>.owl{}</style><h1>Bats &amp; <b>birds</b></h1><script>const fence = '````', moth = 1 < 2</script><!-- fox --><p>[[bats]]\n- [ ] x ^0123456789abcdef";
+    hub.act(Rules.createNote("cave", "Chart", html, "PC", NOW, "chart", { format: "html" }));
+    hub.act(Rules.createTask(hub.state, { title: "Draw", projectId: "cave", documentIds: ["chart"] }, NOW, "t"));
+    expect(exportFiles(hub.state)["Cave game/Chart.html"]).toBe(html);
+    expect(handoffMessage(hub.state, hub.task("t"), [])).toContain(`"Chart":\n\n\`\`\`\`\`html\n${html}\n\`\`\`\`\`\n`);
+    const found = (query: string) => search(hub.state, query).filter((item) => item.id === "chart").length;
+    expect(["bats birds", "owl", "moth", "fox", "h1"].map(found)).toEqual([1, 0, 0, 0, 0]);
+    expect(wordsOf(`${"<".repeat(200_000)}<script>`.repeat(2)).trim()).toMatch(/^<+/);
+  });
+
   it("reads records from before documents had parents", () => {
     const at = makeClock("old").next(NOW);
     const fields = { projectId: "cave", title: "Old", createdAt: NOW, deletedAt: null };
     const clocks = Object.fromEntries(Object.keys(fields).map((name) => [name, at]));
     const { state } = applyDeltas(emptyReplica, [{ kind: "note", id: "old", fields, clocks }]);
-    expect(state.note.get("old")).toMatchObject({ title: "Old", parentId: null, template: false });
+    expect(state.note.get("old")).toMatchObject({ title: "Old", parentId: null, template: false, format: "markdown" });
   });
 });

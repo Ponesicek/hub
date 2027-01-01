@@ -2,7 +2,7 @@
 import type { Period } from "@hub/contracts/model";
 
 import { tasksByColumn } from "./board.ts";
-import type { HubState, Rec } from "./state.ts";
+import { isCanceled, type HubState, type Rec } from "./state.ts";
 import { plannedOf, subTasks } from "./tasks.ts";
 
 type Task = Rec<"task">;
@@ -22,11 +22,11 @@ export interface Gantt {
   readonly unplanned: ReadonlyArray<GanttLine>;
 }
 
-/** Every task of a project, or only those with a label. What's done is in it only if it was planned. */
+/** Every task of a project, or only those with a label. What's done is in it only if it was planned, and what's canceled never is. */
 export const ganttOf = (state: HubState, projectId: string, labelId?: string): Gantt => {
   const { next, today, t3, done } = tasksByColumn(state, projectId, labelId);
   const withDays = (task: Task): GanttTask => ({ task, planned: plannedOf(state, task) });
-  const isShown = ({ task, planned }: GanttTask) => planned !== undefined || task.place !== "done";
+  const isShown = ({ task, planned }: GanttTask) => !isCanceled(task) && (planned !== undefined || task.place !== "done");
   const lines = [...t3, ...today, ...next, ...done]
     .map(withDays)
     .filter(isShown)

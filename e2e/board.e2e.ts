@@ -104,6 +104,17 @@ describe("the board", { timeout: 40_000 }, () => {
     await expect.poll(board).toEqual(["Doors, Bats, Lamps, Walls", "", "", ""]);
   });
 
+  it("has a column for what you canceled, while there is something in it", async () => {
+    await card("Bats").hover();
+    await press("x");
+    await expect.poll(board).toEqual(["Doors, Lamps, Walls", "", "", "", "Bats"]);
+    await drag("Lamps", "Canceled");
+    await expect.poll(board).toEqual(["Doors, Walls", "", "", "", "Lamps, Bats"]);
+    await drag("Lamps", "Next", "Walls");
+    await drag("Bats", "Next", "Lamps");
+    await expect.poll(board).toEqual(["Doors, Bats, Lamps, Walls", "", "", ""]);
+  });
+
   it("opens a card with a click, and not with a drag", async () => {
     expect(new URL(page.url()).search).toBe("");
     await card("Doors").click();
