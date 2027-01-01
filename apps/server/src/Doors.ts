@@ -87,6 +87,8 @@ const make = Effect.fnUntraced(function* ({ host, usualPort, opensPort, server }
   // Whoever let an agent in before there was a switch needs the port, and so does a computer without
   // the desktop app, which has no other way in. A new hub starts without one.
   if (ownPort === undefined && (yield* read("local.on")) === "") {
+    // Whatever starts it next time may not know this port.
+    if (opensPort) yield* records.setMeta("local.port", String(usualPort));
     yield* records.setMeta("local.on", opensPort || (yield* agents.list).length > 0 ? "1" : "0");
   }
   const port = ownPort === undefined ? Effect.map(read("local.port"), (saved) => Number(saved) || usualPort) : Effect.succeed(ownPort);

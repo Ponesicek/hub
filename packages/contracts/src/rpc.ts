@@ -250,7 +250,11 @@ export const CoreRpcs = RpcGroup.make(
   Rpc.make("ListAgents", { success: Schema.Array(Agent), error: ServerProblem }),
   Rpc.make("RemoveAgent", { payload: { id: Id }, error: ServerProblem }),
   // What only the home hub knows. A connected computer passes these on to it.
-  Rpc.make("CheckIn", { payload: { id: Id, version: Schema.String, t3: Schema.Boolean }, error: homeError }),
+  Rpc.make("CheckIn", {
+    /** With the ids of hubs that were combined with this one where the machine is, so that their copies count everywhere. */
+    payload: { id: Id, version: Schema.String, t3: Schema.Boolean, formerHubIds: Schema.optionalKey(Schema.Array(Id)) },
+    error: homeError,
+  }),
   Rpc.make("ListMachines", { success: Schema.Array(Machine), error: homeError }),
   /** Asks to start a task's thread. Only one machine is ever told yes. */
   Rpc.make("ClaimHandoff", {

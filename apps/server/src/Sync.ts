@@ -334,7 +334,10 @@ const make = Effect.gen(function* () {
     if (theirs !== null && theirs !== ours) {
       if (ours !== null && info.formerHubIds?.includes(ours) !== true) return yield* otherHub();
       yield* identity.become(theirs);
+      if (ours !== null) yield* identity.adopt([ours]);
     }
+    // This computer's own windows, and computers that sync with it, may still have a copy of one of those.
+    yield* identity.adopt(info.formerHubIds ?? []);
     // Both were empty when they met, so what was made here gives them their id.
     const hubId = (yield* identity.current) ?? ((yield* records.hasContent) ? newId() : null);
     const expected = hubId === null ? {} : { hubId };
@@ -364,8 +367,9 @@ const make = Effect.gen(function* () {
     yield* syncFiles(at);
     yield* detachOld(target);
     const now = Date.now();
-    if (now < checkInAt) return;
-    yield* rpc.CheckIn({ id: config.deviceId, version: VERSION, t3: hasT3 }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+    const formerHubIds = yield* identity.former;
+    if (now < checkInAt && formerHubIds.every((id) => info.formerHubIds?.includes(id))) return;
+    yield* rpc.CheckIn({ id: config.deviceId, version: VERSION, t3: hasT3, formerHubIds }).pipe(Effect.timeout(REQUEST_TIMEOUT));
     checkInAt = now + CHECK_IN_MS;
   }, Effect.scoped);
 

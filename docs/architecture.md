@@ -114,7 +114,7 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 **New fields.** A record without one of its fields is incomplete and stays hidden. So a field added later needs its value for older records in `laterFields` (`contracts/model.ts`); it's filled in when a record is read, and nothing has to be migrated.
 
-**Deleting** sets `deletedAt`. After 30 days the nightly run removes the texts and pictures, and after a year the rest. Until then the record says that it's gone. A computer that comes back after longer than that would bring its copy back.
+**Deleting** sets `deletedAt`. After 30 days the nightly run removes the texts of documents and the pictures, and after a year the rest. Until then the record says that it's gone. What belongs to a deleted project isn't marked itself, so browsers keep the records of deleted projects, documents and tasks too. A computer that comes back after longer than that would bring its copy back.
 
 ## Which hub it is
 
@@ -122,7 +122,7 @@ An address doesn't say whose data is there. So each set of data has an id (`Iden
 
 - A hub makes one once it has data. An empty one takes the id of the first computer that connects, and a connected computer takes its home hub's.
 - `Pull` and `Push` say which hub the client has a copy of, and the server refuses another. Clients before 0.4.0 say nothing and are let in, unless another hub's data took the place of this one's (`hub.replaced`). Then what they have may be the old one's.
-- Connecting to a hub with other data asks: use that one, and set this computer's data aside (`Aside.ts`), or combine both. After combining, the old id still counts.
+- Connecting to a hub with other data asks: use that one, and set this computer's data aside (`Aside.ts`), or combine both. After combining, the old id still counts, on every server of the hub: computers tell the home hub (`CheckIn`), and hear it from there (`ServerInfo`).
 - A browser that finds another hub at its address keeps its copy until you've decided what happens with the changes it never sent (`OtherHub.tsx`).
 - Setting data aside takes a while, so nothing is replaced if something was saved in the meantime; the copy is then made again.
 - At another address of the same hub a computer reads and sends everything once, because each server counts its changes differently. It does the same when the hub has another database (`database` in `ServerInfo`), or knows less than before.
@@ -225,5 +225,5 @@ The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 - On Cloudflare only the addresses in `run_worker_first` (`wrangler.jsonc`) reach the worker. A route outside `/api` has to be added there, and to the proxy in `apps/web/vite.config.ts`.
 - Pictures are recognised by their content and served in a sandbox.
 - **A shared document** (`Share.ts`) is a page at the hub's own address, where you're signed in. So it has no scripts, all HTML in it is shown as text, and `Content-Security-Policy: sandbox` makes it a site of its own. What it shows is worked out again for every request: the current text and the pictures in it. The service worker leaves `/s/` alone, or a shared page would become what the app starts with.
-- A computer never sends the key to an address it was told about before the server there has proved that it has it. The proof names the address, so a stranger's server can't pass on ours.
+- A computer never sends the key to an address it was told about before the server there has proved that it has it. The proof names the address. On Cloudflare that's the one in the URL, so a stranger's server can't pass on ours. A hub on a computer goes by the `Host` it's sent, and a proxy in front of it has to leave that as it is.
 - The desktop window has no access to Node. `preload.ts` lists everything it may ask for.

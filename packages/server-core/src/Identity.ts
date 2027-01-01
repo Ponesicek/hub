@@ -32,6 +32,8 @@ export class Identity extends Context.Service<
     readonly check: (expected: string | undefined) => Effect.Effect<void, OtherHub | SqlError>;
     /** Takes the id of the hub this one belongs to. */
     readonly become: (id: string) => Effect.Effect<void, SqlError>;
+    /** Lets in who has a copy of a hub that was combined with this one, here or on another server of it. */
+    readonly adopt: (ids: ReadonlyArray<string>) => Effect.Effect<void, SqlError>;
   }
 >()("@hub/server-core/Identity") {}
 
@@ -54,6 +56,13 @@ const make = Effect.gen(function* () {
 
   const former = Effect.map(records.getMeta(FORMER_IDS), (value) => JSON.parse(Option.getOrElse(value, () => "[]")) as ReadonlyArray<string>);
 
+  const adopt = Effect.fnUntraced(function* (ids: ReadonlyArray<string>) {
+    const known = yield* former;
+    const id = yield* saved;
+    const added = [...new Set(ids)].filter((other) => other !== id && !known.includes(other));
+    if (added.length > 0) yield* records.setMeta(FORMER_IDS, JSON.stringify([...known, ...added]));
+  });
+
   const replaced = Effect.map(records.getMeta(REPLACED), (value) => Option.getOrElse(value, () => "") === "1");
 
   const check = Effect.fnUntraced(function* (expected: string | undefined) {
@@ -71,7 +80,7 @@ const make = Effect.gen(function* () {
     if (!(yield* former).includes(expected)) return yield* new OtherHub();
   });
 
-  return Identity.of({ current, former, replaced, check, become: (id) => records.setMeta(HUB_ID, id) });
+  return Identity.of({ current, former, replaced, check, adopt, become: (id) => records.setMeta(HUB_ID, id) });
 });
 
 export const layer = Layer.effect(Identity, make);

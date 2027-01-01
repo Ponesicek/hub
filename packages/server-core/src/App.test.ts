@@ -203,11 +203,36 @@ describe("records", () => {
         const { task } = yield* records.load(["task"]);
         assert.strictEqual(task.get("a")?.title, "b");
         assert.strictEqual(task.get("a")?.deletedAt, NOW);
-        // A browser that starts new has no use for it. One with an old copy has to hear of it.
-        assert.deepStrictEqual((yield* records.pull({ since: 0, withHistory: false })).records, []);
+        // A browser that starts new hears of it too, because parts of it may still be there.
+        assert.strictEqual((yield* records.pull({ since: 0, withHistory: false })).records.length, 1);
         assert.strictEqual((yield* records.pull({ since: 1, withHistory: false })).records.length, 1);
-        // After an update it reads everything again, and still has that copy.
-        assert.strictEqual((yield* records.pull({ since: 0, withHistory: false, withDeleted: true })).records.length, 1);
+      }),
+    ),
+  );
+
+  it.effect("keeps what belonged to a deleted project away from a browser that starts new", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const write = makeWriter("pcpc");
+        yield* records.push([
+          ...write(Rules.createProject(emptyState, { name: "Cave", color: "coral" }, NOW, "cave")),
+          ...write(Rules.createTask(emptyState, { title: "Bats", projectId: "cave" }, NOW, "bats")),
+          ...write([{ kind: "task", id: "bats", fields: { place: "today" } }]),
+          ...write(Rules.createNote("cave", "Ideas", "text", "PC", NOW, "ideas")),
+          ...write(Rules.createLabel("cave", { name: "Demo", color: "violet", date: null }, NOW, "demo")),
+          ...write([{ kind: "project", id: "cave", fields: { deletedAt: NOW } }, { kind: "label", id: "demo", fields: { deletedAt: NOW } }], NOW + 1),
+        ]);
+        const later = NOW + 45 * DAY_MS;
+        yield* TestClock.setTime(later);
+        yield* records.collectGarbage({ keepUnsynced: false });
+        const pulled = yield* records.pull({ since: 0, withHistory: false });
+        const { state } = applyDeltas(emptyReplica, pulled.records);
+        assert.isTrue(state.task.has("bats"));
+        assert.deepStrictEqual(Rules.todayTasks(state), []);
+        // Nothing belongs to a label, so only a browser with an old copy has to hear of it.
+        assert.isFalse(pulled.records.some(({ kind }) => kind === "label"));
+        assert.isTrue((yield* records.pull({ since: 0, withHistory: false, withDeleted: true })).records.some(({ kind }) => kind === "label"));
       }),
     ),
   );

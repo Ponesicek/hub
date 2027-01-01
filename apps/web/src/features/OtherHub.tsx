@@ -1,9 +1,10 @@
+import type { Delta } from "@hub/contracts/model";
 import { titleOf } from "@hub/domain/notes";
 import { useEffect, useState } from "react";
 
 import { Button } from "~/components/ui/button.tsx";
 
-import { hub, useSnapshot } from "../hub.ts";
+import { hub } from "../hub.ts";
 import { count } from "../ui/format.ts";
 
 const startOver = async () => {
@@ -21,7 +22,7 @@ const addressOf = (picture: Blob) =>
   });
 
 /** What was never sent, as a page that any browser can show: the texts as they are, and the pictures. */
-const unsentPage = async (): Promise<string> => {
+const unsentPage = async (changes: ReadonlyArray<Delta>): Promise<string> => {
   const { state } = hub.store;
   const nameOf = (kind: string, id: string) => {
     if (kind === "task") return state.task.get(id)?.title;
@@ -29,7 +30,7 @@ const unsentPage = async (): Promise<string> => {
     const note = state.note.get(kind === "noteVersion" ? (state.noteVersion.get(id)?.noteId ?? "") : id);
     return note === undefined ? undefined : titleOf(note);
   };
-  const parts = hub.store.unsent(Number.POSITIVE_INFINITY).map(({ kind, id, fields }) => {
+  const parts = changes.map(({ kind, id, fields }) => {
     const texts = Object.entries(fields).filter(([, value]) => value !== null && value !== "" && !(Array.isArray(value) && value.length === 0));
     const rows = texts.map(([name, value]) => `<dt>${escape(name)}</dt><dd><pre>${escape(typeof value === "string" ? value : JSON.stringify(value))}</pre></dd>`);
     return `<h2>${escape(nameOf(kind, id) ?? kind)}</h2><dl>${rows.join("")}</dl>`;
@@ -40,20 +41,22 @@ const unsentPage = async (): Promise<string> => {
 
 /** Another hub answers at this address than the one this browser has a copy of. Sending it our changes would mix the two. */
 export const OtherHub = () => {
-  const { unsent } = useSnapshot();
-  const [pictures, setPictures] = useState<number | null>(null);
+  const [waiting, setWaiting] = useState<{ readonly changes: ReadonlyArray<Delta>; readonly pictures: number } | null>(null);
   const [saved, setSaved] = useState(false);
   useEffect(() => {
-    hub.unsentPictures().then((found) => setPictures(found.length), () => setPictures(0));
+    // Starting over clears what every tab has saved, so all of them count.
+    Promise.all([hub.unsentChanges(), hub.unsentPictures().catch(() => [])]).then(([changes, pictures]) => setWaiting({ changes, pictures: pictures.length }), () => undefined);
   }, []);
-  const isNothingLost = unsent === 0 && pictures === 0;
+  const isNothingLost = waiting !== null && waiting.changes.length === 0 && waiting.pictures === 0;
   useEffect(() => {
     if (isNothingLost) void startOver();
   }, [isNothingLost]);
-  if (pictures === null || isNothingLost) return null;
+  if (waiting === null || isNothingLost) return null;
+  const { changes, pictures } = waiting;
+  const unsent = changes.length;
   const save = async () => {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([await unsentPage()], { type: "text/html" }));
+    link.href = URL.createObjectURL(new Blob([await unsentPage(changes)], { type: "text/html" }));
     link.download = "hub-unsent-changes.html";
     link.click();
     setSaved(true);

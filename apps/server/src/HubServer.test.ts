@@ -527,9 +527,19 @@ describe("the first start", () => {
         assert.strictEqual(old.prepare("SELECT count(*) AS count FROM records WHERE id = 'mine'").get()?.["count"], 1);
         old.close();
 
+        // A laptop has synced with this computer, and hears from it that it's part of another hub now.
+        const laptop = yield* makeHub("laptop");
+        yield* laptop.client.ConnectSync(to(pc));
+        yield* laptop.until("the data", (state) => state.task.has("private"));
+        const before = (yield* laptop.client.ServerInfo()).hubId ?? "";
+        assert.isNotEmpty(before);
         yield* pc.client.ConnectSync({ ...to(home), choice: "combine" });
         yield* home.until("both", (state) => state.task.has("private") && state.task.has("mine"));
         assert.deepStrictEqual(yield* titles(other), ["private"]);
+        yield* laptop.until("both", (state) => state.task.has("private") && state.task.has("mine"));
+        assert.strictEqual((yield* laptop.client.ServerInfo()).hubId, hubId);
+        // Windows with the copy from before go on, wherever they are.
+        for (const hub of [pc, home, laptop]) yield* hub.client.Pull({ since: 1, withHistory: false, hubId: before }).pipe(Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }));
       }).pipe(Effect.scoped),
     30_000,
   );

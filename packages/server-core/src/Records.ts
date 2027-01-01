@@ -225,12 +225,13 @@ const make = Effect.gen(function* () {
     // A cursor from before the database was replaced means nothing here, so start over.
     const since = options.since > current ? 0 : options.since;
     const skipOld = since === 0 && !options.withHistory ? 1 : 0;
+    // What belongs to a deleted project isn't deleted itself, so a client has to know of the project.
     const skipDeleted = skipOld === 1 && options.withDeleted !== true ? 1 : 0;
     const longGone = (yield* Clock.currentTimeMillis) - (BIN_DAYS + 1) * DAY_MS;
     const rows = yield* sql<Row>`
       SELECT * FROM records WHERE seq > ${since}
         AND NOT (${skipOld} = 1 AND kind = 'noteVersion' AND json_extract(fields, '$.superseded') = 1)
-        AND NOT (${skipDeleted} = 1 AND coalesce(json_extract(fields, '$.deletedAt'), ${longGone}) < ${longGone})
+        AND NOT (${skipDeleted} = 1 AND kind NOT IN ('project', 'note', 'task') AND coalesce(json_extract(fields, '$.deletedAt'), ${longGone}) < ${longGone})
       ORDER BY seq LIMIT ${PAGE_ROWS}`;
     const page = takePage(rows);
     const more = page.length < rows.length || rows.length === PAGE_ROWS;

@@ -168,6 +168,8 @@ The hub then has an address with HTTPS that only your tailnet can open. Whoever 
 
 Before 0.4.0 the hub answered other devices over plain HTTP. Where that's on, it still works, and Settings shows how to move. It can't be turned on any more, and a later version closes it.
 
+If you put a proxy of your own in front of a hub on a computer, such as nginx, let it pass on the `Host` header as it is. Other computers check with it that they've found your hub.
+
 ## Work on it
 
 ```sh

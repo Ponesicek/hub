@@ -199,6 +199,7 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     await page.getByText("Find the hub at a name like hub.example.com.").waitFor({ timeout: 15_000 });
   });
 
+  // The worker there is this one under an old number. A real 0.3.4 was tried by hand.
   it("puts a new version there by itself after an update", async () => {
     await cloudflare.pretendVersion("0.0.1");
     expect(await call("ServerInfo")).toContain('"0.0.1"');

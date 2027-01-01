@@ -11,6 +11,8 @@ export interface Persistence {
   readonly saveHubId: (hubId: string) => Promise<void>;
   /** Replaces this tab's unsent changes. */
   readonly saveOutbox: (outbox: ReadonlyArray<Delta>) => Promise<void>;
+  /** The unsent changes of every tab, also of closed ones. */
+  readonly outbox: () => Promise<ReadonlyArray<Delta>>;
   readonly putFile: (hash: string, file: Blob) => Promise<void>;
   readonly files: () => Promise<ReadonlyArray<readonly [hash: string, file: Blob]>>;
   readonly removeFile: (hash: string) => Promise<void>;
@@ -24,6 +26,7 @@ export const memoryPersistence = (): Persistence => {
     save: () => Promise.resolve(),
     saveHubId: () => Promise.resolve(),
     saveOutbox: () => Promise.resolve(),
+    outbox: () => Promise.resolve([]),
     putFile: (hash, file) => Promise.resolve(void files.set(hash, file)),
     files: () => Promise.resolve([...files]),
     removeFile: (hash) => Promise.resolve(void files.delete(hash)),
@@ -119,6 +122,7 @@ export const indexedDbPersistence = (tab: string): Persistence => {
       transaction.commit();
       await done(transaction);
     },
+    outbox: async () => result((await open()).transaction("outbox").objectStore("outbox").getAll() as IDBRequest<Array<Delta>>),
     putFile: async (hash, file) => {
       const transaction = (await open()).transaction("files", "readwrite");
       transaction.objectStore("files").put(file, hash);

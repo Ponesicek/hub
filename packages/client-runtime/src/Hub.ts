@@ -1,5 +1,8 @@
 import type { ServerInfo } from "@hub/contracts/rpc";
+import type { Delta } from "@hub/contracts/model";
 import { newId } from "@hub/domain/ids";
+import { mergeEntry } from "@hub/domain/merge";
+import { entryKey } from "@hub/domain/state";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
@@ -24,6 +27,8 @@ export interface Hub {
   readonly pictureUrl: (hash: string) => string;
   readonly signIn: (key: string) => Promise<"ok" | "wrong-key" | "unreachable">;
   readonly signOut: () => Promise<void>;
+  /** Changes that wait to be sent, of this tab and of every other one in this browser. */
+  readonly unsentChanges: () => Promise<ReadonlyArray<Delta>>;
   /** Pictures that wait to be sent. */
   readonly unsentPictures: () => Promise<ReadonlyArray<Blob>>;
   /** Deletes this browser's copy. The page has to load again after that. */
@@ -101,6 +106,14 @@ export const makeHub = ({ origin, persistence: makePersistence, live = "socket" 
     signOut: async () => {
       await fetch(`${origin}/api/session`, { method: "DELETE" }).catch(() => undefined);
       await persistence.clear();
+    },
+    unsentChanges: async () => {
+      const all = new Map<string, Delta>();
+      for (const delta of [...(await persistence.outbox().catch(() => [])), ...store.unsent(Number.POSITIVE_INFINITY)]) {
+        const key = entryKey(delta.kind, delta.id);
+        all.set(key, { kind: delta.kind, id: delta.id, ...mergeEntry(all.get(key), delta) } as Delta);
+      }
+      return [...all.values()];
     },
     unsentPictures: async () => (await persistence.files()).map(([, file]) => file),
     forgetCopy: () => persistence.clear(),

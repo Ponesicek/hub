@@ -347,6 +347,10 @@ const Reach = () => {
     setBusy(true);
     void hub.call(run).then(setSetup).catch(sayProblem).finally(() => setBusy(false));
   };
+  /** Asks first when it closes the way that this very browser came in. */
+  const closes = (origins: ReadonlyArray<string | null>) =>
+    desktop === undefined && origins.includes(window.location.origin) && !window.confirm("You’re using the hub through this address, so it stops working here. You can only turn it on again at the computer itself. Turn it off?");
+  const localOrigins = ["localhost", "127.0.0.1"].map((host) => `http://${host}:${local.port}`);
   return (
     <>
       {background.supported && (
@@ -360,10 +364,10 @@ const Reach = () => {
       )}
       <Row
         label="Browser and agents on this computer"
-        hint={local.on ? `They find the hub at http://localhost:${local.port}. The app doesn’t need this.` : "Opens a port that only this computer can reach. The app doesn’t need it."}
+        hint={local.on ? `They find the hub at http://localhost:${local.port}. The app doesn’t need this.` : hosting.on ? `Off, but port ${local.port} is open on this computer while you host it for your other devices.` : "Opens a port that only this computer can reach. The app doesn’t need it."}
         htmlFor="local"
       >
-        <Switch id="local" checked={local.on} disabled={busy} onCheckedChange={(on: boolean) => change((rpc) => rpc.SetLocalPort({ on }))} />
+        <Switch id="local" checked={local.on} disabled={busy} onCheckedChange={(on: boolean) => (on || !closes(hosting.on ? [] : localOrigins)) && change((rpc) => rpc.SetLocalPort({ on }))} />
       </Row>
       {desktop !== undefined && (
         <Row label="Use it in your browser" hint="Opens the hub there and signs you in. This turns the setting above on.">
@@ -383,7 +387,7 @@ const Reach = () => {
         hint="Through Tailscale, with HTTPS, while this computer is on. Whoever has the key can open your hub and run programs on this computer."
         htmlFor="hosting"
       >
-        <Switch id="hosting" checked={hosting.on} disabled={busy} onCheckedChange={(on: boolean) => change((rpc) => rpc.SetHosting({ on }))} />
+        <Switch id="hosting" checked={hosting.on} disabled={busy} onCheckedChange={(on: boolean) => (on || !closes([hosting.address])) && change((rpc) => rpc.SetHosting({ on }))} />
       </Row>
       {hosting.on && (
         <Row wide label="Address" hint={hosting.problem === null ? hosting.address : <span className="text-destructive">{hosting.problem}</span>}>
@@ -397,7 +401,7 @@ const Reach = () => {
           label="The old way in is still open"
           hint={`Without HTTPS, at ${plain.addresses.join(", ") || "no address now"}. A later version closes it. Turn on the setting above: computers then move by themselves, and phones when they scan the new code.`}
         >
-          <Button variant="outline" disabled={busy} onClick={() => change((rpc) => rpc.ClosePlain())}>Close it now</Button>
+          <Button variant="outline" disabled={busy} onClick={() => closes(plain.addresses) || change((rpc) => rpc.ClosePlain())}>Close it now</Button>
         </Row>
       )}
       {phone && hosting.address !== null && <Phone link={`${hosting.address}/#key=${encodeURIComponent(hosting.key ?? "")}`} onClose={() => setPhone(false)} />}

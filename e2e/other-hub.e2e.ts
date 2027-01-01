@@ -48,6 +48,9 @@ afterAll(async () => {
 
 describe("another hub", { timeout: 30_000 }, () => {
   it("asks what should happen with the data, and takes the other hub's", async () => {
+    // A window that opens sends what closed ones left, so this one is open first.
+    await page.goto(`${mine.base}/settings`);
+    await page.getByRole("button", { name: "Connect", exact: true }).waitFor();
     // This window hears of nothing, and has something that it never sent.
     const away = await open(mine, "/inbox");
     await away.getByRole("button", { name: "Mine alone" }).waitFor();
@@ -55,14 +58,16 @@ describe("another hub", { timeout: 30_000 }, () => {
     await add(away, "never sent <b>");
     await away.getByRole("button", { name: "Never sent <b>" }).waitFor();
 
-    await page.goto(`${mine.base}/settings`);
     await page.getByRole("button", { name: "Connect", exact: true }).click();
     await page.getByLabel("Address", { exact: true }).fill(other.base);
     await page.getByLabel("Key", { exact: true }).fill(other.key);
     await page.getByRole("dialog").getByRole("button", { name: "Connect" }).click();
     await page.getByText("That hub has other data than this computer.").waitFor();
     await page.getByRole("button", { name: "Use what’s there" }).click();
-    // Nothing was unsent in this window, so it starts over by itself.
+    // Nothing is unsent in this window, but starting over would clear what the other one saved.
+    await page.getByRole("heading", { name: "Another hub is at this address now" }).waitFor();
+    await page.getByText("1 change").waitFor();
+    await page.getByRole("button", { name: "Open the hub without them" }).click();
     await page.getByText("Up to date").waitFor();
     await page.goto(`${mine.base}/inbox`);
     await page.getByRole("button", { name: "Theirs alone" }).waitFor();

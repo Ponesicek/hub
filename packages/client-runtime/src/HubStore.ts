@@ -208,13 +208,16 @@ export class HubStore {
   }
 }
 
+/** Without the record that says it's gone, what belongs to it would look as if it weren't. */
+const owns: ReadonlySet<Kind> = new Set(["project", "note", "task"]);
+
 /** Drops replaced note texts and things long gone from the bin; the server does the same. */
 const forgetOld = (replica: Replica, touched: ReadonlyArray<Delta>, before: number): Replica => {
   const old = touched.filter(({ kind, id }) => {
     const fields = replica.entries.get(entryKey(kind, id))?.fields;
     if (fields === undefined) return false;
     if (kind === "noteVersion") return fields["superseded"] === true;
-    return typeof fields["deletedAt"] === "number" && fields["deletedAt"] < before;
+    return !owns.has(kind) && typeof fields["deletedAt"] === "number" && fields["deletedAt"] < before;
   });
   if (old.length === 0) return replica;
   const entries = new Map(replica.entries);

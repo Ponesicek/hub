@@ -80,7 +80,7 @@ export const layerCore = CoreRpcs.toLayer(
         ),
       ListAgents: () => serverProblem("listing agents")(agents.list),
       RemoveAgent: ({ id }) => serverProblem("removing an agent")(agents.remove(id)),
-      CheckIn: (machine) => atHome(home.checkIn(machine)),
+      CheckIn: ({ formerHubIds = [], ...machine }) => atHome(Effect.andThen(identity.adopt(formerHubIds), home.checkIn(machine))),
       ListMachines: () => atHome(home.machines),
       ClaimHandoff: (claim) => Effect.map(atHome(home.claim(claim)), (granted) => ({ granted })),
       MoveHandoff: (claim) => atHome(home.move(claim)),
