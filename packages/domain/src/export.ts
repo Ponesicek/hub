@@ -1,6 +1,6 @@
 import { dayOf } from "./days.ts";
 import { labelsOf } from "./labels.ts";
-import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, planId, titleOf, type DocumentNode } from "./notes.ts";
+import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, plainText, planId, titleOf, type DocumentNode } from "./notes.ts";
 import { liveTasks, projectLinks } from "./rules.ts";
 import { isCanceled, type HubState } from "./state.ts";
 import { bigOf, plainPlan, statusOf } from "./tasks.ts";
@@ -41,7 +41,7 @@ export const exportPictures = (state: HubState): ReadonlyMap<string, string> => 
   );
 };
 
-/** One folder per project: documents as Markdown and tasks as a spreadsheet. */
+/** One folder per project: documents as Markdown or HTML, and tasks as a spreadsheet. */
 export const exportFiles = (state: HubState): Readonly<Record<string, string>> => {
   const files: Record<string, string> = {};
   const day = (at: number | null) => (at === null ? "" : dayOf(at));
@@ -73,11 +73,11 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
     ]
       .map((row) => row.map(cell).join(","))
       .join("\r\n");
-  const text = (body: string, folder: string) => plainMarkdown(state, body, (hash) => pictureFrom(hash, folder.split("/").length));
+  const pictureIn = (folder: string) => (hash: string) => pictureFrom(hash, folder.split("/").length);
   const addDocuments = (nodes: ReadonlyArray<DocumentNode>, folder: string, name = uniqueNames()) => {
     for (const { note, pages } of nodes) {
       const own = name(fileName(titleOf(note)));
-      files[`${folder}/${own}.md`] = text(noteBody(state, note.id), folder);
+      files[`${folder}/${own}.${note.format === "html" ? "html" : "md"}`] = plainText(state, note, noteBody(state, note.id), pictureIn(folder));
       // The pages inside a document are in a folder with its name.
       addDocuments(pages, `${folder}/${own}`);
     }
@@ -98,7 +98,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
         ...[project.repoUrl, project.siteUrl].filter((url) => url !== ""),
         ...projectLinks(state, project.id).map(({ title, url }) => (title === "" ? url : `[${title}](${url})`)),
       ].join("\n"),
-      text(noteBody(state, homeId(project.id)), folder),
+      plainMarkdown(state, noteBody(state, homeId(project.id)), pictureIn(folder)),
     ]
       .filter((part) => part !== "")
       .join("\n\n");

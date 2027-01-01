@@ -147,6 +147,10 @@ export const Task = Schema.Struct({
 });
 export type Task = typeof Task.Type;
 
+/** What a document's text is. HTML is a whole page, which is shown in a frame of its own and never as part of the hub. */
+export const NoteFormat = Schema.Literals(["markdown", "html"]);
+export type NoteFormat = typeof NoteFormat.Type;
+
 /** What the interface calls a document. A project's own page is one too, with a fixed id. */
 export const Note = Schema.Struct({
   /** Null for a document outside every project. The same for all pages inside one document. */
@@ -158,6 +162,7 @@ export const Note = Schema.Struct({
   title: Name,
   /** Not a document itself, but a text to start new ones from. */
   template: Schema.Boolean,
+  format: NoteFormat,
   createdAt: Instant,
   deletedAt: Schema.NullOr(Instant),
 });
@@ -293,7 +298,7 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
   project: { sort: "manual", usualDeviceId: null, profileIds: [] },
   task: { canceledAt: null, documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
-  note: { parentId: null, taskId: null, template: false },
+  note: { parentId: null, taskId: null, template: false, format: "markdown" },
   attachment: { noteId: null },
   device: { hiddenAt: null },
   settings: { goesUntil: "merged", profiles: [] },

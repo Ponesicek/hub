@@ -109,6 +109,11 @@ describe("a hub on Cloudflare", { timeout: 40_000 }, () => {
     expect(await call("Pull", { since: 0, withHistory: false })).toContain("From an agent");
   });
 
+  it("has the frame for HTML documents there too", async () => {
+    const frame = await fetch(`${cloudflare.origin}/page.html`);
+    expect(await frame.text()).toContain("default-src 'none'; script-src 'unsafe-inline'");
+  });
+
   it("puts it there again without losing the key or the data", async () => {
     await page.goto(`${hub.base}/settings`);
     await page.getByText("This computer puts new versions there by itself.").waitFor();

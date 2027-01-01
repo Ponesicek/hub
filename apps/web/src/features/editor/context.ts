@@ -1,3 +1,4 @@
+import type { NoteFormat } from "@hub/contracts/model";
 import { createContext, useContext } from "react";
 
 export interface EditorProps {
@@ -7,6 +8,7 @@ export interface EditorProps {
   readonly placeholder: string;
   readonly readOnly: boolean;
   readonly noteId: string;
+  readonly format: NoteFormat;
   /** Creates a task from a line and returns its id. */
   readonly onTask: (title: string) => string;
   readonly onToggle: (taskId: string) => void;
@@ -16,7 +18,7 @@ export interface EditorProps {
 }
 
 /** What the parts inside the editor can ask the hub for. */
-export type EditorActions = Omit<EditorProps, "value" | "onChange" | "label" | "placeholder" | "readOnly">;
+export type EditorActions = Omit<EditorProps, "value" | "onChange" | "label" | "placeholder" | "readOnly" | "format">;
 
 export const EditorActionsContext = createContext<EditorActions | null>(null);
 

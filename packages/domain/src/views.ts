@@ -1,7 +1,7 @@
 import { NamedColor, type ProjectColor } from "@hub/contracts/model";
 
 import { addDays, dayOf, daysBetween, startOfWeek } from "./days.ts";
-import { documentsOf, homeId, isOwned, noteBody, noteVersions, titleOf } from "./notes.ts";
+import { documentsOf, homeId, isOwned, noteBody, noteVersions, titleOf, wordsOf } from "./notes.ts";
 import { byOrder } from "./order.ts";
 import {
   ASK_AFTER_INBOX_DAYS,
@@ -280,7 +280,8 @@ export const search = (state: HubState, query: string, limit = 30): ReadonlyArra
     );
   }
   for (const { note } of documentsOf(state).byId.values()) {
-    consider({ kind: "note", id: note.id, title: titleOf(note), projectId: note.projectId, place: "note" }, noteBody(state, note.id), 2);
+    const body = noteBody(state, note.id);
+    consider({ kind: "note", id: note.id, title: titleOf(note), projectId: note.projectId, place: "note" }, note.format === "html" ? wordsOf(body) : body, 2);
   }
   return found
     .sort((a, b) => a.score - b.score)

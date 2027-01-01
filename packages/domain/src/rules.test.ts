@@ -7,7 +7,7 @@ import { makeClock } from "./clock.ts";
 import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
 import { handoffMessage } from "./handoff.ts";
-import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown } from "./notes.ts";
+import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown, wordsOf } from "./notes.ts";
 import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
 import { profilesOf, removeProfile, saveProfile, shownIn } from "./profiles.ts";
 import { readPullRequest } from "./pull-requests.ts";
@@ -863,11 +863,23 @@ describe("documents", () => {
     expect(handoffMessage(hub.state, hub.task("t"), [])).toContain('A document that belongs to this task, "spec":\n\nFive metres');
   });
 
+  it("takes an HTML document as it is, and finds it by what you'd read there", () => {
+    const { hub } = withPages();
+    const html = "<style>.owl{}</style><h1>Bats &amp; <b>birds</b></h1><script>const fence = '````', moth = 1 < 2</script><!-- fox --><p>[[bats]]\n- [ ] x ^0123456789abcdef";
+    hub.act(Rules.createNote("cave", "Chart", html, "PC", NOW, "chart", { format: "html" }));
+    hub.act(Rules.createTask(hub.state, { title: "Draw", projectId: "cave", documentIds: ["chart"] }, NOW, "t"));
+    expect(exportFiles(hub.state)["Cave game/Chart.html"]).toBe(html);
+    expect(handoffMessage(hub.state, hub.task("t"), [])).toContain(`"Chart":\n\n\`\`\`\`\`html\n${html}\n\`\`\`\`\`\n`);
+    const found = (query: string) => search(hub.state, query).filter((item) => item.id === "chart").length;
+    expect(["bats birds", "owl", "moth", "fox", "h1"].map(found)).toEqual([1, 0, 0, 0, 0]);
+    expect(wordsOf(`${"<".repeat(200_000)}<script>`.repeat(2)).trim()).toMatch(/^<+/);
+  });
+
   it("reads records from before documents had parents", () => {
     const at = makeClock("old").next(NOW);
     const fields = { projectId: "cave", title: "Old", createdAt: NOW, deletedAt: null };
     const clocks = Object.fromEntries(Object.keys(fields).map((name) => [name, at]));
     const { state } = applyDeltas(emptyReplica, [{ kind: "note", id: "old", fields, clocks }]);
-    expect(state.note.get("old")).toMatchObject({ title: "Old", parentId: null, template: false });
+    expect(state.note.get("old")).toMatchObject({ title: "Old", parentId: null, template: false, format: "markdown" });
   });
 });

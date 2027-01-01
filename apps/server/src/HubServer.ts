@@ -11,6 +11,7 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import * as HttpRouter from "effect/http/HttpRouter";
 import * as HttpServer from "effect/http/HttpServer";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpStaticServer from "effect/http/HttpStaticServer";
 import * as NodeHttp from "node:http";
@@ -116,14 +117,15 @@ const layerWorkers = Layer.mergeAll(
 
 const securityHeaders = HttpRouter.middleware(
   (handler) =>
-    Effect.map(
-      handler,
-      HttpServerResponse.setHeaders({
-        "x-frame-options": "DENY",
+    Effect.gen(function* () {
+      const { url } = yield* HttpServerRequest.HttpServerRequest;
+      return HttpServerResponse.setHeaders(yield* handler, {
+        // The frame that the hub shows HTML documents in. It's empty until the hub writes in it.
+        "x-frame-options": url === "/page.html" ? "SAMEORIGIN" : "DENY",
         "x-content-type-options": "nosniff",
         "referrer-policy": "no-referrer",
-      }),
-    ),
+      });
+    }),
   { global: true },
 );
 

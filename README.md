@@ -128,7 +128,9 @@ Documents hold everything else, in a project or outside one, and can have pages 
 - `[[` or `@` links to a document, a task or a project. What you link to shows where it's linked from.
 - `Ctrl Enter` turns the line into a task of the hub.
 
-A document that belongs to a task goes to T3 Code with it. Everything is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
+A document that belongs to a task goes to T3 Code with it. What you write is saved as Markdown; **Edit as Markdown** in a document's menu shows it.
+
+A document can also be an HTML page, for what Markdown can't show: a mockup, a chart, or a report you can click through. Mostly an agent writes those, but you can paste one: start a new document and choose **HTML**. Its scripts run, but they can't reach your hub or the internet, so everything it needs has to be in it. The button with the brackets, at the top, shows its code.
 
 ### Pull requests
 
@@ -156,7 +158,7 @@ What an agent deletes goes to the bin, and the older text of a document stays in
 
 ### Share a document
 
-**Share** in a document's menu makes a link. Anyone who has it can read that document and its pictures, as they are now and as you change them. They can't change anything, and see nothing else of your hub. What the document links to appears by its name. Pages inside it aren't shared.
+**Share** in a document's menu makes a link. Anyone who has it can read that document and its pictures, as they are now and as you change them. They can't change anything, and see nothing else of your hub. An HTML page looks and works there as it does in the hub. What the document links to appears by its name. Pages inside it aren't shared.
 
 **Settings → Shared documents** lists what's shared, and turns a link off. Others only reach it when your hub is on Cloudflare. With a hub on your own computer, they have to be in your tailnet.
 

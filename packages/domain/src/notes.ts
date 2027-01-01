@@ -1,3 +1,5 @@
+import type { NoteFormat } from "@hub/contracts/model";
+
 import { isCanceled, type HubState, type Rec } from "./state.ts";
 
 /** A line that became a task ends in ` ^<task id>`. The checkbox itself follows the task's state. */
@@ -264,5 +266,12 @@ export const sharedMarkdown = (state: HubState, body: string, picture: (hash: st
     .replace(/&#x20;$/gm, "")
     .replace(picturePattern, (_address, hash: string) => picture(hash));
 
+/** A document's text for elsewhere. HTML has nothing of the hub's in it, so it stays as it is. */
+export const plainText = (state: HubState, { format }: { readonly format: NoteFormat }, body: string, picture?: (hash: string) => string | undefined): string =>
+  format === "html" ? body : plainMarkdown(state, body, picture);
+
+/** What you'd read on an HTML page, for searching: a word in its code isn't what it's about. */
+export const wordsOf = (html: string): string => html.replace(/<(script|style)\b[\s\S]*?(?:<\/\1\s*>|$)|<!--[\s\S]*?(?:-->|$)|<[^<>]*>/gi, " ");
+
 /** A text to start another document from: the tasks in it become plain checkboxes. */
-export const asTemplate = (body: string): string => body.replace(new RegExp(taskLine, "gm"), "$1[ ] $2");
+export const asTemplate = ({ format }: { readonly format: NoteFormat }, body: string): string => (format === "html" ? body : body.replace(new RegExp(taskLine, "gm"), "$1[ ] $2"));

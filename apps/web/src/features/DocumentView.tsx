@@ -1,9 +1,9 @@
-import type { NoteVersion } from "@hub/contracts/model";
+import type { NoteFormat, NoteVersion } from "@hub/contracts/model";
 import { dayOf } from "@hub/domain/days";
-import { backlinksTo, documentsOf, noteBody, noteVersions, pathTo, plainMarkdown, templatesOf, titleOf } from "@hub/domain/notes";
+import { backlinksTo, documentsOf, noteBody, noteVersions, pathTo, plainText, templatesOf, titleOf } from "@hub/domain/notes";
 import * as Rules from "@hub/domain/rules";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { ChevronRight, Ellipsis, FileText, Plus } from "lucide-react";
+import { ChevronRight, Code, Ellipsis, Eye, FileText, Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 
 import { Modal } from "~/components/form.tsx";
@@ -67,7 +67,7 @@ export const History = ({ noteId, onClose }: { readonly noteId: string; readonly
           </ul>
           <div>
             <pre className="max-h-[46vh] overflow-auto rounded-md border p-4 text-base font-sans whitespace-pre-wrap wrap-anywhere">
-              {version === undefined ? "" : plainMarkdown(state, version.body) || "Empty"}
+              {version === undefined ? "" : plainText(state, state.note.get(noteId) ?? { format: "markdown" }, version.body) || "Empty"}
             </pre>
             {version !== undefined && shown > 0 && (
               <Button
@@ -97,14 +97,18 @@ const Step = ({ children }: { readonly children: ReactNode }) => (
 const crumb = "flex min-w-0 shrink items-center gap-1.5 text-fg-3 hover:text-foreground max-md:hidden";
 
 /** An empty document offers something to start from. */
-const StartFrom = ({ onPick }: { readonly onPick: (body: string) => void }) => {
+const StartFrom = ({ onPick }: { readonly onPick: (body: string, format: NoteFormat) => void }) => {
   const state = useHubState();
   const own = useMemo(() => templatesOf(state), [state]);
-  const choices = [...own.map((note) => ({ id: note.id, name: titleOf(note), body: noteBody(state, note.id) })), ...templates.map((item) => ({ id: item.name, ...item }))];
+  const choices = [
+    ...own.map((note) => ({ id: note.id, name: titleOf(note), body: noteBody(state, note.id), format: note.format })),
+    ...templates.map((item) => ({ id: item.name, ...item, format: "markdown" as const })),
+    { id: "html", name: "HTML", body: "", format: "html" as const },
+  ];
   return (
     <div className="mt-6 flex flex-wrap items-center gap-1.5 text-fg-3">
       <span className="mr-1">Start from</span>
-      {choices.map(({ id, name, body }) => <Button key={id} size="sm" variant="outline" onClick={() => onPick(body)}>{name}</Button>)}
+      {choices.map(({ id, name, body, format }) => <Button key={id} size="sm" variant="outline" onClick={() => onPick(body, format)}>{name}</Button>)}
     </div>
   );
 };
@@ -124,8 +128,17 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
   const backlinks = useMemo(() => backlinksTo(state, { kind: "note", id: noteId }), [state, noteId]);
   // A new document starts at its name.
   const [isNew] = useState(note?.title === "" && text === "");
+  const isHtml = note?.format === "html";
+  const [showsCode, setShowsCode] = useState(isHtml && text === "");
+  const readOnly = note?.projectId != null && state.project.get(note.projectId)?.status === "dropped";
+  const write = () => {
+    if (!isHtml) return focusEditor();
+    if (readOnly) return;
+    setShowsCode(true);
+    requestAnimationFrame(focusEditor);
+  };
   useKeys([
-    ["edit", focusEditor, noTaskOpen],
+    ["edit", write, noTaskOpen],
     ["newDocument", () => note !== undefined && openDocument(newDocument(note.projectId, note.template ? null : note.id)), noTaskOpen],
   ]);
 
@@ -135,17 +148,25 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
   const project = note.projectId === null ? undefined : state.project.get(note.projectId);
   const path = pathTo(state, note);
   const around = path.at(-1);
-  const readOnly = project?.status === "dropped";
   const leave = () => {
     if (around !== undefined) openDocument(around.id);
     else if (project !== undefined) void navigate({ to: "/projects/$projectId", params: { projectId: project.id } });
     else void navigate({ to: "/documents" });
   };
 
+  const startFrom = (body: string, format: NoteFormat) => {
+    if (format === "html") {
+      hub.act(Rules.setNoteFormat(noteId, format), "Made it an HTML page");
+      setShowsCode(body === "");
+    }
+    if (body !== "") edit(body);
+    // The editor for Markdown is still there until the next frame.
+    else requestAnimationFrame(focusEditor);
+  };
   const download = () => {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([plainMarkdown(state, text)], { type: "text/markdown" }));
-    link.download = `${titleOf(note)}.md`;
+    link.href = URL.createObjectURL(new Blob([plainText(state, note, text)], { type: isHtml ? "text/html" : "text/markdown" }));
+    link.download = `${titleOf(note)}.${isHtml ? "html" : "md"}`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   };
@@ -167,13 +188,16 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
       }
       actions={
         <>
+          {isHtml && !readOnly && (
+            <IconButton label={showsCode ? "Show the page" : "Edit the HTML"} onClick={() => setShowsCode(!showsCode)}>{showsCode ? <Eye /> : <Code />}</IconButton>
+          )}
           {node !== undefined && !readOnly && <IconButton label="New page inside" shortcut="newDocument" onClick={() => openDocument(newDocument(note.projectId, noteId))}><Plus /></IconButton>}
           <DropdownMenu>
             <DropdownMenuTrigger render={<IconButton label="Document options"><Ellipsis /></IconButton>} />
             <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => setEditsSource(!source)}>{source ? "Edit as a page" : "Edit as Markdown"}</DropdownMenuItem>
+              {!isHtml && <DropdownMenuItem onSelect={() => setEditsSource(!source)}>{source ? "Edit as a page" : "Edit as Markdown"}</DropdownMenuItem>}
               <DropdownMenuItem onSelect={() => { save(); setShowsHistory(true); }}>Older versions</DropdownMenuItem>
-              <DropdownMenuItem onSelect={download}>Download as Markdown</DropdownMenuItem>
+              <DropdownMenuItem onSelect={download}>Download as {isHtml ? "HTML" : "Markdown"}</DropdownMenuItem>
               {!note.template && <DropdownMenuItem onSelect={() => { save(); setShares(true); }}>Share</DropdownMenuItem>}
               <DropdownMenuSeparator />
               {node !== undefined ? (
@@ -186,18 +210,18 @@ export const DocumentView = ({ noteId }: { readonly noteId: string }) => {
         </>
       }
     >
-      <div className="mx-auto max-w-190 px-8 pt-12 pb-[20vh] max-md:px-4 max-md:pt-6">
+      <div className={`px-8 max-md:px-4 ${isHtml && !showsCode ? "flex min-h-full flex-col pt-6 pb-8 max-md:pt-4 max-md:pb-4" : "mx-auto max-w-190 pt-12 pb-[20vh] max-md:pt-6"}`}>
         <QuietField
           label="Document name"
           value={note.title}
           placeholder="Untitled"
           autoFocus={isNew}
-          onEnter={focusEditor}
+          onEnter={write}
           onSave={(title) => hub.act(Rules.renameNote(noteId, title), "Renamed a document")}
           className="mb-4 text-title font-semibold tracking-[-0.018em]"
         />
-        <DocumentBody noteId={noteId} projectId={note.projectId} text={text} onEdit={edit} label="Document" placeholder="Write something, or type / for more" readOnly={readOnly} />
-        {text.trim() === "" && !readOnly && !note.template && noteVersions(state, noteId).length === 1 && <StartFrom onPick={edit} />}
+        <DocumentBody noteId={noteId} projectId={note.projectId} text={text} onEdit={edit} label="Document" placeholder="Write something, or type / for more" readOnly={readOnly} showsCode={showsCode && !readOnly} />
+        {text.trim() === "" && !readOnly && !note.template && !isHtml && noteVersions(state, noteId).length === 1 && <StartFrom onPick={startFrom} />}
         {node !== undefined && node.pages.length > 0 && (
           <section className="mt-10 border-t pt-4">
             <h2 className="mb-1 flex items-center gap-1.5 text-xs font-medium text-fg-3"><FileText size={13} /> Pages inside</h2>
