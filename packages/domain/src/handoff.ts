@@ -1,3 +1,5 @@
+import type { GoesUntil } from "@hub/contracts/model";
+
 import { nameOf, noteBody, plainMarkdown } from "./notes.ts";
 import type { HubState, Rec } from "./state.ts";
 import { bigOf, openSubTasks, plainPlan, planOf } from "./tasks.ts";
@@ -39,6 +41,20 @@ const around = (big: Rec<"task">, plan: string): string => {
 const withDetails = ({ title, details }: Rec<"task">): string =>
   details.trim() === "" ? title : `${title}\n${details.trim().replace(/^(?=.)/gm, "  ")}`;
 
+/** The words that agents know these by, from their own instructions. */
+export const untilNames: Record<GoesUntil, string> = { merged: "Full send", ready: "Full stop" };
+
+const ending = (task: Rec<"task">, project: Rec<"project"> | undefined): string => {
+  switch (task.handoff?.until) {
+    case "merged":
+      return `${untilNames.merged}: finish this on your own, from here to a merged pull request.`;
+    case "ready":
+      return `${untilNames.ready}: finish this on your own, up to a pull request that's ready to merge. Leave the merging to me.`;
+    case undefined:
+      return project?.asksForPullRequest === true ? "When you're finished, open a pull request." : "";
+  }
+};
+
 /** The first message of a T3 Code thread. Its first line becomes the thread's title, so the task goes first. */
 export const handoffMessage = (
   state: HubState,
@@ -65,7 +81,7 @@ export const handoffMessage = (
       return text === "" ? "" : `${opening}\n\n${text}`;
     }),
     background(project),
-    project?.asksForPullRequest === true ? "When you're finished, open a pull request." : "",
+    ending(task, project),
   ]
     .filter((part) => part !== "")
     .join("\n\n");

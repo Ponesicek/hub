@@ -1,4 +1,5 @@
 import { suggestProject } from "@hub/domain/capture";
+import { untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
 import { readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
@@ -10,6 +11,7 @@ import type { ProjectRec, TaskRec } from "@hub/domain/views";
 import { authorName, hub, serverInfo } from "./hub.ts";
 
 import { count } from "./ui/format.ts";
+import { keys, type KeyId } from "./ui/keys.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
 import { makeCell } from "./ui/store.ts";
 
@@ -20,9 +22,9 @@ export type DialogState =
   | { readonly type: "capture" }
   | { readonly type: "keys" }
   | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string }
-  | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject }
-  | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject }
-  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string }
+  | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject; readonly wishes?: Rules.HandoffWishes }
+  | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject; readonly wishes?: Rules.HandoffWishes | undefined }
+  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
   | { readonly type: "into"; readonly taskId: string }
@@ -166,34 +168,52 @@ export const unlinkPullRequest = (task: TaskRec): void => {
   sayDone("Took it off the task");
 };
 
+/** The keys that give a task to T3 Code. They differ in what they ask for. */
+export const t3Keys = ["t3", "t3Worktree", "t3Full", "t3FullWorktree"] as const;
+
+export const wishesOf = (key: (typeof t3Keys)[number]): Rules.HandoffWishes => ({
+  worktree: key === "t3Worktree" || key === "t3FullWorktree",
+  ...(key === "t3Full" || key === "t3FullWorktree" ? { until: Rules.settingsOf(state()).goesUntil } : {}),
+});
+
+/** What a key does, with the settings as they are now. */
+export const nameOfKey = (current: HubState, key: KeyId): string => {
+  const full = untilNames[Rules.settingsOf(current).goesUntil];
+  return key === "t3Full" ? `${full} with T3 Code` : key === "t3FullWorktree" ? `${full} in a worktree` : keys[key].name;
+};
+
 /** Gives the task to T3 Code. That's all the hub does: the rest happens there. */
-export const handOver = (given: TaskRec, projectId = given.projectId): void => {
+export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, projectId = given.projectId): void => {
   const task = refresh(given);
   if (isHandedOver(task)) return;
   if (projectId === null) {
-    dialog.set({ type: "project", taskId: task.id, after: "t3" });
+    dialog.set({ type: "project", taskId: task.id, after: "t3", wishes });
     return;
   }
   const info = serverInfo();
   const deviceId = Rules.deviceFor(state(), projectId, info?.deviceId ?? null);
   if (deviceId === undefined) {
-    if (info?.kind === "device") dialog.set({ type: "folder", projectId, handOver: task.id });
+    if (info?.kind === "device") dialog.set({ type: "folder", projectId, handOver: task.id, wishes });
     else say("Open the hub on your computer once and choose this project's code folder.");
     return;
   }
   const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
-  hub.act([...move, ...Rules.handOver(task.id, deviceId, now())], `Gave ${task.title} to T3 Code`);
+  hub.act([...move, ...Rules.handOver(task.id, deviceId, now(), wishes)], `Gave ${task.title} to T3 Code`);
   const name = state().device.get(deviceId)?.name;
-  say(deviceId === info?.deviceId || name === undefined ? "Given to T3 Code" : `Given to T3 Code on ${name}`);
+  const where = deviceId === info?.deviceId || name === undefined ? "T3 Code" : `T3 Code on ${name}`;
+  say(`${wishes.until === undefined ? "Given" : `${untilNames[wishes.until]}: given`} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}`);
 };
 
-export const chooseProject = (task: TaskRec, projectId: string | null, after: AfterProject): void => {
+/** For the button of a task. When a thread didn't start, it asks for the same as before. */
+export const handOverAgain = (task: TaskRec): void => handOver(task, (task.place === "t3" ? task.handoff : null) ?? {});
+
+export const chooseProject = (task: TaskRec, projectId: string | null, after: AfterProject, wishes?: Rules.HandoffWishes): void => {
   if (after === "note") toNote(task, projectId);
   else if (projectId === null) return;
   else if (after === "next") toProject(task, projectId);
   else if (after === "today") toToday(task, projectId);
   else if (after === "start") start(task, projectId);
-  else handOver(task, projectId);
+  else handOver(task, wishes, projectId);
 };
 
 export const remove = (task: TaskRec): void => {

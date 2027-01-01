@@ -11,7 +11,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, handOver, reopen } from "../actions.ts";
+import { dialog, handOverAgain, reopen } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
@@ -75,7 +75,7 @@ export const TaskPage = ({ taskId }: { readonly taskId: string }) => {
         place === "done" ? (
           !readOnly && <Button variant="outline" onClick={() => reopen(task)}>Reopen</Button>
         ) : (
-          canHandOver && <Button variant="outline" onClick={() => handOver(task)}>{task.place === "t3" && task.handoff !== null ? "Try again" : "Give to T3 Code"}</Button>
+          canHandOver && <Button variant="outline" onClick={() => handOverAgain(task)}>{task.place === "t3" && task.handoff !== null ? "Try again" : "Give to T3 Code"}</Button>
         )
       }
     >

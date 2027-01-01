@@ -11,11 +11,11 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { dialog, finish, handOver, putBack, remove, reopen, start, stoppedQuestion, toToday } from "../actions.ts";
+import { dialog, finish, handOver, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { currentId, editName, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
-import { useKeys } from "../ui/keys.ts";
+import { useKeys, type Binding } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
@@ -149,6 +149,7 @@ const useHubKeys = () => {
     const task = current();
     if (task !== undefined) keepCursor(() => run(task));
   };
+  const canHandOver = is((task) => task.place !== "done" && !isHandedOver(task));
   useKeys([
     ["down", () => moveBy(1)],
     ["up", () => moveBy(-1)],
@@ -166,7 +167,7 @@ const useHubKeys = () => {
     ["done", act((task) => { if (task.place === "done") return reopen(task); openTask(undefined); finish(task); }), is(() => true)],
     ["today", act(toToday), is((task) => task.place !== "today")],
     ["start", act((task) => start(task)), is((task) => task.place !== "done" && task.place !== "t3")],
-    ["t3", act(handOver), is((task) => task.place !== "done" && !isHandedOver(task))],
+    ...t3Keys.map((key): Binding => [key, act((task) => handOver(task, wishesOf(key))), canHandOver]),
     ["putBack", act(putBack), is((task) => task.place === "today" || task.place === "t3")],
     ["project", act((task) => dialog.set({ type: "project", taskId: task.id, after: "next" })), is(() => true)],
     ["into", act((task) => dialog.set({ type: "into", taskId: task.id })), is((task) => task.place !== "done" && !isBig(hub.store.state, task.id))],

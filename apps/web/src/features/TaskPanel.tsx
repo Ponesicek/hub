@@ -11,7 +11,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { addSubTask, dialog, finish, handOver, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
+import { addSubTask, dialog, finish, handOverAgain, putBack, remove, reopen, toProject, toToday } from "../actions.ts";
 import { useHubState, useToday } from "../hub.ts";
 import { enterPane, returnToList } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
@@ -146,7 +146,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
 
       <div className="border-t safe-bottom">
         <div className="flex h-12 items-center gap-1.5 px-4 max-md:h-16">
-          {canHandOver && <Button onClick={() => handOver(task)}>{task.place === "t3" && task.handoff !== null ? "Try again" : "Give to T3 Code"}</Button>}
+          {canHandOver && <Button onClick={() => handOverAgain(task)}>{task.place === "t3" && task.handoff !== null ? "Try again" : "Give to T3 Code"}</Button>}
           {task.place === "done" ? (
             <Button variant="outline" onClick={() => reopen(task)}>Reopen <KeyHint of="done" /></Button>
           ) : (

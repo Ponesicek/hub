@@ -3,6 +3,8 @@ import type { ReactNode } from "react";
 
 import { Kbd } from "~/components/ui/kbd.tsx";
 
+import { nameOfKey } from "../actions.ts";
+import { useHubState } from "../hub.ts";
 import { keys, type KeyId } from "../ui/keys.ts";
 
 const labels = { keyLabels: { Space: "Space", Enter: "Enter", Delete: "Del" }, parts: true } as const;
@@ -27,7 +29,7 @@ const allHotkeys = (id: KeyId): ReadonlyArray<DisplayHotkey> => {
 
 const groups: ReadonlyArray<readonly [title: string, ids: ReadonlyArray<KeyId>]> = [
   ["Move", ["down", "up", "first", "last", "halfDown", "halfUp", "open", "close"]],
-  ["Tasks", ["done", "today", "start", "t3", "putBack", "project", "into", "fold", "labels", "date", "edit", "remove", "newTask"]],
+  ["Tasks", ["done", "today", "start", "t3", "t3Worktree", "t3Full", "t3FullWorktree", "putBack", "project", "into", "fold", "labels", "date", "edit", "remove", "newTask"]],
   ["Inbox", ["accept", "note"]],
   ["Documents and projects", ["newDocument", "switchTab", "nextLabel", "lineToTask"]],
   ["Go to", ["goToday", "goInbox", "goProjects", "goDocuments", "goSettings", "goQuestion", "back", "forward"]],
@@ -42,23 +44,26 @@ const Line = ({ name, children }: { readonly name: string; readonly children: Re
 );
 
 /** What every key does. */
-export const KeyList = () => (
-  <div className="gap-x-10 sm:columns-2">
-    {groups.map(([title, ids]) => (
-      <section key={title} className="mb-4 break-inside-avoid">
-        <h3 className="mb-1 text-xs font-medium text-fg-3">{title}</h3>
-        <dl>
-          {ids.map((id) => (
-            <Line key={id} name={keys[id].name}>
-              {allHotkeys(id).map((hotkey) => <Caps key={JSON.stringify(hotkey)} hotkey={hotkey} />)}
-            </Line>
-          ))}
-          {title === "Inbox" && <Line name="Move to that project"><Kbd>1</Kbd><span className="text-fg-3">to</span><Kbd>9</Kbd></Line>}
-        </dl>
-      </section>
-    ))}
-  </div>
-);
+export const KeyList = () => {
+  const state = useHubState();
+  return (
+    <div className="gap-x-10 sm:columns-2">
+      {groups.map(([title, ids]) => (
+        <section key={title} className="mb-4 break-inside-avoid">
+          <h3 className="mb-1 text-xs font-medium text-fg-3">{title}</h3>
+          <dl>
+            {ids.map((id) => (
+              <Line key={id} name={nameOfKey(state, id)}>
+                {allHotkeys(id).map((hotkey) => <Caps key={JSON.stringify(hotkey)} hotkey={hotkey} />)}
+              </Line>
+            ))}
+            {title === "Inbox" && <Line name="Move to that project"><Kbd>1</Kbd><span className="text-fg-3">to</span><Kbd>9</Kbd></Line>}
+          </dl>
+        </section>
+      ))}
+    </div>
+  );
+};
 
 /** After the first key of something like `g t`, shows what can come next. */
 export const NextKeys = () => {

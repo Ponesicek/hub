@@ -20,6 +20,7 @@ import * as Schedule from "effect/Schedule";
 import * as Stream from "effect/Stream";
 
 import { DeviceConfig } from "./DeviceConfig.ts";
+import { Git } from "./Git.ts";
 import { Live } from "./Live.ts";
 import { T3Code, type Thread } from "./T3Code.ts";
 
@@ -45,6 +46,7 @@ const make = Effect.gen(function* () {
   const records = yield* Records;
   const objects = yield* ObjectStore;
   const t3 = yield* T3Code;
+  const git = yield* Git;
   const config = yield* DeviceConfig;
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -93,7 +95,7 @@ const make = Effect.gen(function* () {
     const pictures = yield* savePictures(taskAttachments(state, taskId).map((item) => item.hash));
     const inTexts = textsFor(state, task).flatMap(picturesIn);
     const message = handoffMessage(state, task, [...pictures.values()], yield* savePictures(inTexts));
-    const threadId = yield* t3.start(folder, message);
+    const threadId = yield* t3.start(folder, message, task.handoff?.worktree === true ? yield* git.mainBranch(folder) : undefined);
     // Save the id first. Without its link the task still works, but a lost id would lose the thread.
     yield* update(taskId, { status: "started", threadId, problem: null });
     const thread = (yield* Effect.orElseSucceed(t3.threads(folder), () => [])).find((item) => item.threadId === threadId);

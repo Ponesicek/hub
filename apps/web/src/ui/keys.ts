@@ -28,6 +28,10 @@ export const keys = define({
   today: { hotkey: "T", name: "Put in Today" },
   start: { hotkey: "W", name: "Put in progress" },
   t3: { hotkey: "A", name: "Give to T3 Code" },
+  t3Worktree: { hotkey: "Shift+A", name: "Give to T3 Code in a worktree" },
+  /** Settings say which of the two it is; `nameOfKey` knows. */
+  t3Full: { hotkey: "Control+A", name: "Full send or full stop", notInFields: true },
+  t3FullWorktree: { hotkey: "Control+Shift+A", name: "Full send or full stop, in a worktree", notInFields: true },
   putBack: { hotkey: "B", name: "Put back in Next" },
   project: { hotkey: "P", name: "Move to a project" },
   into: { hotkey: "M", name: "Make part of a bigger task" },

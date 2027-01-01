@@ -33,6 +33,8 @@ export class Git extends Context.Service<
   {
     readonly isRepository: (folder: string) => Effect.Effect<boolean, DeviceProblem>;
     readonly repositoryUrl: (folder: string) => Effect.Effect<string | null, DeviceProblem>;
+    /** What new work starts from: the remote's main branch, or what's checked out if there's none. */
+    readonly mainBranch: (folder: string) => Effect.Effect<string, DeviceProblem>;
     /** Your own commits on any branch, newest first. Empty for a folder without git. */
     readonly commits: (folder: string, sinceDays: number, limit: number) => Effect.Effect<ReadonlyArray<GitCommit>, DeviceProblem>;
   }
@@ -49,6 +51,7 @@ const make = Effect.gen(function* () {
   return Git.of({
     isRepository: (folder) => Effect.map(read(folder, ["rev-parse", "--is-inside-work-tree"]), (text) => text === "true"),
     repositoryUrl: (folder) => Effect.map(read(folder, ["remote", "get-url", "origin"]), webAddress),
+    mainBranch: (folder) => Effect.map(read(folder, ["symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"]), (name) => name || "HEAD"),
     commits: Effect.fn("Git.commits")(function* (folder: string, sinceDays: number, limit: number) {
       const email = yield* read(folder, ["config", "user.email"]);
       const output = yield* read(folder, [

@@ -18,7 +18,7 @@ const file = ${JSON.stringify(t3File)};
 const db = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, "utf8")) : [];
 if (process.argv[3] === "start") {
   const threadId = "thread-" + (db.length + 1);
-  db.push({ threadId, link: "https://app.t3.codes/threads/x/" + threadId, message: fs.readFileSync(0, "utf8"), pullRequests: [] });
+  db.push({ threadId, link: "https://app.t3.codes/threads/x/" + threadId, message: fs.readFileSync(0, "utf8"), args: process.argv.slice(7), pullRequests: [] });
   fs.writeFileSync(file, JSON.stringify(db));
   console.log(JSON.stringify({ threadId }));
 } else console.log(process.argv[2] === "--version" ? "t3 fake" : JSON.stringify(db));
@@ -232,6 +232,60 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
     await page.getByRole("link", { name: "Cave game" }).click();
     await openTab("History");
     await page.getByText("Bats follow the lantern (#42)").waitFor();
+  });
+
+  it("gives a task a worktree with Shift, a full send with Ctrl, and both with both", async () => {
+    const given = () => (JSON.parse(readFileSync(t3File, "utf8")) as Array<{ message: string; args: Array<string> }>).at(-1)!;
+    await openTab("Tasks");
+    for (const [key, name, isWorktree, isFullSend] of [
+      ["Shift+A", "Moss", true, false],
+      ["Control+a", "Fern", false, true],
+      ["Control+Shift+A", "Lichen", true, true],
+    ] as const) {
+      await page.keyboard.press("c");
+      const line = page.getByLabel("What do you want to remember?");
+      await line.fill(`${name} #cave`);
+      // In a text field it still selects the text.
+      await page.keyboard.press("Control+a");
+      expect(await line.evaluate((field: HTMLInputElement) => (field.selectionEnd ?? 0) - (field.selectionStart ?? 0))).toBe(`${name} #cave`.length);
+      await page.keyboard.press("Enter");
+      await row(name).focus();
+      await page.keyboard.press(key);
+      await row(name).getByRole("link", { name: "Thread" }).waitFor();
+      expect(given().message.split("\n")[0]).toBe(name);
+      expect(given().args.includes("--worktree")).toBe(isWorktree);
+      expect(given().message.includes("Full send")).toBe(isFullSend);
+      await row(name).focus();
+      await page.keyboard.press("Space");
+      await row(name).waitFor({ state: "detached" });
+    }
+  });
+
+  it("asks for a full stop instead when Settings say so", async () => {
+    await go("Settings");
+    const choice = page.getByRole("radiogroup", { name: "How far an agent goes on its own" });
+    expect(await choice.getByRole("radio", { name: "Full send" }).isChecked()).toBe(true);
+    await page.getByText("Full send with T3 Code").waitFor();
+    await choice.getByText("Full stop").click();
+    await page.getByText("Full stop with T3 Code").waitFor();
+    await page.getByRole("link", { name: "Cave game" }).click();
+    await openTab("Tasks");
+    await page.keyboard.press("c");
+    await page.getByLabel("What do you want to remember?").fill("Reed #cave");
+    await page.keyboard.press("Enter");
+    await row("Reed").click({ button: "right" });
+    await page.getByRole("menuitem", { name: /Full stop in a worktree/ }).waitFor();
+    await page.keyboard.press("Escape");
+    await row("Reed").focus();
+    await page.keyboard.press("Control+a");
+    await toast("Full stop: given to T3 Code").waitFor();
+    await row("Reed").getByRole("link", { name: "Thread" }).waitFor();
+    const message = (JSON.parse(readFileSync(t3File, "utf8")) as Array<{ message: string }>).at(-1)!.message;
+    expect(message).toContain("Full stop: ");
+    expect(message).not.toContain("Full send");
+    await row("Reed").focus();
+    await page.keyboard.press("Space");
+    await row("Reed").waitFor({ state: "detached" });
   });
 
   it("follows a pull request that you link yourself", async () => {

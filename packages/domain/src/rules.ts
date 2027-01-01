@@ -21,7 +21,7 @@ const project = (id: string, fields: Partial<Project>): Change => ({ kind: "proj
 // ---- Lists --------------------------------------------------------------------------------------
 
 export const settingsOf = (state: HubState): Settings =>
-  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true };
+  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged" };
 
 export const liveTasks = (state: HubState): ReadonlyArray<Rec<"task">> => {
   const known = live.get(state.task);
@@ -267,13 +267,16 @@ export const deviceFor = (
   )?.deviceId;
 };
 
-export const handOver = (id: string, deviceId: string, now: number): Changes => [
+/** What you can ask for when you give a task to T3 Code. */
+export type HandoffWishes = Pick<Handoff, "worktree" | "until">;
+
+export const handOver = (id: string, deviceId: string, now: number, { worktree = false, until }: HandoffWishes = {}): Changes => [
   task(id, {
     place: "t3",
     todaySince: null,
     doneAt: null,
     pullRequest: null,
-    handoff: { deviceId, status: "queued", requestedAt: now, threadId: null, threadUrl: null, problem: null },
+    handoff: { deviceId, status: "queued", requestedAt: now, threadId: null, threadUrl: null, problem: null, worktree, ...(until === undefined ? {} : { until }) },
   }),
 ];
 
@@ -362,8 +365,8 @@ export const chooseFolder = (projectId: string, deviceId: string, path: string, 
 ];
 
 export const editSettings = (state: HubState, fields: Partial<Settings>): Changes => {
-  const { todayLimit, asksAboutQuietProjects } = settingsOf(state);
-  return [{ kind: "settings", id: SETTINGS_ID, fields: { todayLimit, asksAboutQuietProjects, ...fields } }];
+  const { todayLimit, asksAboutQuietProjects, goesUntil } = settingsOf(state);
+  return [{ kind: "settings", id: SETTINGS_ID, fields: { todayLimit, asksAboutQuietProjects, goesUntil, ...fields } }];
 };
 
 export const createLink = (

@@ -443,6 +443,11 @@ describe("T3 Code", () => {
     );
     expect(handoffMessage(hub.state, hub.task("a"), ["/x.png"])).toContain("- /x.png");
     expect(handoffMessage(hub.state, hub.task("a"), [])).toMatch(/open a pull request\.$/);
+    hub.act(Rules.handOver("a", "pc", NOW, { until: "merged" }));
+    expect(handoffMessage(hub.state, hub.task("a"), [])).toMatch(/\n\nFull send: [^\n]+ merged pull request\.$/);
+    expect(handoffMessage(hub.state, hub.task("a"), [])).not.toContain("open a pull request");
+    hub.act(Rules.handOver("a", "pc", NOW, { until: "ready" }));
+    expect(handoffMessage(hub.state, hub.task("a"), [])).toMatch(/\n\nFull stop: [^\n]+ Leave the merging to me\.$/);
   });
 });
 
