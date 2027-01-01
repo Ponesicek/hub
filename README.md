@@ -107,6 +107,8 @@ What an agent deletes goes to the bin, and the older text of a document stays in
 
 The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `c` to add something, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
 
+`Ctrl +` and `Ctrl -` make everything in the app bigger or smaller, and `Ctrl 0` puts it back.
+
 ## Put it on Cloudflare
 
 This gives you the hub on your phone and keeps several computers the same. It's free, and needs a Cloudflare account without a payment method.
