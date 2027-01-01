@@ -7,6 +7,7 @@ import { liveTasks, pullRequestSeen, updateHandoff } from "@hub/domain/rules";
 import type { HubState, Rec } from "@hub/domain/state";
 import { taskAttachments } from "@hub/domain/views";
 import { pictureType } from "@hub/server-core/Http";
+import { Home } from "@hub/server-core/Home";
 import { ObjectStore } from "@hub/server-core/ObjectStore";
 import { Records } from "@hub/server-core/Records";
 import * as Clock from "effect/Clock";
@@ -44,6 +45,7 @@ export class HandoffWorker extends Context.Service<
 
 const make = Effect.gen(function* () {
   const records = yield* Records;
+  const home = yield* Home;
   const objects = yield* ObjectStore;
   const t3 = yield* T3Code;
   const git = yield* Git;
@@ -59,6 +61,30 @@ const make = Effect.gen(function* () {
 
   const folderOf = (state: HubState, projectId: string | null) =>
     state.checkout.get(`${projectId}:${config.deviceId}`)?.path ?? "";
+
+  const startedAt = yield* Clock.currentTimeMillis;
+  /**
+   * Whether this machine is the one to start it. What you press here starts at once, also offline.
+   * Anything else may have been given to another machine since, and only the home hub knows.
+   */
+  const mayStart = Effect.fnUntraced(function* ({ id: taskId, handoff }: Rec<"task">) {
+    if (handoff === null) return false;
+    const { deviceId, requestedAt, from } = handoff;
+    if (from === config.deviceId && requestedAt >= startedAt) return true;
+    return yield* home.claim({ taskId, deviceId, requestedAt }).pipe(
+      Effect.catch((error) => Effect.as(Effect.logDebug("Couldn't ask whether to start a task", error), false)),
+    );
+  });
+  /** Marks it, unless it changed while we asked. */
+  const take = Effect.fnUntraced(function* (wanted: Rec<"task">) {
+    let taken = false;
+    yield* records.act(["task"], (state) => {
+      const task = mine(state, "queued").find((item) => item.id === wanted.id && item.handoff?.requestedAt === wanted.handoff?.requestedAt);
+      taken = task !== undefined;
+      return task === undefined ? [] : updateHandoff(task, { status: "starting" });
+    });
+    return taken;
+  });
 
   const update = (taskId: string, fields: Parameters<typeof updateHandoff>[1]) =>
     records.act(["task"], (state) => {
@@ -104,7 +130,7 @@ const make = Effect.gen(function* () {
 
   const startQueued = Effect.gen(function* () {
     for (const task of mine(yield* records.load(["task"]), "queued")) {
-      yield* update(task.id, { status: "starting" });
+      if (!(yield* mayStart(task)) || !(yield* take(task))) continue;
       yield* start(task.id).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Couldn't hand a task to T3 Code", error).pipe(
@@ -172,6 +198,8 @@ export const layerBackground = Layer.effectDiscard(
     const live = yield* Live;
     yield* worker.recover;
     yield* live.heads.pipe(Stream.debounce("50 millis"), Stream.runForEach(() => worker.startQueued), Effect.forkScoped);
+    // The home hub may have been out of reach when a task came in.
+    yield* worker.startQueued.pipe(Effect.repeat(Schedule.spaced("20 seconds")), Effect.forkScoped);
     yield* worker.checkPullRequests.pipe(Effect.repeat(Schedule.spaced("30 seconds")), Effect.forkScoped);
   }),
 );

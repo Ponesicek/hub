@@ -12,6 +12,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { Agents } from "./Agents.ts";
 import * as App from "./App.ts";
 import * as Handlers from "./Handlers.ts";
+import * as Home from "./Home.ts";
 import * as ObjectStore from "./ObjectStore.ts";
 import { Announcer, Server } from "./Server.ts";
 
@@ -22,7 +23,8 @@ const VERIFIER = "a-verifier-that-only-the-client-knows-0123456789";
 const MINUTE = 60_000;
 
 const hostWith = (key: string, database: Layer.Layer<SqlClient.SqlClient>) =>
-  App.layerServices.pipe(
+  Home.layerItself.pipe(
+    Layer.provideMerge(App.layerServices),
     Layer.provideMerge(
       Layer.mergeAll(
         Layer.succeed(Server, { kind: "cloud", deviceId: null, name: Effect.succeed("Test"), accessKey: Redacted.make(key) }),

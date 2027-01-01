@@ -102,6 +102,9 @@ export const layer = DeviceRpcs.toLayer(
       SetUpCloudflare: ({ token, accountId }) =>
         sync.setUp(token, accountId).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       UpdateCloudflare: () => sync.updateCloud.pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      ListDomains: ({ token }) => sync.domains(token).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      SetDomain: ({ hostname, zone }) => sync.setDomain(hostname, zone).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      RemoveDomain: () => sync.removeDomain.pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       GetPhoneLink: () => storage(sync.phoneLink),
       GetSetup: () => setup,
       FinishSetup: () => storage(records.setMeta("setup.done", "1")),

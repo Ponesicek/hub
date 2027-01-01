@@ -34,7 +34,7 @@ import { mainPullRequest } from "./T3Code.ts";
 
 const temporaryFolder = Effect.acquireRelease(
   Effect.sync(() => NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "hub-test-"))),
-  (folder) => Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true })),
+  (folder) => Effect.sync(() => NodeFS.rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })),
 );
 
 /** A real hub on its own folder and port, with a client signed in to it. */
@@ -160,14 +160,15 @@ if (b === "start") {
 };
 
 /** Passes everything on to a hub, and writes down what was asked. */
-const countRequests = (to: string, asked: Array<string>) =>
+const countRequests = (to: string, asked: Array<string>, { asHost, keys = [] }: { asHost?: string; keys?: Array<string> } = {}) =>
   Effect.acquireRelease(
     Effect.promise(async () => {
       const { port } = new URL(to);
       const server = NodeHttp.createServer((request, response) => {
         asked.push(`${request.method} ${request.url}`);
+        if (request.headers.authorization !== undefined) keys.push(request.headers.authorization);
         request.pipe(
-          NodeHttp.request({ host: "127.0.0.1", port, method: request.method, path: request.url, headers: request.headers }, (answer) => {
+          NodeHttp.request({ host: "127.0.0.1", port, method: request.method, path: request.url, headers: { ...request.headers, ...(asHost === undefined ? {} : { host: asHost }) } }, (answer) => {
             response.writeHead(answer.statusCode ?? 502, answer.headers);
             answer.pipe(response);
           }),
@@ -539,10 +540,121 @@ describe("the first start", () => {
         yield* pc.act(Rules.createTask(emptyState, { title: "Bats", projectId: null }, Date.now(), "bats"));
         yield* home.until("the task", (state) => state.task.has("bats"));
         yield* Effect.sleep("1500 millis");
-        assert.strictEqual(asked.length, 5, asked.join(", "));
+        assert.strictEqual(asked.length, 4, asked.join(", "));
         // Something from elsewhere still arrives by itself.
         yield* home.act(Rules.createTask(emptyState, { title: "Caves", projectId: null }, Date.now(), "caves"));
         yield* pc.until("the other task", (state) => state.task.has("caves"));
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "goes to the hub's own address by itself, and never gives the key to a stranger there",
+    () =>
+      Effect.gen(function* () {
+        const [pc, home] = yield* Effect.all([makeHub("pcpc"), makeHub("home")]);
+        yield* pc.client.ConnectSync({ url: home.url, key: home.accessKey });
+        const [right, wrong]: [Array<string>, Array<string>] = [[], []];
+        const own = yield* countRequests(home.url, right);
+        const keys: Array<string> = [];
+        // It passes on what it's asked to the real hub, so it has every answer that the hub gives.
+        const stranger = yield* countRequests(home.url, wrong, { asHost: new URL(home.url).host, keys });
+        const status = (test: (now: { url: string | null; usesFallback: boolean; state: string }) => boolean) =>
+          pc.client.GetSyncStatus().pipe(Effect.filterOrFail(test), Effect.retry({ schedule: Schedule.spaced("50 millis"), times: 120 }));
+        const nudge = (id: string) => home.act(Rules.createTask(emptyState, { title: id, projectId: null }, Date.now(), id));
+
+        yield* home.client.SetPublicAddress({ url: own, fallback: home.url });
+        yield* nudge("one");
+        yield* status(({ url, usesFallback, state }) => url === own && !usesFallback && state === "synced");
+        yield* nudge("two");
+        yield* pc.until("a change", (state) => state.task.has("two"));
+        assert.isAbove(right.length, 2);
+        assert.include((yield* pc.client.GetPhoneLink()) ?? "", own);
+
+        yield* home.client.SetPublicAddress({ url: stranger, fallback: home.url });
+        yield* nudge("three");
+        yield* status(({ url, usesFallback, state }) => url === stranger && usesFallback && state === "synced");
+        yield* nudge("four");
+        yield* pc.until("a change all the same", (state) => state.task.has("four"));
+        assert.isAbove(wrong.length, 0);
+        assert.deepStrictEqual(keys, []);
+
+        yield* home.client.SetPublicAddress({ url: null, fallback: null });
+        yield* nudge("five");
+        yield* status(({ url, usesFallback }) => url === home.url && !usesFallback);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "starts a task on one machine only, also when it moves at the last moment",
+    () =>
+      Effect.gen(function* () {
+        const [home, pc, laptop] = yield* Effect.all([makeHub("home"), makeHub("pcpc"), makeHub("laptop")]);
+        const machines = yield* Effect.forEach([pc, laptop], (hub) =>
+          Effect.gen(function* () {
+            const folder = yield* temporaryFolder;
+            const t3 = fakeT3(folder);
+            yield* hub.client.SaveDeviceSettings({ name: NodePath.basename(folder), editorCommand: "", t3Command: t3.command, t3Model: "" });
+            yield* hub.client.ConnectSync({ url: home.url, key: home.accessKey });
+            yield* home.act(Rules.chooseFolder("cave", hub.deviceId, folder, Date.now()));
+            return { folder, threads: () => (NodeFS.existsSync(NodePath.join(folder, "t3.json")) ? t3.threads().map(({ message }) => message.split("\n")[0]) : []) };
+          }),
+        );
+        yield* home.act(Rules.createProject(emptyState, { name: "Cave game", color: "coral" }, Date.now(), "cave"));
+        for (const hub of [pc, laptop]) yield* hub.until("its folder", (state) => state.project.has("cave") && state.checkout.has(`cave:${hub.deviceId}`));
+        const known = yield* home.client.ListMachines().pipe(
+          Effect.filterOrFail((found) => [pc, laptop].every(({ deviceId }) => found.some(({ id, isOn }) => id === deviceId && isOn))),
+          Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
+        );
+        assert.sameMembers((yield* laptop.client.ListMachines()).map(({ id }) => id), known.map(({ id }) => id));
+
+        const ids = Array.from({ length: 10 }, (_, index) => `task${index}`);
+        const moved = yield* Effect.forEach(
+          ids,
+          (id, index) =>
+            Effect.gen(function* () {
+              const requestedAt = Date.now();
+              yield* home.act([...Rules.createTask(emptyState, { title: id, projectId: "cave" }, requestedAt, id), ...Rules.handOver(id, pc.deviceId, requestedAt)]);
+              // The PC hears of it within some milliseconds, and somewhere in between it's taken away again.
+              yield* Effect.sleep(`${index * 6} millis`);
+              return yield* home.client.MoveHandoff({ taskId: id, deviceId: pc.deviceId, requestedAt, to: laptop.deviceId }).pipe(Effect.match({ onSuccess: () => true, onFailure: () => false }));
+            }),
+          { concurrency: 1 },
+        );
+        yield* home.until("every thread", (state) => ids.every((id) => state.task.get(id)?.handoff?.status === "started"));
+        yield* Effect.sleep("500 millis");
+        const [onPc = [], onLaptop = []] = machines.map(({ threads }) => threads());
+        assert.sameMembers([...onPc, ...onLaptop], ids);
+        assert.sameMembers(onLaptop, ids.filter((_, index) => moved[index]));
+      }).pipe(Effect.scoped),
+    60_000,
+  );
+
+  it.live(
+    "starts at once what you press on the machine itself, and asks about everything else",
+    () =>
+      Effect.gen(function* () {
+        const folder = yield* temporaryFolder;
+        const t3 = fakeT3(folder);
+        const pc = yield* makeHub("pcpc");
+        const homeScope = yield* Scope.make();
+        const home = yield* makeHub("home").pipe(Effect.provideService(Scope.Scope, homeScope));
+        yield* pc.client.SaveDeviceSettings({ name: "PC", editorCommand: "", t3Command: t3.command, t3Model: "" });
+        yield* pc.client.ConnectSync({ url: home.url, key: home.accessKey });
+        yield* home.until("the PC", (state) => state.device.has(pc.deviceId));
+        yield* Scope.close(homeScope, Exit.void);
+        const now = Date.now();
+        const give = (id: string, from: string | null) =>
+          pc.act([...Rules.createTask(emptyState, { title: id, projectId: "cave" }, now, id), ...Rules.handOver(id, pc.deviceId, now, {}, from)]);
+        yield* pc.act([...Rules.createProject(emptyState, { name: "Cave game", color: "coral" }, now, "cave"), ...Rules.chooseFolder("cave", pc.deviceId, folder, now)]);
+        yield* give("elsewhere", null);
+        yield* give("here", pc.deviceId);
+        yield* pc.until("the thread of its own", (state) => state.task.get("here")?.handoff?.status === "started");
+        yield* Effect.sleep("500 millis");
+        // Another machine may have it by now, and the home hub can't say.
+        assert.strictEqual((yield* pc.state).task.get("elsewhere")?.handoff?.status, "queued");
+        assert.strictEqual(t3.threads().length, 1);
       }).pipe(Effect.scoped),
     30_000,
   );

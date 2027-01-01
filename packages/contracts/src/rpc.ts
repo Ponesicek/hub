@@ -29,6 +29,9 @@ export class OtherHub extends Schema.TaggedError<OtherHub>()("OtherHub", {}) {
   }
 }
 
+/** The home hub can't do it, or can't be reached. The message says which. */
+export class HomeProblem extends Schema.TaggedError<HomeProblem>()("HomeProblem", { message: Schema.String }) {}
+
 /** Asked of a server that can't do it, such as opening a folder on Cloudflare. */
 export class NotOnThisServer extends Schema.TaggedError<NotOnThisServer>()("NotOnThisServer", {
   operation: Schema.String,
@@ -68,6 +71,10 @@ export const ServerInfo = Schema.Struct({
   hubId: Schema.optionalKey(Schema.NullOr(Id)),
   /** Sets of data that became part of this one. */
   formerHubIds: Schema.optionalKey(Schema.Array(Id)),
+  /** Where this hub wants to be found, such as your own domain. */
+  address: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  /** Another address of this same server, for when that one doesn't work. */
+  fallback: Schema.optionalKey(Schema.NullOr(Schema.String)),
 });
 export type ServerInfo = typeof ServerInfo.Type;
 
@@ -94,6 +101,10 @@ export const SyncStatus = Schema.Struct({
   updates: Schema.Boolean,
   /** That hub has other data than this computer, and someone has to say what should happen. */
   asksAboutData: Schema.Boolean,
+  /** It's on Cloudflare, so a computer with its token puts new versions there. */
+  onCloudflare: Schema.Boolean,
+  /** Your domain doesn't lead to it now, so this computer uses the other address. */
+  usesFallback: Schema.Boolean,
 });
 export type SyncStatus = typeof SyncStatus.Type;
 
@@ -110,6 +121,20 @@ export const CLOUDFLARE_TOKEN_PAGE = `https://dash.cloudflare.com/profile/api-to
     { key: "account_settings", type: "read" },
   ]),
 )}&accountId=*&zoneId=all&name=Hub`;
+
+/** The same for a domain of your own, which needs to see your domains and point one at the hub. */
+export const CLOUDFLARE_DOMAIN_TOKEN_PAGE = `https://dash.cloudflare.com/profile/api-tokens?permissionGroupKeys=${encodeURIComponent(
+  JSON.stringify([
+    { key: "workers_scripts", type: "edit" },
+    { key: "account_settings", type: "read" },
+    { key: "zone", type: "read" },
+    { key: "workers_routes", type: "edit" },
+  ]),
+)}&accountId=*&zoneId=all&name=Hub`;
+
+/** A domain in the Cloudflare account. */
+export const Zone = Schema.Struct({ id: Schema.String, name: Schema.String });
+export type Zone = typeof Zone.Type;
 
 /** Where a hub is, and the key that opens it. */
 export const Address = Schema.Struct({ url: Schema.String, key: Schema.String });
@@ -175,6 +200,16 @@ export type Agent = typeof Agent.Type;
 /** Which hub the client has a copy of. Older clients don't say. */
 const expected = { hubId: Schema.optionalKey(Id) };
 
+/** A computer that runs the hub, as the home hub last heard of it. Older ones never say anything. */
+export const Machine = Schema.Struct({ id: Id, version: Schema.String, t3: Schema.Boolean, seenAt: Instant, isOn: Schema.Boolean });
+export type Machine = typeof Machine.Type;
+
+/** A document that anyone with the link can read, at `/s/<token>` on the home hub. */
+export const Share = Schema.Struct({ noteId: Id, token: Schema.String, createdAt: Instant });
+export type Share = typeof Share.Type;
+
+const homeError = Schema.Union([HomeProblem, ServerProblem]);
+
 /** What every backend answers, on a device and on Cloudflare. */
 export const CoreRpcs = RpcGroup.make(
   Rpc.make("ServerInfo", { success: ServerInfo }),
@@ -207,6 +242,23 @@ export const CoreRpcs = RpcGroup.make(
   }),
   Rpc.make("ListAgents", { success: Schema.Array(Agent), error: ServerProblem }),
   Rpc.make("RemoveAgent", { payload: { id: Id }, error: ServerProblem }),
+  // What only the home hub knows. A connected computer passes these on to it.
+  Rpc.make("CheckIn", { payload: { id: Id, version: Schema.String, t3: Schema.Boolean }, error: homeError }),
+  Rpc.make("ListMachines", { success: Schema.Array(Machine), error: homeError }),
+  /** Asks to start a task's thread. Only one machine is ever told yes. */
+  Rpc.make("ClaimHandoff", {
+    payload: { taskId: Id, deviceId: Id, requestedAt: Instant },
+    success: Schema.Struct({ granted: Schema.Boolean }),
+    error: homeError,
+  }),
+  Rpc.make("MoveHandoff", { payload: { taskId: Id, deviceId: Id, requestedAt: Instant, to: Id }, error: homeError }),
+  Rpc.make("SetPublicAddress", {
+    payload: { url: Schema.NullOr(Schema.String), fallback: Schema.NullOr(Schema.String) },
+    error: homeError,
+  }),
+  Rpc.make("ShareNote", { payload: { noteId: Id }, success: Share, error: homeError }),
+  Rpc.make("UnshareNote", { payload: { noteId: Id }, error: homeError }),
+  Rpc.make("ListShares", { success: Schema.Array(Share), error: homeError }),
   Rpc.make("ListBackups", { success: Schema.Array(Backup), error: ServerProblem }),
   Rpc.make("BackUpNow", { success: Backup, error: ServerProblem }),
   Rpc.make("RestoreBackup", {
@@ -258,6 +310,11 @@ export const DeviceRpcs = RpcGroup.make(
     error: deviceError,
   }),
   Rpc.make("UpdateCloudflare", { error: deviceError }),
+  /** The domains that the hub's Cloudflare account has. With a token, that one is used and kept from then on. */
+  Rpc.make("ListDomains", { payload: { token: Schema.optionalKey(Schema.String) }, success: Schema.Array(Zone), error: deviceError }),
+  /** Puts the hub at a name in one of them, and waits until it answers there. */
+  Rpc.make("SetDomain", { payload: { hostname: Schema.String, zone: Zone }, error: deviceError }),
+  Rpc.make("RemoveDomain", { error: deviceError }),
   Rpc.make("GetPhoneLink", { success: Schema.NullOr(Schema.String), error: deviceError }),
   Rpc.make("GetSetup", { success: Setup, error: deviceError }),
   Rpc.make("FinishSetup", { error: deviceError }),

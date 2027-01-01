@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 7;
+export const SCHEMA_VERSION = 8;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -57,6 +57,8 @@ export const Project = Schema.Struct({
   quietAnsweredAt: Schema.NullOr(Instant),
   order: Schema.String,
   sort: TaskSort,
+  /** The machine that T3 Code works on, if it's on. */
+  usualDeviceId: Schema.NullOr(Id),
   createdAt: Instant,
   deletedAt: Schema.NullOr(Instant),
 });
@@ -76,6 +78,8 @@ export type GoesUntil = typeof GoesUntil.Type;
  */
 export const Handoff = Schema.Struct({
   deviceId: Id,
+  /** The device whose own hub it was pressed on. That one may start it at once; any other asks the home hub first. */
+  from: Schema.optionalKey(Id),
   status: Schema.Literals(["queued", "starting", "started", "failed"]),
   requestedAt: Instant,
   threadId: Schema.NullOr(Schema.String),
@@ -202,7 +206,12 @@ export const Label = Schema.Struct({
 });
 export type Label = typeof Label.Type;
 
-export const Device = Schema.Struct({ name: Name, lastSeenAt: Instant });
+export const Device = Schema.Struct({
+  name: Name,
+  lastSeenAt: Instant,
+  /** Not in any list, and nothing is given to it. It comes back when you say so. */
+  hiddenAt: Schema.NullOr(Instant),
+});
 export type Device = typeof Device.Type;
 
 /** Where a project's folder is on one device. */
@@ -268,10 +277,11 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  * complete without them; every other field has to be there.
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
-  project: { sort: "manual" },
+  project: { sort: "manual", usualDeviceId: null },
   task: { documentIds: [], labelIds: [], parentId: null, priority: null, todayOrder: null },
   note: { parentId: null, taskId: null, template: false },
   attachment: { noteId: null },
+  device: { hiddenAt: null },
   settings: { goesUntil: "merged" },
 };
 

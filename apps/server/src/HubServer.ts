@@ -27,6 +27,7 @@ import * as Git from "./Git.ts";
 import * as GitHub from "./GitHub.ts";
 import * as GitWorker from "./GitWorker.ts";
 import * as HandoffWorker from "./HandoffWorker.ts";
+import * as HomeLink from "./HomeLink.ts";
 import * as Hosting from "./Hosting.ts";
 import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
@@ -75,7 +76,9 @@ const layerDatabase = Layer.unwrap(
 );
 
 /** Everything below HTTP: storage, the shared backend, and what only a computer can do. */
-const layerServices = (hosting: Hosting.Options, github: string | undefined) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, PullRequestWorker.layer, Sync.layer).pipe(
+const layerServices = (hosting: Hosting.Options, github: string | undefined) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, PullRequestWorker.layer).pipe(
+  Layer.provideMerge(HomeLink.layer),
+  Layer.provideMerge(Sync.layer),
   Layer.provideMerge(Layer.mergeAll(Hosting.layer(hosting), Aside.layer)),
   Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer, GitHub.layer(github))),
   Layer.provideMerge(DevicePreferences.layer),

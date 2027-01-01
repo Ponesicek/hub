@@ -1,4 +1,4 @@
-import { DeviceProblem, type Address, type CloudflareAccount } from "@hub/contracts/rpc";
+import { DeviceProblem, type Address, type CloudflareAccount, type Zone } from "@hub/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -38,6 +38,11 @@ export class Hosting extends Context.Service<
     /** Whether this computer can put new versions on the hub at this address. */
     readonly updates: (url: string) => Effect.Effect<boolean>;
     readonly update: (url: string) => Effect.Effect<void, DeviceProblem>;
+    /** The domains in the account of the hub at `url`. With a token, keeps that one in place of the saved one. */
+    readonly domains: (url: string, token?: string) => Effect.Effect<ReadonlyArray<Zone>, DeviceProblem>;
+    /** Leads a name in one of your domains to the hub at `url`, and returns its address. */
+    readonly attach: (url: string, hostname: string, zone: Zone) => Effect.Effect<string, DeviceProblem>;
+    readonly detach: (url: string, hostname: string) => Effect.Effect<void, DeviceProblem>;
     /** Deletes the token, unless it's for the hub at this address. */
     readonly forget: (except?: string) => Effect.Effect<void>;
   }
@@ -139,7 +144,51 @@ const make = Effect.fnUntraced(function* ({ endpoints, built }: Options) {
 
   const savedFor = (url: string) => Effect.map(saved, Option.filter((value) => value.url === url));
 
+  const withToken = Effect.fnUntraced(function* (url: string) {
+    const found = yield* savedFor(url);
+    if (Option.isNone(found)) return yield* cloudflareProblem("Only the computer with the hub's Cloudflare token can do this. Choose “Do it from here” first.");
+    return found.value;
+  });
+
+  const domains = Effect.fn("Hosting.domains")(function* (url: string, given?: string) {
+    const known = yield* withToken(url);
+    const token = given?.trim() ?? known.token;
+    const cloudflare = clientFor(token);
+    const zones = yield* cloudflare.zones(known.accountId).pipe(Effect.mapError(toProblem));
+    if (given !== undefined) {
+      // It has to do everything that the old one did.
+      const scripts = yield* cloudflare.scripts(known.accountId).pipe(Effect.mapError(toProblem));
+      if (!scripts.some(({ id }) => id === known.name)) return yield* cloudflareProblem("This token is for another account than the one with your hub.");
+      yield* save({ ...known, token });
+    }
+    return zones;
+  });
+
+  const attach = Effect.fn("Hosting.attach")(function* (url: string, hostname: string, zone: Zone) {
+    const name = hostname.trim().toLowerCase();
+    if (!(name === zone.name || name.endsWith(`.${zone.name}`)) || !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+$/.test(name)) {
+      return yield* cloudflareProblem(`Use a name that ends in ${zone.name}, such as hub.${zone.name}.`);
+    }
+    const { token, accountId, name: script } = yield* withToken(url);
+    const cloudflare = clientFor(token);
+    const [taken] = yield* cloudflare.domains(accountId, name).pipe(Effect.mapError(toProblem));
+    if (taken !== undefined && taken.service !== script) return yield* cloudflareProblem(`${name} leads to another Worker of yours. Choose another name.`);
+    if (taken === undefined) yield* cloudflare.attach(accountId, script, name, zone).pipe(Effect.mapError(toProblem));
+    return endpoints.domainAt(name);
+  });
+
+  const detach = Effect.fn("Hosting.detach")(function* (url: string, hostname: string) {
+    const { token, accountId, name } = yield* withToken(url);
+    const cloudflare = clientFor(token);
+    for (const domain of yield* cloudflare.domains(accountId, hostname).pipe(Effect.mapError(toProblem))) {
+      if (domain.service === name) yield* cloudflare.detach(accountId, domain.id).pipe(Effect.mapError(toProblem));
+    }
+  });
+
   return Hosting.of({
+    domains,
+    attach: (url, hostname, zone) => oneAtATime.withPermit(attach(url, hostname, zone)),
+    detach: (url, hostname) => oneAtATime.withPermit(detach(url, hostname)),
     accounts,
     setUp: (options) => oneAtATime.withPermit(setUp(options)),
     updates: (url) => Effect.map(savedFor(url), (found) => built !== null && Option.isSome(found)),

@@ -2,6 +2,7 @@ import * as SqliteClient from "@effect/sql-sqlite-do/SqliteClient";
 import * as App from "@hub/server-core/App";
 import { Auth, sessionFrom } from "@hub/server-core/Auth";
 import * as Handlers from "@hub/server-core/Handlers";
+import * as Home from "@hub/server-core/Home";
 import { Maintenance } from "@hub/server-core/Maintenance";
 import { Records } from "@hub/server-core/Records";
 import { Announcer, Server } from "@hub/server-core/Server";
@@ -58,7 +59,7 @@ export class Hub extends DurableObject<Env> {
           }),
       }),
     );
-    const services = App.layerServices.pipe(Layer.provideMerge(host));
+    const services = Home.layerItself.pipe(Layer.provideMerge(App.layerServices),Layer.provideMerge(host));
     const memoMap = Layer.makeMemoMapUnsafe();
     this.#runtime = ManagedRuntime.make(services, { memoMap });
     this.#web = HttpRouter.toWebHandler(

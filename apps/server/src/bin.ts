@@ -64,7 +64,7 @@ const serve = Command.make(
         opensPort: options.background && Option.isSome(port),
         webRoot: Option.getOrElse(web, Program.builtWebRoot),
         workerRoot: Program.builtWorkerRoot(),
-        cloudflare: standIn === undefined ? Cloudflare.endpoints : { api: `${standIn}/client/v4`, hubAt: () => standIn },
+        cloudflare: standIn === undefined ? Cloudflare.endpoints : { api: `${standIn}/client/v4`, hubAt: () => standIn, domainAt: (hostname) => `http://${hostname}:${new URL(standIn).port}` },
       }),
     );
     return options.background ? Effect.raceFirst(server, Background.untilReplaced(options.directory)) : server;

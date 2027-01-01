@@ -1,5 +1,6 @@
 import { net } from "electron";
 import { Readable } from "node:stream";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import * as Endpoint from "../../server/src/Endpoint.ts";
 
@@ -10,6 +11,8 @@ export interface Target {
 }
 
 const PASSED_ON = ["accept", "content-type", "range", "if-none-match", "b3", "traceparent"];
+/** How long the service may take to start again before the page hears that it's gone. */
+const PATIENCE_MS = 5000;
 const WITHOUT_BODY = new Set([204, 205, 304]);
 
 /**
@@ -26,24 +29,32 @@ export const answerFrom = (url: string, target: () => Target) => {
     const asked = new URL(request.url);
     // Such as a picture from elsewhere in a document.
     if (asked.origin !== own.origin) return net.fetch(request, { bypassCustomProtocolHandlers: true });
-    const { endpoint, session } = target();
     const headers: Record<string, string> = { host: own.host };
-    if (URL.canParse(request.referrer) && new URL(request.referrer).origin === own.origin) {
-      headers["cookie"] = `hub_session=${session}`;
-      headers["origin"] = own.origin;
-    }
+    const isOwnPage = URL.canParse(request.referrer) && new URL(request.referrer).origin === own.origin;
+    if (isOwnPage) headers["origin"] = own.origin;
     for (const name of PASSED_ON) {
       const value = request.headers.get(name);
       if (value !== null) headers[name] = value;
     }
     const hasBody = request.method !== "GET" && request.method !== "HEAD";
+    const body = hasBody ? new Uint8Array(await request.arrayBuffer()) : undefined;
+    const ask = () => {
+      const { endpoint, session } = target();
+      const cookie = isOwnPage ? { cookie: `hub_session=${session}` } : {};
+      return Endpoint.open(endpoint, { path: asked.pathname + asked.search, method: request.method, headers: { ...headers, ...cookie }, body });
+    };
+    /** Only for reading: whether something was written before the service went away, nobody knows. */
+    const askAgain = async (until: number): Promise<Awaited<ReturnType<typeof ask>>> => {
+      try {
+        return await ask();
+      } catch (error) {
+        if (hasBody || Date.now() > until) throw error;
+        await sleep(200);
+        return askAgain(until);
+      }
+    };
     try {
-      const answer = await Endpoint.open(endpoint, {
-        path: asked.pathname + asked.search,
-        method: request.method,
-        headers,
-        body: hasBody ? new Uint8Array(await request.arrayBuffer()) : undefined,
-      });
+      const answer = await askAgain(Date.now() + PATIENCE_MS);
       const status = answer.statusCode ?? 502;
       const given = new Headers();
       for (const [name, value] of Object.entries(answer.headers)) {

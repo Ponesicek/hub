@@ -49,6 +49,14 @@ const createAgents = Effect.gen(function* () {
     )`;
 });
 
+/** What only the home hub knows; see `Home.ts`. None of it is synced or backed up. */
+const createHome = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`CREATE TABLE machines (id TEXT PRIMARY KEY, version TEXT NOT NULL, t3 INTEGER NOT NULL, seenAt INTEGER NOT NULL)`;
+  yield* sql`CREATE TABLE claims (taskId TEXT NOT NULL, requestedAt INTEGER NOT NULL, deviceId TEXT NOT NULL, PRIMARY KEY (taskId, requestedAt))`;
+  yield* sql`CREATE TABLE shares (noteId TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, createdAt INTEGER NOT NULL)`;
+});
+
 export const layer = Layer.effectDiscard(
-  Migrator.make({})({ loader: Migrator.fromRecord({ "0001_records": createRecords, "0002_agents": createAgents }) }),
+  Migrator.make({})({ loader: Migrator.fromRecord({ "0001_records": createRecords, "0002_agents": createAgents, "0003_home": createHome }) }),
 );

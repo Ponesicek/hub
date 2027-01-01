@@ -50,8 +50,8 @@ const launch = async (isNew = false) => {
 beforeAll(() => launch(true), 40_000);
 afterAll(async () => {
   await hub?.close();
-  rmSync(root, { recursive: true, force: true });
-}, 15_000);
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+}, 30_000);
 
 describe("the desktop app", { timeout: 30_000 }, () => {
   it("opens signed in, without giving the page the key or Node", async () => {

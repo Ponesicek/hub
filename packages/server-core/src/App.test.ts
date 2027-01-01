@@ -21,6 +21,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { strFromU8, unzipSync } from "fflate";
 
 import * as App from "./App.ts";
+import * as Home from "./Home.ts";
 import * as Handlers from "./Handlers.ts";
 import * as Identity from "./Identity.ts";
 import { titleFromHtml } from "./Links.ts";
@@ -57,7 +58,7 @@ const host = Layer.mergeAll(
   ObjectStore.layerMemory,
   pages,
 );
-const services = App.layerServices.pipe(Layer.provideMerge(host));
+const services = Home.layerItself.pipe(Layer.provideMerge(App.layerServices), Layer.provideMerge(host));
 
 const makeWriter = (node: string) => {
   const clock = makeClock(node);

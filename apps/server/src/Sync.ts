@@ -1,7 +1,9 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { SCHEMA_VERSION, type Delta } from "@hub/contracts/model";
-import { CoreRpcs, DeviceProblem, LiveMessage, type Address, type DataChoice, type SyncStatus } from "@hub/contracts/rpc";
+import { CoreRpcs, DeviceProblem, HomeProblem, LiveMessage, type Address, type DataChoice, type ServerInfo, type SyncStatus, type Zone } from "@hub/contracts/rpc";
 import { keptPictures } from "@hub/domain/views";
+import { isProof } from "@hub/server-core/Auth";
+import { LocalHome } from "@hub/server-core/Home";
 import { FORMER_IDS, HUB_ID, Identity } from "@hub/server-core/Identity";
 import { ObjectStore } from "@hub/server-core/ObjectStore";
 import { Records } from "@hub/server-core/Records";
@@ -22,18 +24,27 @@ import * as HttpBody from "effect/http/HttpBody";
 import * as HttpClient from "effect/http/HttpClient";
 import * as HttpClientRequest from "effect/http/HttpClientRequest";
 import * as RpcClient from "effect/rpc/RpcClient";
+import type { RpcClientError } from "effect/rpc/RpcClientError";
+import type * as RpcGroup from "effect/rpc/RpcGroup";
 import * as RpcSerialization from "effect/rpc/RpcSerialization";
 import * as Socket from "effect/socket/Socket";
 import type { SqlError } from "effect/sql/SqlError";
 
 import { Aside } from "./Aside.ts";
+import { DeviceConfig, randomKey } from "./DeviceConfig.ts";
 import { DevicePreferences } from "./DevicePreferences.ts";
 import { Hosting } from "./Hosting.ts";
 import { Live } from "./Live.ts";
+import { T3Code } from "./T3Code.ts";
 
 /** How far this version has read the other hub. An older one left out fields it didn't know, so a new one reads everything once. */
 const CURSOR = `sync.cursor:${SCHEMA_VERSION}`;
 const REQUEST_TIMEOUT = "60 seconds";
+/** Where the hub wants to be found. `sync.url` is the address that always works. */
+const OWN_ADDRESS = "sync.address";
+const RETRY_ADDRESS_MS = 5 * 60_000;
+/** Rounds come at least every minute, so this is once in each. */
+const CHECK_IN_MS = 50_000;
 /** How long to leave Cloudflare alone after an update failed. */
 const UPDATE_PAUSE_MS = 30 * 60_000;
 
@@ -69,6 +80,13 @@ export class Sync extends Context.Service<
     /** The home hub's address with the key in it, for opening it on a phone. */
     readonly phoneLink: Effect.Effect<string | null, SqlError>;
     readonly syncNow: Effect.Effect<void>;
+    readonly atHome: <A, E>(
+      ask: (rpc: RpcClient.RpcClient<RpcGroup.Rpcs<typeof CoreRpcs>, RpcClientError>) => Effect.Effect<A, E>,
+      here: Effect.Effect<A, HomeProblem | SqlError>,
+    ) => Effect.Effect<A, HomeProblem | SqlError>;
+    readonly domains: (token?: string) => Effect.Effect<ReadonlyArray<Zone>, DeviceProblem | SqlError>;
+    readonly setDomain: (hostname: string, zone: Zone) => Effect.Effect<void, DeviceProblem | SqlError>;
+    readonly removeDomain: Effect.Effect<void, DeviceProblem | SqlError>;
     readonly run: Effect.Effect<never>;
   }
 >()("@hub/server/Sync") {}
@@ -79,6 +97,7 @@ const decodeLive = Schema.decodeUnknownResult(Schema.fromJsonString(LiveMessage)
 
 const unreachable = () =>
   new DeviceProblem({ reason: "unreachable", message: "Couldn't reach your hub. Changes are sent when it's back." });
+const wrongKey = () => new DeviceProblem({ reason: "wrong-key", message: "Your hub didn't accept this key." });
 const otherHub = () =>
   new DeviceProblem({ reason: "other-hub", message: "That hub has other data than this computer. Choose what should happen with it." });
 
@@ -88,6 +107,11 @@ const make = Effect.gen(function* () {
   const objects = yield* ObjectStore;
   const live = yield* Live;
   const hosting = yield* Hosting;
+  const config = yield* DeviceConfig;
+  const t3 = yield* T3Code;
+  const here = yield* LocalHome;
+  let hasT3 = false;
+  let checkInAt = 0;
   const identity = yield* Identity;
   const aside = yield* Aside;
   const preferences = yield* DevicePreferences;
@@ -107,23 +131,62 @@ const make = Effect.gen(function* () {
   const signedIn = ({ key }: Address) => HttpClient.mapRequest(http, HttpClientRequest.bearerToken(key));
   const connection = yield* SubscriptionRef.make(yield* remote);
 
+  const textOf = (key: string) => Effect.map(records.getMeta(key), Option.getOrElse(() => ""));
+  let usesFallback = false;
+  let tryAddressAt = 0;
+
+  type Found = "ours" | "no-key" | "older" | "no-hub" | "unreachable";
+  /** Finds out who answers at an address, without sending the key: whoever has it can show that. */
+  const whoIsAt = Effect.fn("Sync.whoIsAt")(function* (url: string, key: string) {
+    const nonce = randomKey();
+    const ask = (path: string) =>
+      http.get(`${url}${path}`).pipe(
+        Effect.flatMap((response) => Effect.map(Effect.orElseSucceed(response.json, () => null), (body) => ({ status: response.status, body: body as { app?: unknown; proof?: unknown } | null }))),
+        Effect.timeout("20 seconds"),
+        Effect.option,
+      );
+    const proved = yield* ask(`/api/prove?nonce=${nonce}`);
+    if (Option.isNone(proved)) return "unreachable" as Found;
+    if (proved.value.status === 200 && proved.value.body?.app === "hub") {
+      const isOurs = yield* Effect.promise(() => isProof(key, new URL(url).host, nonce, proved.value.body?.proof));
+      return (isOurs ? "ours" : "no-key") as Found;
+    }
+    // Before 0.4.0 a hub couldn't prove anything.
+    const health = yield* ask("/api/health");
+    if (Option.isNone(health)) return "unreachable" as Found;
+    return (health.value.body?.app === "hub" ? "older" : "no-hub") as Found;
+  }, Effect.scoped);
+
+  /** The address to use now: your own domain if the hub has one and it leads there, or else the one that always does. */
+  const reach = Effect.fn("Sync.reach")(function* (target: Address) {
+    const own = yield* textOf(OWN_ADDRESS);
+    if (own !== "" && own !== target.url && Date.now() >= tryAddressAt) {
+      if ((yield* whoIsAt(own, target.key)) === "ours") {
+        usesFallback = false;
+        return { ...target, url: own };
+      }
+      // Don't ask in every round, because an address that's gone can take long to fail.
+      tryAddressAt = Date.now() + RETRY_ADDRESS_MS;
+    }
+    usesFallback = own !== "" && own !== target.url;
+    yield* check(target);
+    return target;
+  });
+
   const clientFor = (target: Address) => HttpClient.mapRequest(signedIn(target), HttpClientRequest.prependUrl(target.url));
 
   /** Tells a wrong key, a wrong address and no connection apart, before any data moves. */
   const check = Effect.fn("Sync.check")(function* (target: Address) {
-    const response = yield* clientFor(target)
-      .get("/api/health")
-      .pipe(Effect.timeout(REQUEST_TIMEOUT), Effect.mapError(unreachable));
-    const isHub = yield* response.json.pipe(
-      Effect.map((body) => typeof body === "object" && body !== null && "app" in body && body["app"] === "hub"),
-      Effect.orElseSucceed(() => false),
-    );
-    if (!isHub) return yield* new DeviceProblem({ reason: "bad-address", message: "There's no hub at this address." });
+    const found = yield* whoIsAt(target.url, target.key);
+    if (found === "ours") return;
+    if (found === "unreachable") return yield* unreachable();
+    if (found === "no-hub") return yield* new DeviceProblem({ reason: "bad-address", message: "There's no hub at this address." });
+    if (found === "no-key") return yield* wrongKey();
     const allowed = yield* clientFor(target).get("/api/whoami").pipe(
       Effect.timeout(REQUEST_TIMEOUT),
       Effect.mapError(unreachable),
     );
-    if (allowed.status === 401) return yield* new DeviceProblem({ reason: "wrong-key", message: "Your hub didn't accept this key." });
+    if (allowed.status === 401) return yield* wrongKey();
     if (allowed.status >= 400) return yield* unreachable();
   }, Effect.scoped);
 
@@ -216,8 +279,8 @@ const make = Effect.gen(function* () {
   const seen = Effect.map(records.getMeta(CURSOR), (saved) => Number(Option.getOrElse(saved, () => "0")));
 
   const exchange = Effect.fn("Sync.exchange")(function* (target: Address) {
-    yield* check(target);
-    const rpc = yield* rpcFor(target);
+    const at = yield* reach(target);
+    const rpc = yield* rpcFor(at);
     let info = yield* rpc.ServerInfo().pipe(Effect.timeout(REQUEST_TIMEOUT));
     yield* SubscriptionRef.update(progress, (value) => ({ ...value, version: info.version }));
     if (!isOlder(info.version, VERSION)) updateProblem = null;
@@ -243,6 +306,7 @@ const make = Effect.gen(function* () {
         message: updateProblem ?? "The hub you're connected to is older than this one. Update it first, on the computer that set it up.",
       });
     }
+    yield* learnAddress(target, info);
     const theirs = info.hubId ?? null;
     const ours = yield* identity.current;
     if (theirs !== null && theirs !== ours) {
@@ -271,8 +335,46 @@ const make = Effect.gen(function* () {
       }
       more = page.more;
     }
-    yield* syncFiles(target);
+    yield* syncFiles(at);
+    const now = Date.now();
+    if (now < checkInAt) return;
+    yield* rpc.CheckIn({ id: config.deviceId, version: VERSION, t3: hasT3 }).pipe(Effect.timeout(REQUEST_TIMEOUT));
+    checkInAt = now + CHECK_IN_MS;
   }, Effect.scoped);
+
+  /** The hub says where it wants to be found. We hear it from the server that we know, so we can trust it. */
+  const learnAddress = Effect.fnUntraced(function* (target: Address, { address, fallback }: ServerInfo) {
+    if (address === undefined) return;
+    const own = address ?? "";
+    // You typed in your domain. What always works is better to keep.
+    if (own === target.url && fallback != null && (yield* whoIsAt(fallback, target.key)) === "ours") {
+      yield* records.setMeta("sync.url", fallback);
+      yield* records.setMeta(OWN_ADDRESS, own);
+      yield* SubscriptionRef.set(connection, Option.some({ ...target, url: fallback }));
+      return;
+    }
+    if (own === (yield* textOf(OWN_ADDRESS))) return;
+    yield* records.setMeta(OWN_ADDRESS, own);
+    tryAddressAt = 0;
+    // So that it's used from now on, and Settings says so if it doesn't work.
+    yield* Queue.offer(wake, undefined);
+  });
+
+  /** What only the home hub can answer: asks it there, or here if this computer isn't connected to another one. */
+  const atHome: Sync["Service"]["atHome"] = (ask, here) =>
+    Effect.gen(function* () {
+      const target = yield* remote;
+      if (Option.isNone(target)) return yield* here;
+      const away = () => new HomeProblem({ message: "Your hub can't be reached now. Try again when it's back." });
+      const at = yield* reach(target.value).pipe(Effect.catchTags({ DeviceProblem: () => Effect.fail(away()) }));
+      const rpc = yield* rpcFor(at);
+      return yield* ask(rpc).pipe(
+        Effect.timeout("20 seconds"),
+        Effect.mapError((error) => (error instanceof HomeProblem ? error : away())),
+        Effect.catchDefect(() => Effect.fail(away())),
+      );
+    }).pipe(Effect.scoped);
+
 
   const toProblem = (error: unknown): Pick<Progress, "state" | "problem" | "asksAboutData"> => ({
     ...describe(error),
@@ -317,6 +419,38 @@ const make = Effect.gen(function* () {
     ),
   );
 
+  const needsHub = new DeviceProblem({ reason: "cloudflare", message: "This needs a hub on Cloudflare, connected with its token on this computer." });
+  const current = Effect.flatMap(remote, Option.match({ onNone: () => Effect.fail(needsHub), onSome: Effect.succeed }));
+  const tell = (url: string | null, fallback: string) =>
+    atHome((rpc) => rpc.SetPublicAddress({ url, fallback: url === null ? null : fallback }), Effect.fail(new HomeProblem({ message: needsHub.message }))).pipe(
+      Effect.catchTags({ HomeProblem: ({ message }) => Effect.fail(new DeviceProblem({ reason: "unreachable", message })) }),
+      Effect.tap(Queue.offer(wake, undefined)),
+    );
+
+  const setDomain = Effect.fn("Sync.setDomain")(function* (hostname: string, zone: Zone) {
+    const target = yield* current;
+    const url = yield* hosting.attach(target.url, hostname, zone);
+    yield* whoIsAt(url, target.key).pipe(
+      Effect.repeat({ schedule: Schedule.spaced("2 seconds"), until: (found) => found === "ours" }),
+      Effect.timeoutOrElse({
+        duration: "3 minutes",
+        orElse: () =>
+          Effect.fail(
+            new DeviceProblem({ reason: "unreachable", message: "Cloudflare has your domain now, but it doesn't lead to the hub yet. Try again in a few minutes." }),
+          ),
+      }),
+    );
+    yield* tell(url, target.url);
+  });
+
+  const removeDomain = Effect.gen(function* () {
+    const target = yield* current;
+    const own = yield* textOf(OWN_ADDRESS);
+    // First say that it's gone, so that nobody goes there any more.
+    yield* tell(null, target.url);
+    if (own !== "") yield* hosting.detach(target.url, new URL(own).hostname);
+  });
+
   const connect = Effect.fn("Sync.connect")(function* (input: string, key: string, choice?: DataChoice) {
     const url = parseAddress(input);
     if (url === undefined) {
@@ -358,6 +492,7 @@ const make = Effect.gen(function* () {
         "sync.files": "[]",
         "sync.key": target.key,
         "sync.url": target.url,
+        [OWN_ADDRESS]: "",
         ...(theirs === null ? {} : { [HUB_ID]: theirs, [FORMER_IDS]: JSON.stringify(former) }),
       },
     });
@@ -375,9 +510,12 @@ const make = Effect.gen(function* () {
     yield* Queue.offer(wake, undefined);
   });
 
+  const domains = (token?: string) => Effect.flatMap(current, (target) => hosting.domains(target.url, token));
+
   const disconnect = Effect.gen(function* () {
     yield* records.setMeta("sync.url", "");
     yield* records.setMeta("sync.key", "");
+    yield* records.setMeta(OWN_ADDRESS, "");
     yield* SubscriptionRef.set(connection, Option.none());
     yield* SubscriptionRef.set(progress, off);
     yield* hosting.forget();
@@ -406,17 +544,22 @@ const make = Effect.gen(function* () {
 
   const status = Effect.gen(function* () {
     const target = yield* remote;
+    const own = yield* textOf(OWN_ADDRESS);
     return {
       ...(yield* SubscriptionRef.get(progress)),
-      url: Option.isSome(target) ? target.value.url : null,
+      url: Option.isSome(target) ? own || target.value.url : null,
+      usesFallback: Option.isSome(target) && usesFallback,
+      onCloudflare: Option.isSome(target) && ((yield* hosting.updates(target.value.url)) || new URL(target.value.url).host.endsWith(".workers.dev")),
       waiting: Option.isSome(target) ? yield* records.countUnsynced : 0,
       updates: Option.isSome(target) && (yield* hosting.updates(target.value.url)),
     };
   });
 
-  const phoneLink = Effect.map(remote, (target) =>
-    Option.isSome(target) ? `${target.value.url}/#key=${encodeURIComponent(target.value.key)}` : null,
-  );
+  const phoneLink = Effect.gen(function* () {
+    const target = yield* remote;
+    if (Option.isNone(target)) return null;
+    return `${(yield* textOf(OWN_ADDRESS)) || target.value.url}/#key=${encodeURIComponent(target.value.key)}`;
+  });
 
   /** Whether the other hub has something that this computer hasn't seen. What we're just sending doesn't count, so wait for it. */
   const hasNews = (message: string | Uint8Array) =>
@@ -430,7 +573,8 @@ const make = Effect.gen(function* () {
   /** Wakes the loop as soon as another device changes something. The timer covers a lost socket. */
   const listenTo = (target: Address) =>
     Effect.gen(function* () {
-      const socket = yield* Socket.makeWebSocket(`${target.url.replace(/^http/, "ws")}/api/live`, {
+      const at = yield* reach(target);
+      const socket = yield* Socket.makeWebSocket(`${at.url.replace(/^http/, "ws")}/api/live`, {
         headers: { authorization: `Bearer ${target.key}` },
       });
       const { pull } = yield* socket.reader;
@@ -461,14 +605,33 @@ const make = Effect.gen(function* () {
   );
   const timer = Queue.offer(wake, undefined).pipe(Effect.repeat(Schedule.spaced("60 seconds")));
 
+  /** Whether this machine can work on tasks. Starting a program for it every minute would be too much. */
+  const checkT3 = t3.version.pipe(
+    Effect.match({ onSuccess: () => true, onFailure: () => false }),
+    Effect.tap((found) =>
+      Effect.sync(() => {
+        if (found !== hasT3) checkInAt = 0;
+        hasT3 = found;
+      }),
+    ),
+    Effect.repeat(Schedule.spaced("10 minutes")),
+  );
+  /** A home hub is one of the machines too. */
+  const checkInHere = Effect.gen(function* () {
+    if (Option.isSome(yield* remote)) return;
+    yield* here.checkIn({ id: config.deviceId, version: VERSION, t3: hasT3 });
+  }).pipe(Effect.ignore, Effect.repeat(Schedule.spaced("60 seconds")));
+
   const run = Effect.gen(function* () {
+    yield* Effect.forkScoped(checkInHere);
     yield* Effect.forkScoped(listen);
     yield* Effect.forkScoped(localChanges);
     yield* Effect.forkScoped(timer);
+    yield* Effect.forkScoped(checkT3);
     return yield* Effect.forever(Effect.andThen(Queue.take(wake), syncNow));
   }).pipe(Effect.scoped);
 
-  return Sync.of({ status, connect, chooseData, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
+  return Sync.of({ status, connect, chooseData, atHome, domains, setDomain, removeDomain, disconnect, setUp, updateCloud, phoneLink, syncNow, run });
 });
 
 export const layer = Layer.effect(Sync, make).pipe(Layer.provide(NodeSocket.layerWebSocketConstructor));

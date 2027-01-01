@@ -23,6 +23,10 @@ export const signWith = async (key: string, text: string): Promise<string> => {
   return toBase64Url(await crypto.subtle.sign("HMAC", secret, encoder.encode(text)));
 };
 
+/** Whether a server's answer to `/api/prove` shows that it has this key, under the name we asked for. */
+export const isProof = async (key: string, host: string, nonce: string, proof: unknown): Promise<boolean> =>
+  typeof proof === "string" && sameText(proof, await signWith(key, proofText(host, nonce)));
+
 /** Compares without stopping at the first difference, so timing doesn't reveal a correct start. */
 export const sameText = (a: string, b: string): boolean => {
   let difference = a.length ^ b.length;
