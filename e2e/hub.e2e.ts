@@ -461,6 +461,17 @@ describe("a day with the hub", { timeout: 90_000 }, () => {
       element.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }));
     });
     await page.getByRole("img", { name: "shot.png" }).waitFor();
+
+    // The prompt for another agent says where the picture is on this computer.
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    await expect.poll(async () => {
+      await page.keyboard.press("Control+Shift+c");
+      await toast("Prompt copied").waitFor();
+      return page.evaluate(() => navigator.clipboard.readText());
+    }).toContain("Pictures (local files):");
+    const [file = ""] = /\/\S+\.png/.exec(await page.evaluate(() => navigator.clipboard.readText())) ?? [];
+    expect(readFileSync(file).subarray(1, 4).toString()).toBe("PNG");
+
     const phone = await openHub({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
     await go("Projects", phone);
     await phone.getByRole("button", { name: "Cave game", exact: true }).click();

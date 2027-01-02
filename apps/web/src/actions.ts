@@ -1,21 +1,21 @@
 import type { Period, Priority, TaskSort } from "@hub/contracts/model";
 import type { Column } from "@hub/domain/board";
 import { openProjects } from "@hub/domain/capture";
-import { untilNames } from "@hub/domain/handoff";
+import { handoffMessage, textsFor, untilNames } from "@hub/domain/handoff";
 import { newId } from "@hub/domain/ids";
 import { readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
-import { asTemplate, noteBody, titleOf } from "@hub/domain/notes";
+import { asTemplate, noteBody, picturesIn, titleOf } from "@hub/domain/notes";
 import type { HubState, Rec } from "@hub/domain/state";
 import { isBig, isHandedOver, openSubTasks, placeOf, plannedParts } from "@hub/domain/tasks";
-import type { ProjectRec, TaskRec } from "@hub/domain/views";
+import { taskAttachments, type ProjectRec, type TaskRec } from "@hub/domain/views";
 
-import { authorName, hub, serverInfo } from "./hub.ts";
+import { authorName, hub, isHere, serverInfo } from "./hub.ts";
 
 import { canMoveFrom, isOn } from "./machines.ts";
 import { shownState } from "./profile.ts";
 import { moveInList } from "./ui/arrange.ts";
-import { currentId } from "./ui/cursor.ts";
+import { currentId, leaveField } from "./ui/cursor.ts";
 import { count } from "./ui/format.ts";
 import { keys, type KeyId } from "./ui/keys.ts";
 import { say, sayDone, sayProblem } from "./ui/toast.ts";
@@ -315,6 +315,33 @@ export const sendPrompt = async (project: ProjectRec, text: string): Promise<voi
 
 /** For the button of a task. When a thread didn't start, it asks for the same as before. */
 export const handOverAgain = (task: TaskRec): void => handOver(task, (task.place === "t3" ? task.handoff : null) ?? {});
+
+/** Where an agent on this computer finds pictures, by hash. Only the hub on this computer can write them there. */
+const pictureFiles = async (hashes: ReadonlyArray<string>): Promise<ReadonlyMap<string, string>> => {
+  if (!isHere || serverInfo()?.kind !== "device") return new Map();
+  return new Map(Object.entries(await hub.call((rpc) => rpc.SavePictures({ hashes })).catch(() => ({}))));
+};
+
+/** Copies what T3 Code would get, for any other agent. */
+export const copyPrompt = async (given: TaskRec): Promise<void> => {
+  // What you were typing belongs in it, and a field saves when you leave it.
+  leaveField();
+  const current = refresh(given);
+  // How far an agent should go was about that time, as in `handOverAgain`.
+  const task = current.place === "t3" ? current : { ...current, handoff: null };
+  const attached = taskAttachments(state(), task.id).map(({ hash }) => hash);
+  const pictures = [...new Set([...attached, ...textsFor(state(), task).flatMap(picturesIn)])];
+  // Without pictures nothing may come before the copying: some browsers only allow it right after the key.
+  const files = pictures.length === 0 ? new Map<string, string>() : await pictureFiles(pictures);
+  const message = handoffMessage(state(), task, attached.flatMap((hash) => files.get(hash) ?? []), files);
+  try {
+    await navigator.clipboard.writeText(message);
+  } catch {
+    return sayProblem("Couldn’t copy. Browsers only allow it over HTTPS or on this computer.");
+  }
+  const missing = pictures.filter((hash) => !files.has(hash)).length;
+  say(missing === 0 ? "Prompt copied" : `Prompt copied, without ${count(missing, "picture")}`);
+};
 
 export const chooseProject = (task: TaskRec, projectId: string | null, after: AfterProject, wishes?: Rules.HandoffWishes): void => {
   if (after === "note") toNote(task, projectId);

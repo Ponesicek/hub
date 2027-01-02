@@ -1,6 +1,6 @@
 # Hub
 
-The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there. `Shift A` gives it a git worktree of its own, `Ctrl A` is a full send, where the agent goes on until the pull request is merged, and `Alt Shift A` is both. Settings can make that a full stop, where the merging is left to you. When you do it yourself, press `W` to put it in progress.
+The tasks and documents for all your projects, in one place. When you want an agent to do something, press `A`: the task goes to [T3 Code](https://t3.codes), and the work happens there. `Shift A` gives it a git worktree of its own, `Ctrl A` is a full send, where the agent goes on until the pull request is merged, and `Alt Shift A` is both. Settings can make that a full stop, where the merging is left to you. `Ctrl Shift C` copies what T3 Code would get, for any other agent. When you do it yourself, press `W` to put it in progress.
 
 For something that isn't worth a task, such as "Merge all open PRs", press `Q`, write it and press `Enter`. It goes to T3 Code as you wrote it, in the project you're looking at; `#` and a name chooses another one. This needs the hub on your computer.
 

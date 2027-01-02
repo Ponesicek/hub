@@ -8,7 +8,7 @@ import type { HubState, Rec } from "@hub/domain/state";
 import { taskAttachments } from "@hub/domain/views";
 import { pictureType } from "@hub/server-core/Http";
 import { Home } from "@hub/server-core/Home";
-import { ObjectStore } from "@hub/server-core/ObjectStore";
+import { ObjectStore, type ObjectStoreError } from "@hub/server-core/ObjectStore";
 import { Records } from "@hub/server-core/Records";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -17,6 +17,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
+import type { PlatformError } from "effect/PlatformError";
 import * as Schedule from "effect/Schedule";
 import * as Semaphore from "effect/Semaphore";
 import * as Stream from "effect/Stream";
@@ -41,6 +42,8 @@ export class HandoffWorker extends Context.Service<
     readonly recover: Effect.Effect<void>;
     readonly startQueued: Effect.Effect<void>;
     readonly checkPullRequests: Effect.Effect<void>;
+    /** The agent needs pictures as files with an extension. Returns where each one is, by hash. */
+    readonly savePictures: (hashes: ReadonlyArray<string>) => Effect.Effect<ReadonlyMap<string, string>, ObjectStoreError | PlatformError>;
     /** Waits until no thread is being started, and lets none start meanwhile. */
     readonly whileIdle: <A, E, R>(effect: Effect.Effect<A, E, R>) => Effect.Effect<A, E, R>;
   }
@@ -99,7 +102,6 @@ const make = Effect.gen(function* () {
       return task === undefined ? [] : updateHandoff(task, fields);
     });
 
-  /** The agent needs pictures as files with an extension. Returns where each one is, by hash. */
   const savePictures = Effect.fnUntraced(function* (hashes: ReadonlyArray<string>) {
     const saved = new Map<string, string>();
     for (const hash of hashes) {
@@ -194,7 +196,7 @@ const make = Effect.gen(function* () {
     Effect.withSpan("HandoffWorker.checkPullRequests"),
   );
 
-  return HandoffWorker.of({ recover, startQueued, checkPullRequests, whileIdle: starting.withPermits(STARTERS) });
+  return HandoffWorker.of({ recover, startQueued, checkPullRequests, savePictures, whileIdle: starting.withPermits(STARTERS) });
 });
 
 export const layer = Layer.effect(HandoffWorker, make);

@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Rpc from "effect/rpc/Rpc";
 import * as RpcGroup from "effect/rpc/RpcGroup";
 
-import { Delta, Id, Instant, NoteVersion } from "./model.ts";
+import { Delta, Hash, Id, Instant, NoteVersion } from "./model.ts";
 
 /** The server's own storage or network failed. Details stay in its log. */
 export class ServerProblem extends Schema.TaggedError<ServerProblem>()("ServerProblem", {
@@ -296,6 +296,12 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("SendPrompt", {
     payload: { projectId: Id, text: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(100_000)) },
     success: Schema.Struct({ threadUrl: Schema.NullOr(Schema.String) }),
+    error: deviceError,
+  }),
+  /** Writes pictures as files that an agent on this computer can open. Answers where they are, by hash, without those it doesn't have. */
+  Rpc.make("SavePictures", {
+    payload: { hashes: Schema.Array(Hash) },
+    success: Schema.Record(Schema.String, Schema.String),
     error: deviceError,
   }),
   Rpc.make("GetDeviceSettings", { success: DeviceSettings, error: deviceError }),

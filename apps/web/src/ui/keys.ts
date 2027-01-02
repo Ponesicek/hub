@@ -38,6 +38,8 @@ export const keys = define({
   t3Full: { hotkey: "Control+A", name: "Full send or full stop", notInFields: true },
   /** Helium keeps Ctrl Shift A for its tab search, and the page never sees it. So that one is only the second way. */
   t3FullWorktree: { hotkey: hotkey({ default: "Alt+Shift+A", alternates: ["Control+Shift+A"] }), name: "Full send or full stop, in a worktree", notInFields: true },
+  /** Chrome's own way to inspect an element, but the page sees it first. */
+  copyPrompt: { hotkey: "Mod+Shift+C", name: "Copy the prompt for an agent" },
   putBack: { hotkey: "B", name: "Put back in Next" },
   project: { hotkey: "P", name: "Move to a project" },
   into: { hotkey: "M", name: "Make part of a bigger task" },
