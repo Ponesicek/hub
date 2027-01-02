@@ -15,7 +15,7 @@ import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
 import { applyDeltas, emptyReplica, isCanceled, stamp } from "./state.ts";
 import { bigOf, hasPlan, isHandedOver, mayBeFinished, placeOf, plannedOf, planOf, progressOf, statusOf, subTasks } from "./tasks.ts";
-import { activityOf, binView, inboxView, search, todayView, weeklyWork } from "./views.ts";
+import { activityOf, binView, inboxView, search, todayView, visibleProjects, weeklyWork } from "./views.ts";
 
 const NOW = new Date(2026, 11, 30, 12).getTime();
 const DAY = 86_400_000;
@@ -354,6 +354,30 @@ describe("lists", () => {
     expect(inToday()).toEqual(["b", "a", "c"]);
     hub.act(Rules.reorderToday(hub.state, "c", 0));
     expect(inToday()).toEqual(["c", "b", "a"]);
+  });
+
+  it("moves a project in a list that hides some, and leaves those where they are", () => {
+    const hub = makeHub();
+    for (const id of ["hidden", "server", "chords"]) hub.act(Rules.createProject(hub.state, { name: id, color: "mint" }, NOW, id));
+    const ids = () => visibleProjects(hub.state).map((item) => item.id);
+    const move = (id: string, to: number) => {
+      const changes = Rules.reorderProject(hub.state, visibleProjects(hub.state).filter((item) => item.id !== "hidden"), id, to);
+      hub.act(changes);
+      return changes.map((change) => change.id);
+    };
+    expect(ids()).toEqual(["cave", "email", "hidden", "server", "chords"]);
+    expect(move("server", 1)).toEqual(["server"]);
+    expect(ids()).toEqual(["cave", "server", "email", "hidden", "chords"]);
+    move("cave", 3);
+    expect(ids()).toEqual(["server", "email", "hidden", "chords", "cave"]);
+    move("chords", 2);
+    move("cave", 0);
+    expect(ids()).toEqual(["cave", "server", "email", "hidden", "chords"]);
+    expect([move("cave", 0), move("cave", -1), move("chords", 4)]).toEqual([[], [], []]);
+    // The one you don't see has the position of its neighbour, as after two devices were offline.
+    hub.act(Rules.editProject("hidden", { order: hub.state.project.get("email")!.order }));
+    move("chords", 2);
+    expect(ids().filter((id) => id !== "hidden")).toEqual(["cave", "server", "chords", "email"]);
   });
 
   it("sorts what's next, and lets your own order decide between equals", () => {

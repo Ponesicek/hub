@@ -316,7 +316,7 @@ describe("the sidebar", { timeout: 40_000 }, () => {
     await page.getByRole("button", { name: "Add a project" }).focus();
     await press("Tab");
     expect(await hasRing()).toBe(true);
-    const room = await link().evaluate((element) => element.getBoundingClientRect().top - (element.parentElement?.getBoundingClientRect().top ?? 0));
+    const room = await link().evaluate((element) => element.getBoundingClientRect().top - (element.closest(".overflow-y-auto")?.getBoundingClientRect().top ?? Infinity));
     expect(room).toBeGreaterThanOrEqual(2);
     await press("Enter");
     expect(await hasRing()).toBe(true);

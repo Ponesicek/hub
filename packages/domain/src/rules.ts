@@ -401,6 +401,19 @@ export const createProject = (
 
 export const editProject = (id: string, fields: Partial<Project>): Changes => [project(id, fields)];
 
+/**
+ * Moves a project to another place in a list, which may be only some of them: those of a profile, or the
+ * paused ones. It goes right beside the one it passes, so the ones you don't see keep their places.
+ */
+export const reorderProject = (state: HubState, list: ReadonlyArray<Rec<"project">>, id: string, to: number): Changes => {
+  const from = list.findIndex((item) => item.id === id);
+  const passed = list[to];
+  if (from === -1 || passed === undefined || from === to) return [];
+  const all = [...state.project.values()].sort(byOrder);
+  const place = all.filter((item) => item.id !== id).findIndex((item) => item.id === passed.id) + (to > from ? 1 : 0);
+  return orderAt(all, id, place).map((item) => project(item.id, { order: item.order }));
+};
+
 export const pauseProject = (id: string, until: string | null, now: number): Changes => [
   project(id, { status: "paused", pausedUntil: until, quietAnsweredAt: now }),
 ];

@@ -90,6 +90,10 @@ The sidebar, Today, search and everything else then show only that profile's pro
 
 Your profiles are the same on all your devices, but each device remembers which one it shows.
 
+### The order of your projects
+
+Drag a project in the sidebar to put it somewhere else. In **Projects** you can also press `Shift J` and `Shift K` to move it down and up, or choose **Move up** or **Move down** in its menu, which is how it works on a phone. Today and every list to choose a project from go by the same order, on all your devices. In a profile you move only what it shows, and the projects it hides keep their places.
+
 ### Labels
 
 A label is for tasks of one project that have something in common, such as "Art" or "Demo for friends". Press `Shift L` on a task to give it one. Give the label a date if it has to be finished by a day.
