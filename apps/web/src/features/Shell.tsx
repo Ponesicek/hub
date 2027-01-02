@@ -12,7 +12,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { askForDays, cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, cancel, dialog, finish, handOver, moveOne, moveProject, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { useFreshMachines } from "../machines.ts";
@@ -27,6 +27,7 @@ import { preloadEditor } from "./DocumentBody.tsx";
 import { openPalette, Palette } from "./Palette.tsx";
 import { SidebarProfile } from "./Profiles.tsx";
 import { Reminders } from "./Reminders.tsx";
+import { SortableLinks } from "./SortableList.tsx";
 import { StoppedQuestion } from "./StoppedQuestion.tsx";
 import { toggleFold } from "./TaskList.tsx";
 import { TaskMenu } from "./TaskMenu.tsx";
@@ -120,11 +121,11 @@ const Sidebar = () => {
         </div>
       )}
       {/* The space around the links is for their focus ring, which this would cut off. */}
-      <div className="-mx-1 grid min-h-0 flex-1 scroll-py-0.5 content-start gap-px overflow-y-auto px-1 pt-0.5 pb-2">
-        {projects.map((project) => {
+      <div className="-mx-1 grid min-h-0 flex-1 grid-cols-1 scroll-py-0.5 content-start gap-px overflow-y-auto px-1 pt-0.5 pb-2">
+        <SortableLinks items={projects} onMove={(id, to) => moveProject(projects, id, to)}>{(project) => {
           const inT3 = activity.get(project.id)?.inT3 ?? 0;
           return (
-            <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} {...nav}>
+            <Link to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} {...nav}>
               <ProjectMark color={project.color} className="size-4" />
               <span className="min-w-0 flex-1 truncate">{project.name}</span>
               {inT3 > 0 && (
@@ -134,7 +135,7 @@ const Sidebar = () => {
               )}
             </Link>
           );
-        })}
+        }}</SortableLinks>
       </div>
       <MovingNote />
       <ConnectionNote />
@@ -185,6 +186,12 @@ const useHubKeys = () => {
     const task = current();
     if (task !== undefined) keepCursor(() => run(task));
   };
+  /** Projects have rows too, so this goes by the row and not by its task. */
+  const move = (step: 1 | -1) => () => {
+    const id = currentId();
+    if (id !== undefined) keepCursor(() => followRow(id, () => moveOne(id, step)));
+  };
+  const canBeMoved = () => isInOrder(currentId() ?? "");
   const canHandOver = is((task) => task.place !== "done" && !isHandedOver(task));
   useKeys([
     ["down", () => moveBy(1)],
@@ -193,8 +200,8 @@ const useHubKeys = () => {
     ["last", () => moveToEnd("last")],
     ["halfDown", () => moveHalfPage(1)],
     ["halfUp", () => moveHalfPage(-1)],
-    ["moveDown", act((task) => followRow(task.id, () => moveTask(task, 1))), is((task) => isInOrder(task.id))],
-    ["moveUp", act((task) => followRow(task.id, () => moveTask(task, -1))), is((task) => isInOrder(task.id))],
+    ["moveDown", move(1), canBeMoved],
+    ["moveUp", move(-1), canBeMoved],
     ["open", openRow, () => noTaskOpen() && isOnRow()],
     ["close", () => {
       if (leaveField()) return;

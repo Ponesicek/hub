@@ -23,8 +23,8 @@ export const keys = define({
   last: { hotkey: hotkey({ default: "Shift+G", alternates: ["End"] }), name: "Last" },
   halfDown: { hotkey: "Control+D", name: "Half a page down", repeats: true, notInFields: true },
   halfUp: { hotkey: "Control+U", name: "Half a page up", repeats: true, notInFields: true },
-  moveDown: { hotkey: hotkey({ default: "Shift+J", alternates: ["Alt+ArrowDown"] }), name: "Move the task down", repeats: true, notInFields: true },
-  moveUp: { hotkey: hotkey({ default: "Shift+K", alternates: ["Alt+ArrowUp"] }), name: "Move the task up", repeats: true, notInFields: true },
+  moveDown: { hotkey: hotkey({ default: "Shift+J", alternates: ["Alt+ArrowDown"] }), name: "Move the task or project down", repeats: true, notInFields: true },
+  moveUp: { hotkey: hotkey({ default: "Shift+K", alternates: ["Alt+ArrowUp"] }), name: "Move the task or project up", repeats: true, notInFields: true },
   open: { hotkey: hotkey({ default: "Enter", alternates: ["L"] }), name: "Open", needsPlace: true },
   close: { hotkey: hotkey({ default: "Escape", alternates: ["H"] }), name: "Close, or stop typing" },
 

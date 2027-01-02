@@ -178,9 +178,9 @@ export const askForDays = (task: TaskRec): void => {
   dialog.set({ type: "plan", taskId: task.id });
 };
 
-/** Moves a task one place in the list it's shown in. */
-export const moveTask = (task: TaskRec, step: 1 | -1): void => {
-  const problem = moveInList(task.id, step);
+/** Moves a task or a project one place in the list it's shown in. */
+export const moveOne = (id: string, step: 1 | -1): void => {
+  const problem = moveInList(id, step);
   if (problem !== undefined) say(problem);
 };
 
@@ -417,6 +417,10 @@ export const carryOn = (project: ProjectRec): void => {
   else if (full) say(`${project.name} is active. Today is full, so its top task stays in Next.`);
   else sayDone(`“${top.title}” is in Today`);
 };
+
+/** Puts a project at a place in the list it's shown in. */
+export const moveProject = (list: ReadonlyArray<ProjectRec>, id: string, to: number): void =>
+  hub.act(Rules.reorderProject(state(), list, id, to), "Moved a project");
 
 export const drop = (project: ProjectRec): void => {
   hub.act(Rules.dropProject(project.id, now()), `Dropped ${project.name}`);

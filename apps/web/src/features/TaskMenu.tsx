@@ -10,7 +10,7 @@ import { PriorityIcon } from "~/components/priority-icon.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { askForDays, canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveOne, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { canMove } from "../ui/arrange.ts";
 import { settleCursor } from "../ui/cursor.ts";
@@ -61,8 +61,8 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       { title: "Add a document", icon: <FilePlus />, run: () => dialog.set({ type: "add-document", taskId: task.id }) },
       ...(isOver ? [] : [key("date", <Calendar />, () => dialog.set({ type: "date", taskId: task.id }), task.date === null ? "Set a date" : "Change the date")]),
       ...(isOver || task.projectId === null ? [] : [key("plan", <ChartGantt />, () => askForDays(task))]),
-      ...(canMove(task.id, -1) ? [key("moveUp", <ArrowUp />, () => moveTask(task, -1), "Move up")] : []),
-      ...(canMove(task.id, 1) ? [key("moveDown", <ArrowDown />, () => moveTask(task, 1), "Move down")] : []),
+      ...(canMove(task.id, -1) ? [key("moveUp", <ArrowUp />, () => moveOne(task.id, -1), "Move up")] : []),
+      ...(canMove(task.id, 1) ? [key("moveDown", <ArrowDown />, () => moveOne(task.id, 1), "Move down")] : []),
       ...(handoff?.threadUrl == null ? [] : [link("Open thread", <ArrowUpRight />, handoff.threadUrl)]),
       ...(pullRequest === null ? (isOver ? [] : [{ title: "Link a pull request", icon: <GitPullRequest />, run: () => dialog.set({ type: "pull-request", taskId: task.id }) }]) : [link(`Open pull request #${pullRequest.number}`, <GitPullRequest />, pullRequest.url)]),
       { ...key("remove", <Trash2 />, () => { openTask(undefined); remove(task); }), starts: true, deletes: true },
