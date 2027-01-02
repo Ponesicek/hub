@@ -33,6 +33,7 @@ import * as Hosting from "./Hosting.ts";
 import * as Live from "./Live.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
+import * as ProjectFolders from "./ProjectFolders.ts";
 import * as PullRequestWorker from "./PullRequestWorker.ts";
 import * as SelfUpdate from "./SelfUpdate.ts";
 import * as Sync from "./Sync.ts";
@@ -56,6 +57,8 @@ export interface Options {
   /** The command of GitHub's program. Tests put their own in its place. */
   readonly github?: string;
   readonly tailscale?: string;
+  /** T3 Code's own folder. */
+  readonly t3Home?: string;
   /** The service: it listens on a socket, and waits while another hub uses the folder. */
   readonly background?: boolean;
 }
@@ -79,11 +82,12 @@ const layerDatabase = Layer.unwrap(
 );
 
 /** Everything below HTTP: storage, the shared backend, and what only a computer can do. */
-const layerServices = (hosting: Hosting.Options, github: string | undefined) => Layer.mergeAll(GitWorker.layer, HandoffWorker.layer, PullRequestWorker.layer).pipe(
+const layerServices = ({ github, t3Home }: Options, hosting: Hosting.Options) => Layer.mergeAll(HandoffWorker.layer, PullRequestWorker.layer, ProjectFolders.layer).pipe(
+  Layer.provideMerge(GitWorker.layer),
   Layer.provideMerge(HomeLink.layer),
   Layer.provideMerge(Sync.layer),
   Layer.provideMerge(Layer.mergeAll(Hosting.layer(hosting), Aside.layer)),
-  Layer.provideMerge(Layer.mergeAll(T3Code.layer, Git.layer, GitHub.layer(github))),
+  Layer.provideMerge(Layer.mergeAll(T3Code.layer(t3Home), Git.layer, GitHub.layer(github))),
   Layer.provideMerge(DevicePreferences.layer),
   Layer.provideMerge(Programs.layer),
   Layer.provideMerge(App.layerServices),
@@ -110,6 +114,7 @@ const layerWorkers = Layer.mergeAll(
   HandoffWorker.layerBackground,
   GitWorker.layerBackground,
   PullRequestWorker.layerBackground,
+  ProjectFolders.layerBackground,
   Sync.layerBackground,
   layerNightly,
   layerIntroduce,
@@ -200,7 +205,7 @@ export const layer = (options: Options) => {
     Layer.provide(layerComputer),
     Layer.provideMerge(layerAnnounce(background)),
     Layer.provide(background ? layerSocketServer(listen) : NodeHttpServer.layer(listen, { ...CLOSING, port: options.port, host: options.host })),
-    Layer.provide(layerServices(hosting, options.github)),
+    Layer.provide(layerServices(options, hosting)),
     Layer.provide(DeviceConfig.layerLock(background)),
     Layer.provide(DeviceConfig.layer(options.directory)),
   );

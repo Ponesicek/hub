@@ -184,6 +184,8 @@ export const Setup = Schema.Struct({
   }),
   /** Lets other devices in over plain HTTP. It can only be turned off. The key is only given while it's on. */
   plain: Schema.Struct({ on: Schema.Boolean, addresses: Schema.Array(Schema.String), key: Schema.NullOr(Schema.String) }),
+  /** New projects in T3 Code on this computer come into the hub by themselves. */
+  followsT3: Schema.Boolean,
 });
 export type Setup = typeof Setup.Type;
 
@@ -287,6 +289,17 @@ const deviceError = Schema.Union([DeviceProblem, NotOnThisServer, ServerProblem]
 export const DeviceRpcs = RpcGroup.make(
   Rpc.make("OpenProject", { payload: { projectId: Id }, error: deviceError }),
   Rpc.make("CheckFolder", { payload: { path: Schema.String }, success: FolderCheck, error: deviceError }),
+  /** Gives a folder on this computer to its project: the one you name, or the one with its repository, or a new one. */
+  Rpc.make("AddFolder", {
+    payload: { path: Schema.String.check(Schema.isMaxLength(4096)), name: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(200))) },
+    success: Schema.Struct({ name: Schema.String, outcome: Schema.Literals(["known", "linked", "added"]) }),
+    error: deviceError,
+  }),
+  /** Does that for what T3 Code has on this computer and this hub hasn't seen yet. Answers with the projects' names. */
+  Rpc.make("ImportT3Projects", {
+    success: Schema.Struct({ added: Schema.Array(Schema.String), linked: Schema.Array(Schema.String) }),
+    error: deviceError,
+  }),
   Rpc.make("LastCommit", {
     payload: { projectId: Id },
     success: Schema.NullOr(Schema.String),
@@ -337,6 +350,7 @@ export const DeviceRpcs = RpcGroup.make(
   Rpc.make("SetLocalPort", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
   Rpc.make("SetHosting", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
   Rpc.make("ClosePlain", { success: Setup, error: deviceError }),
+  Rpc.make("FollowT3", { payload: { on: Schema.Boolean }, success: Setup, error: deviceError }),
 );
 
 export const HubRpcs = CoreRpcs.merge(DeviceRpcs);

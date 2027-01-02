@@ -34,6 +34,11 @@ export const Field = ({ label, hint, ...props }: FieldProps) => (
   </label>
 );
 
+/** The system's own list of choices. */
+export const Select = ({ className = "", ...props }: ComponentProps<"select">) => (
+  <select className={`h-8 rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring ${className}`} {...props} />
+);
+
 interface ToggleProps {
   readonly checked: boolean;
   readonly onChange: (value: boolean) => void;

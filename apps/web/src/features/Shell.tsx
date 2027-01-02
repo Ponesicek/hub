@@ -12,7 +12,7 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
-import { askForDays, cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, cancel, chooseMachine, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { useUpdate } from "../desktop.ts";
 import { hub, isHere, useFirstStart, useHubState, useServer, useSnapshot, useToday } from "../hub.ts";
 import { useFreshMachines } from "../machines.ts";
@@ -207,6 +207,7 @@ const useHubKeys = () => {
     ["today", act(toToday), is((task) => task.place !== "today")],
     ["start", act((task) => start(task)), is((task) => task.place !== "done" && task.place !== "t3")],
     ...t3Keys.map((key): Binding => [key, act((task) => handOver(task, wishesOf(key))), canHandOver]),
+    ["t3On", act((task) => chooseMachine(task)), canHandOver],
     ["putBack", act(putBack), is((task) => task.place === "today" || task.place === "t3")],
     ["project", act((task) => dialog.set({ type: "project", taskId: task.id, after: "next" })), is(() => true)],
     ["into", act((task) => dialog.set({ type: "into", taskId: task.id })), is((task) => task.place !== "done" && !isBig(hub.store.state, task.id))],

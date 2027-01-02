@@ -5,13 +5,13 @@ import { cn } from "cn";
 import { Plus } from "lucide-react";
 import { useState } from "react";
 
-import { Field, Modal, Toggle } from "~/components/form.tsx";
+import { Field, Modal, Select, Toggle } from "~/components/form.tsx";
 import { colorOf, colors, isCustom } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Input } from "~/components/ui/input.tsx";
 
 import { desktop } from "../desktop.ts";
-import { hub, useHubState, useServer } from "../hub.ts";
+import { hub, serverInfo, useHubState, useServer } from "../hub.ts";
 import { sayProblem } from "../ui/toast.ts";
 import { ProfilePicks } from "./Profiles.tsx";
 
@@ -63,13 +63,20 @@ export const ColorPicker = ({ value, onChange, round = false }: ColorPickerProps
   );
 };
 
-/** Asks for the project's folder on this computer. The desktop app can show a folder window. */
-export const FolderField = ({ value, onChange }: { readonly value: string; readonly onChange: (path: string) => void }) => (
+interface FolderFieldProps {
+  readonly value: string;
+  readonly onChange: (path: string) => void;
+  /** The name of another computer, if it's not about this one. */
+  readonly machine?: string | undefined;
+}
+
+/** Asks for the project's folder on a computer. The desktop app can show a folder window for its own. */
+export const FolderField = ({ value, onChange, machine }: FolderFieldProps) => (
   <div>
-    <label className="font-medium" htmlFor="folder">Code folder on this computer</label>
+    <label className="font-medium" htmlFor="folder">Code folder on {machine ?? "this computer"}</label>
     <div className="mt-1.5 flex gap-2">
       <Input id="folder" value={value} onChange={(event) => onChange(event.target.value)} spellCheck={false} placeholder={desktop?.platform === "win32" ? "C:\\Code\\my-project" : "/home/you/Code/my-project"} />
-      {desktop !== undefined && (
+      {desktop !== undefined && machine === undefined && (
         <Button
           variant="outline"
           className="h-8"
@@ -83,18 +90,32 @@ export const FolderField = ({ value, onChange }: { readonly value: string; reado
         </Button>
       )}
     </div>
+    {machine !== undefined && <p className="mt-1 text-xs text-pretty text-fg-3">Write the whole path. Nobody checks from here whether it’s there.</p>}
   </div>
 );
 
+const isWholePath = (path: string): boolean => /^(\/|\\\\|[a-z]:[\\/])/i.test(path);
+
+/** Finds out about a folder, or says what's wrong with it. Only the computer that it's on can look. */
+export const checkFolder = async (deviceId: string, path: string): Promise<{ readonly repoUrl: string | null } | undefined> => {
+  if (path === "") return { repoUrl: null };
+  if (deviceId !== serverInfo()?.deviceId) {
+    if (isWholePath(path)) return { repoUrl: null };
+    sayProblem("Write the whole path, such as /home/you/Code/my-project.");
+    return undefined;
+  }
+  const check = await hub.call((rpc) => rpc.CheckFolder({ path }));
+  if (check.exists) return check;
+  sayProblem(`There's no folder at ${path}.`);
+  return undefined;
+};
+
 /** Saves a folder after checking it, and fills in the repository's address. */
 export const saveFolder = async (projectId: string, deviceId: string, path: string): Promise<boolean> => {
-  const check = path === "" ? undefined : await hub.call((rpc) => rpc.CheckFolder({ path }));
-  if (check?.exists === false) {
-    sayProblem(`There's no folder at ${path}.`);
-    return false;
-  }
+  const check = await checkFolder(deviceId, path);
+  if (check === undefined) return false;
   hub.act(Rules.chooseFolder(projectId, deviceId, path, Date.now()));
-  if (check?.repoUrl != null && hub.store.state.project.get(projectId)?.repoUrl === "") {
+  if (check.repoUrl !== null && hub.store.state.project.get(projectId)?.repoUrl === "") {
     hub.act(Rules.editProject(projectId, { repoUrl: check.repoUrl }));
   }
   return true;
@@ -119,6 +140,8 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
   const [profileIds, setProfileIds] = useState(project.profileIds);
   const [usual, setUsual] = useState(project.usualDeviceId);
   const machines = Rules.devicesFor(state, project.id).flatMap((id) => state.device.get(id) ?? []);
+
+  const standard = state.device.get(Rules.settingsOf(state).defaultDeviceId ?? "");
 
   const submit = async () => {
     const urls = { repoUrl: asUrl(repoUrl), siteUrl: asUrl(siteUrl) };
@@ -147,10 +170,10 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
         {(machines.length > 1 || usual !== null) && (
           <label className="block">
             <span className="font-medium">Usual machine for T3 Code</span>
-            <select value={usual ?? ""} onChange={(event) => setUsual(event.target.value === "" ? null : event.target.value)} className="mt-1.5 h-8 w-full rounded-md border border-input bg-background px-2 outline-none focus-visible:ring-2 focus-visible:ring-ring">
-              <option value="">The one I’m at</option>
+            <Select value={usual ?? ""} onChange={(event) => setUsual(event.target.value === "" ? null : event.target.value)} className="mt-1.5 w-full">
+              <option value="">{standard === undefined ? "The one I’m at" : `Your default, ${standard.name}`}</option>
               {machines.map(({ id, name: machine }) => <option key={id} value={id}>{machine}</option>)}
-            </select>
+            </Select>
             <span className="mt-1 block text-xs text-pretty text-fg-3">When it’s off, another one that’s on takes its place.</span>
           </label>
         )}

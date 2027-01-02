@@ -362,7 +362,7 @@ const Reach = ({ setup, setSetup }: { readonly setup: Setup | null; readonly set
     hub.call((rpc) => rpc.GetSetup()).then(setSetup).catch(sayProblem);
   }, [setSetup]);
   if (setup === null) return null;
-  const { background, local, hosting, plain } = setup;
+  const { background, local, hosting, plain, followsT3 } = setup;
   const change = (run: Parameters<typeof hub.call<Setup, unknown>>[0]) => {
     setBusy(true);
     void hub.call(run).then(setSetup).catch(sayProblem).finally(() => setBusy(false));
@@ -371,8 +371,19 @@ const Reach = ({ setup, setSetup }: { readonly setup: Setup | null; readonly set
   const closes = (origins: ReadonlyArray<string | null>) =>
     desktop === undefined && origins.includes(window.location.origin) && !window.confirm("You’re using the hub through this address, so it stops working here. You can only turn it on again at the computer itself. Turn it off?");
   const localOrigins = ["localhost", "127.0.0.1"].map((host) => `http://${host}:${local.port}`);
+  const followT3 = async (on: boolean) => {
+    if (on) {
+      const { added, linked } = await hub.call((rpc) => rpc.ImportT3Projects());
+      const found = [...added, ...linked];
+      say(found.length === 0 ? "T3 Code has no projects that are new here" : `Added from T3 Code: ${found.join(", ")}`);
+    }
+    setSetup(await hub.call((rpc) => rpc.FollowT3({ on })));
+  };
   return (
     <>
+      <Row label="Add projects from T3 Code" hint="The ones it has on this computer, and new ones as they come. What you delete here stays away." htmlFor="follows-t3">
+        <Switch id="follows-t3" checked={followsT3} disabled={busy} onCheckedChange={(on: boolean) => { setBusy(true); void followT3(on).catch(sayProblem).finally(() => setBusy(false)); }} />
+      </Row>
       {background.supported && (
         <Row
           label="Keep running in the background"

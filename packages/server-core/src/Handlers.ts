@@ -109,6 +109,8 @@ export const layerNoDevice = DeviceRpcs.toLayer(
     return DeviceRpcs.of({
       OpenProject: refuse("OpenProject"),
       CheckFolder: refuse("CheckFolder"),
+      AddFolder: refuse("AddFolder"),
+      ImportT3Projects: refuse("ImportT3Projects"),
       LastCommit: refuse("LastCommit"),
       SendPrompt: refuse("SendPrompt"),
       GetDeviceSettings: refuse("GetDeviceSettings"),
@@ -133,6 +135,7 @@ export const layerNoDevice = DeviceRpcs.toLayer(
       SetLocalPort: refuse("SetLocalPort"),
       SetHosting: refuse("SetHosting"),
       ClosePlain: refuse("ClosePlain"),
+      FollowT3: refuse("FollowT3"),
     });
   }),
 );

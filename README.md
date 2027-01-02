@@ -31,7 +31,13 @@ hub up https://<your hub>
 
 `hub up` asks for the hub's key, which **Copy key** in Settings gives you on a computer that's connected. The hub then runs in the background, from login on. Run `loginctl enable-linger` once, so that it also runs while nobody is logged in.
 
-It opens port 4790 for that computer only, and prints a link to it. To choose the folders of your projects there, open that link through SSH: `ssh -L 4790:127.0.0.1:4790 <the server>`.
+T3 Code can work there on the projects whose folder the server has. There are three ways to add them:
+
+- **In a terminal there**: `hub project add ~/code/my-game`. The folder goes to the project with the same repository or name, or to a new one. `--name "My game"` says which one yourself.
+- **From T3 Code**: `hub project import` adds the projects that T3 Code has on that computer. With `--auto on`, new ones come by themselves from then on. One that you delete in the hub doesn't come back.
+- **In Settings**, on any of your devices: **Machines**, and **Projects** beside the server.
+
+The hub opens port 4790 for that computer only, and prints a link to it. To see the server's own settings, open that link through SSH: `ssh -L 4790:127.0.0.1:4790 <the server>`.
 
 It updates itself to the version of the hub that it's connected to. `hub update` installs the newest one now, and `hub update 0.5.0` a certain one. If a version doesn't start, the one before it comes back. `hub --help` lists the rest.
 
@@ -175,7 +181,9 @@ What an agent deletes goes to the bin, and the older text of a document stays in
 
 ### Several machines
 
-**Settings → Machines** lists the computers that run your hub, and whether they're on. When more than one has a project's folder, right-click a task and choose **Give to T3 Code on…**. The project's settings say which one it usually is. A task that waits for a machine that's off can go to another one.
+**Settings → Machines** lists the computers that run your hub, and whether they're on. **Projects** shows which folders a computer has, and adds one from wherever you are. On the computer itself, **Add projects from T3 Code** keeps adding what T3 Code has there. When more than one has a project's folder, right-click a task and choose **Give to T3 Code on…**. Or press `Alt A`, which asks for the machine and shows all of them; one that doesn't have the project yet asks for its folder.
+
+Without that, a task goes to the machine in the project's settings, or else to your **Default computer** in **Settings → Machines**, or else to the one you're at. If that one is off or doesn't have the folder, another one takes its place. A task that waits for a machine that's off can go to another one.
 
 ### Sign out everywhere else
 

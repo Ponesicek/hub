@@ -59,7 +59,7 @@ describe("machines", { timeout: 30_000 }, () => {
   it("lists them, and whether they can work now", async () => {
     await page.goto(`${home.base}/settings#key=${encodeURIComponent(home.key)}`);
     const machines = page.locator("section", { has: page.getByRole("heading", { name: "Machines" }) });
-    await machines.getByText("Workshop PC").waitFor();
+    await machines.locator("label", { hasText: "Workshop PC" }).waitFor();
     await expect.poll(() => machines.getByText(/^On, version \d+\.\d+\.\d+/).count()).toBe(3);
     // The app asks once a minute, so ask again. The home hub may have T3 Code, as the computer this runs on does.
     await page.reload();
@@ -73,6 +73,43 @@ describe("machines", { timeout: 30_000 }, () => {
     await page.getByText("Given to T3 Code on Laptop").first().waitFor();
     // There's no T3 Code there, and hearing that means that this machine tried.
     await expect.poll(() => task("bats")).toMatchObject({ deviceId: await deviceId(laptop), status: "failed" });
+  });
+
+  it("adds a project to another machine in Settings", async () => {
+    await page.goto(`${home.base}/settings`);
+    await page.getByRole("button", { name: "Projects on Laptop" }).click();
+    const dialog = page.getByRole("dialog", { name: "Projects on Laptop" });
+    await dialog.getByText("Cave game").waitFor();
+    await dialog.getByLabel("Code folder on Laptop").fill("code/site");
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await page.getByText("Write the whole path").last().waitFor();
+    await dialog.getByLabel("Code folder on Laptop").fill("/srv/code/site");
+    await dialog.getByRole("button", { name: "Add" }).click();
+    await dialog.getByText("/srv/code/site").waitFor();
+    // The laptop hears of it from the home hub.
+    const names = async () => (await call<{ records: ReadonlyArray<{ kind: string; fields: { name?: string } }> }>(laptop, "Pull", { since: 0, withHistory: false })).records.filter(({ kind }) => kind === "project").map(({ fields }) => fields.name);
+    await expect.poll(names).toContain("site");
+  });
+
+  it("asks for the machine with Alt A, and prefers your default one", async () => {
+    await act(home, ["one", "two"].flatMap((id) => Rules.createTask(emptyState, { title: `Task ${id}`, projectId: "cave" }, Date.now(), id)));
+    const pick = async (name: string) => {
+      await page.goto(`${home.base}/projects/cave/tasks`);
+      await page.locator("main [data-row]").filter({ hasText: name }).focus();
+    };
+    await pick("Task one");
+    await page.keyboard.press("Alt+a");
+    const choices = page.getByRole("dialog", { name: "Which machine should T3 Code work on?" });
+    await choices.getByRole("button", { name: /^Workshop PC/ }).waitFor();
+    expect(await choices.getByRole("button", { name: /no folder yet/ }).count()).toBe(1);
+    await choices.getByRole("button", { name: /^Laptop/ }).click();
+    await expect.poll(() => task("one")).toMatchObject({ deviceId: await deviceId(laptop) });
+
+    await page.goto(`${home.base}/settings`);
+    await page.getByLabel("Default computer").selectOption({ label: "Workshop PC" });
+    await pick("Task two");
+    await page.keyboard.press("a");
+    await expect.poll(() => task("two")).toMatchObject({ deviceId: await deviceId(pc) });
   });
 
   it("leaves out a machine that you hide", async () => {

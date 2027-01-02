@@ -1,17 +1,12 @@
-import { CLOUDFLARE_TOKEN_PAGE, HubRpcs, type Address } from "@hub/contracts/rpc";
-import * as NodeHttpClient from "@effect/platform-node/NodeHttpClient";
+import { CLOUDFLARE_TOKEN_PAGE, type Address } from "@hub/contracts/rpc";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Redacted from "effect/Redacted";
 import * as Prompt from "effect/cli/Prompt";
-import * as HttpClient from "effect/http/HttpClient";
-import * as HttpClientRequest from "effect/http/HttpClientRequest";
-import * as RpcClient from "effect/rpc/RpcClient";
-import * as RpcSerialization from "effect/rpc/RpcSerialization";
 
 import * as DeviceConfig from "./DeviceConfig.ts";
+import * as HubClient from "./HubClient.ts";
 import * as Program from "./Program.ts";
 import * as Service from "./Service.ts";
 
@@ -24,19 +19,9 @@ interface Options {
 
 const ask = Effect.fnUntraced(function* ({ directory, usualPort, home }: Options) {
   const path = yield* Path.Path;
-  const { endpoint, key: accessKey, running } = yield* Service.ensure(directory, usualPort);
-  const at = "port" in endpoint ? `127.0.0.1:${endpoint.port}` : "localhost";
-  // Built by itself, so that the connection stays open until the last answer.
-  const connection = yield* Layer.build(
-    RpcClient.layerProtocolHttp({
-      url: `http://${at}/api/rpc`,
-      transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken(accessKey)),
-    }).pipe(
-      Layer.provide(RpcSerialization.layerJson),
-      Layer.provide(NodeHttpClient.layerUndiciOptions("port" in endpoint ? {} : { connect: { socketPath: endpoint.socketPath } })),
-    ),
-  );
-  const hub = yield* RpcClient.make(HubRpcs).pipe(Effect.provide(connection));
+  const found = yield* Service.ensure(directory, usualPort);
+  const { key: accessKey, running } = found;
+  const hub = yield* HubClient.connect(found);
 
   const place = home !== undefined ? "connect" : yield* Prompt.run(
     Prompt.Select({
@@ -117,9 +102,10 @@ const ask = Effect.fnUntraced(function* ({ directory, usualPort, home }: Options
   if (wants && isService) yield* Service.ensure(directory, usualPort, { again: true });
   const isUsual = path.resolve(directory) === path.resolve(DeviceConfig.defaultDirectory());
   const program = Program.installation() === undefined ? ["node", path.relative(process.cwd(), process.argv[1] ?? "")] : ["hub"];
-  const again = [...program, "start", ...(isUsual ? [] : ["--data", directory])].join(" ");
+  const commandFor = (...words: ReadonlyArray<string>) => [...program, ...words, ...(isUsual ? [] : ["--data", directory])].join(" ");
   yield* Console.log(`Done. Open http://localhost:${local.port}/#key=${encodeURIComponent(accessKey)}`);
-  if (!wants) yield* Console.log(`It runs until you restart the computer. Start it again with: ${again}`);
+  if (!wants) yield* Console.log(`It runs until you restart the computer. Start it again with: ${commandFor("start")}`);
+  yield* Console.log(`Add a project's folder with: ${commandFor("project", "add", "<folder>")}\nOr everything that T3 Code has here with: ${commandFor("project", "import")}`);
   if (wants && process.platform === "linux") {
     yield* Console.log("On a server that nobody logs in to, also run: loginctl enable-linger");
   }
