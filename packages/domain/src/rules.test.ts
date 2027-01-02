@@ -6,6 +6,7 @@ import { parseCapture, parsePrompt, suggestProject } from "./capture.ts";
 import { makeClock } from "./clock.ts";
 import { addDays, dayOf, parseDay } from "./days.ts";
 import { exportFiles } from "./export.ts";
+import { addFolder } from "./folders.ts";
 import { ganttOf } from "./gantt.ts";
 import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown, wordsOf } from "./notes.ts";
@@ -667,6 +668,43 @@ describe("T3 Code", () => {
     expect(Rules.deviceFor(hub.state, "cave", null, isOff("server", "laptop", "pc"))).toBe("server");
     hub.act([{ kind: "device", id: "server", fields: { name: "Server", lastSeenAt: NOW } }, ...Rules.hideDevice("server", NOW)]);
     expect(Rules.deviceFor(hub.state, "cave", null)).toBe("laptop");
+  });
+
+  it("prefers your default computer, but not over a project's own or one that's off", () => {
+    const hub = makeHub();
+    for (const id of ["pc", "server", "laptop"]) hub.act(Rules.chooseFolder("cave", id, "/cave", NOW));
+    hub.act(Rules.editSettings(hub.state, { defaultDeviceId: "server" }));
+    expect(Rules.deviceFor(hub.state, "cave", "pc")).toBe("server");
+    expect(Rules.deviceFor(hub.state, "cave", "pc", (id) => id !== "server")).toBe("pc");
+    hub.act(Rules.editProject("cave", { usualDeviceId: "laptop" }));
+    expect(Rules.deviceFor(hub.state, "cave", "pc")).toBe("laptop");
+    // It doesn't have this one's folder.
+    hub.act(Rules.chooseFolder("email", "pc", "/email", NOW));
+    expect(Rules.deviceFor(hub.state, "email", null)).toBe("pc");
+  });
+
+  it("finds the project that a folder belongs to, or makes one", () => {
+    const hub = makeHub();
+    const repoUrl = "https://github.com/me/caves";
+    hub.act(Rules.editProject("cave", { repoUrl }));
+    const add = (path: string, name: string, more: { repoUrl?: string; isNamed?: boolean } = {}) => {
+      const { changes, ...result } = addFolder(hub.state, "server", { path, name, repoUrl: "", isNamed: false, ...more }, NOW);
+      hub.act(changes);
+      return result;
+    };
+    const folders = () => [...hub.state.checkout.values()].map(({ projectId, path }) => [hub.state.project.get(projectId)?.name, path]);
+
+    expect(add("/code/caves", "caves", { repoUrl: "https://github.com/Me/caves.git" })).toEqual({ name: "Cave game", outcome: "linked" });
+    expect(add("/code/caves/", "other")).toEqual({ name: "Cave game", outcome: "known" });
+    // The same repository again is another project, as the first one has its folder.
+    expect(add("/code/caves/web", "web", { repoUrl })).toEqual({ name: "web", outcome: "added" });
+    expect(add("/code/email", "email APP", { repoUrl: "https://github.com/me/email" })).toEqual({ name: "Email app", outcome: "linked" });
+    expect(hub.state.project.get("email")?.repoUrl).toBe("https://github.com/me/email");
+    expect(folders()).toEqual([["Cave game", "/code/caves"], ["web", "/code/caves/web"], ["Email app", "/code/email"]]);
+
+    // A name that you give moves the project there, and counts more than the repository.
+    expect(add("/new/email", "Email app", { isNamed: true, repoUrl: "https://github.com/me/else" })).toEqual({ name: "Email app", outcome: "linked" });
+    expect(hub.state.checkout.get("email:server")?.path).toBe("/new/email");
   });
 
   it("follows the pull request: merged is done, closed goes back to Next", () => {

@@ -1,6 +1,6 @@
 /** The built service, as the desktop app starts it. Needs no browser, so it also runs on Windows. */
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -101,12 +101,21 @@ describe("the service", { timeout: 60_000 }, () => {
     await expect.poll(() => Date.now() - statSync(lock).mtimeMs, { timeout: 15_000 }).toBeLessThan(5_000);
   });
 
+  it("adds a project from a terminal", async () => {
+    const folder = join(root, "cave-game");
+    mkdirSync(folder);
+    expect(await hub("project", "add", folder)).toEqual({ code: 0, text: `Added the project "cave-game", with the folder ${folder}.\n` });
+    expect((await hub("project", "add", folder)).text).toContain(`"cave-game" already has the folder`);
+    expect(await hub("project", "add", join(root, "nothing"))).toEqual({ code: 1, text: `There's no folder at ${join(root, "nothing")}.\n` });
+  });
+
   it("closes by itself when asked, without leaving anything behind", async () => {
     const { pid } = running();
     expect((await hub("stop")).text).toContain("has stopped");
     expect(isAlive(pid)).toBe(false);
     for (const file of ["running.json", "server.lock", "hub.sock", "hub.sqlite-wal"]) expect(existsSync(join(data, file)), file).toBe(false);
     expect((await hub("status")).text).toContain("isn't running");
+    expect(await hub("project", "add", root)).toMatchObject({ code: 1, text: expect.stringContaining("isn't running") });
   });
 
   it("opens the port for a launcher of 0.3.4, until you turn it off", async () => {

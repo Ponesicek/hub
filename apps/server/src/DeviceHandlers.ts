@@ -14,6 +14,7 @@ import { GitHub } from "./GitHub.ts";
 import { GitWorker } from "./GitWorker.ts";
 import { Hosting } from "./Hosting.ts";
 import { Programs } from "./Programs.ts";
+import { ProjectFolders } from "./ProjectFolders.ts";
 import { Sync } from "./Sync.ts";
 import { T3Code } from "./T3Code.ts";
 import { Tailnet } from "./Tailnet.ts";
@@ -27,6 +28,7 @@ export const layer = DeviceRpcs.toLayer(
     const git = yield* Git;
     const gitWorker = yield* GitWorker;
     const t3 = yield* T3Code;
+    const folders = yield* ProjectFolders;
     const sync = yield* Sync;
     const hosting = yield* Hosting;
     const github = yield* GitHub;
@@ -61,7 +63,7 @@ export const layer = DeviceRpcs.toLayer(
       return project.size + task.size + note.size > 0;
     });
     const setup = Effect.gen(function* () {
-      return { done: yield* storage(isSetUp), background: yield* background.status, hosting: yield* storage(tailnet.status), ...(yield* storage(doors.status)) };
+      return { done: yield* storage(isSetUp), background: yield* background.status, hosting: yield* storage(tailnet.status), ...(yield* storage(doors.status)), followsT3: yield* storage(folders.followsT3) };
     });
 
     return DeviceRpcs.of({
@@ -78,6 +80,8 @@ export const layer = DeviceRpcs.toLayer(
         yield* gitWorker.scan.pipe(Effect.delay("2 seconds"), Effect.forkDetach);
         return { exists: true, isGitRepo, repoUrl };
       }),
+      AddFolder: ({ path, name }) => folders.add(path, name).pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
+      ImportT3Projects: () => folders.importT3.pipe(Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) })),
       LastCommit: Effect.fnUntraced(function* ({ projectId }) {
         const commits = yield* git.commits(yield* folderOf(projectId), 14, 1);
         return commits[0]?.subject ?? null;
@@ -115,6 +119,7 @@ export const layer = DeviceRpcs.toLayer(
           Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),
           Effect.andThen(setup),
         ),
+      FollowT3: ({ on }) => Effect.andThen(storage(folders.followT3(on)), setup),
       SetHosting: ({ on }) =>
         tailnet.set(on).pipe(
           Effect.catchTags({ SqlError: (error) => storage(Effect.fail(error)) }),

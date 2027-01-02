@@ -22,7 +22,7 @@ import { say, sayDone, sayProblem } from "./ui/toast.ts";
 import { makeCell } from "./ui/store.ts";
 
 /** What a task was waiting for while you choose its project. */
-export type AfterProject = "next" | "today" | "start" | "t3" | "note";
+export type AfterProject = "next" | "today" | "start" | "t3" | "machine" | "note";
 
 export type DialogState =
   | { readonly type: "capture" }
@@ -32,7 +32,8 @@ export type DialogState =
   | { readonly type: "swap"; readonly taskId: string; readonly projectId?: string; readonly order?: Rules.Changes }
   | { readonly type: "project"; readonly taskId: string; readonly after: AfterProject; readonly wishes?: Rules.HandoffWishes }
   | { readonly type: "new-project"; readonly taskId?: string; readonly after?: AfterProject; readonly wishes?: Rules.HandoffWishes | undefined }
-  | { readonly type: "folder"; readonly projectId: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes; /** Goes back to the prompt that needs the folder. */ readonly prompt?: true }
+  | { readonly type: "machine"; readonly taskId: string; readonly projectId: string }
+  | { readonly type: "folder"; readonly projectId: string; /** Another computer than this one. */ readonly deviceId?: string; readonly handOver?: string; readonly wishes?: Rules.HandoffWishes; /** Goes back to the prompt that needs the folder. */ readonly prompt?: true }
   | { readonly type: "split"; readonly taskId: string }
   | { readonly type: "date"; readonly taskId: string }
   | { readonly type: "plan"; readonly taskId: string }
@@ -258,7 +259,7 @@ export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, proje
   const deviceId = to ?? Rules.deviceFor(state(), projectId, info?.deviceId ?? null, isOn);
   if (deviceId === undefined) {
     if (info?.kind === "device") dialog.set({ type: "folder", projectId, handOver: task.id, wishes });
-    else say("Open the hub on your computer once and choose this project's code folder.");
+    else chooseMachine(task, projectId);
     return;
   }
   const move = task.projectId === projectId ? [] : Rules.moveToNext(state(), task.id, projectId);
@@ -269,8 +270,17 @@ export const handOver = (given: TaskRec, wishes: Rules.HandoffWishes = {}, proje
   say(`${wishes.until === undefined ? "Given" : `${untilNames[wishes.until]}: given`} to ${where}${wishes.worktree === true ? ", in a worktree" : ""}${waits}`);
 };
 
+/** Asks which machine gets the task. */
+export const chooseMachine = (given: TaskRec, projectId = given.projectId): void => {
+  const task = refresh(given);
+  if (isHandedOver(task)) return;
+  if (projectId === null) dialog.set({ type: "project", taskId: task.id, after: "machine" });
+  else if (Rules.shownDevices(state()).length === 0) say("Install the hub on a computer first. T3 Code works there.");
+  else dialog.set({ type: "machine", taskId: task.id, projectId });
+};
+
 /** The other machines that could take a task, by name. */
-export const machinesFor = (task: TaskRec): ReadonlyArray<{ readonly id: string; readonly name: string; readonly isOff: boolean }> =>
+export const machinesFor = (task: Pick<TaskRec, "projectId">): ReadonlyArray<{ readonly id: string; readonly name: string; readonly isOff: boolean }> =>
   Rules.devicesFor(state(), task.projectId).flatMap((id) => {
     const device = state().device.get(id);
     return device === undefined ? [] : [{ id, name: device.name, isOff: isOn(id) === false }];
@@ -322,6 +332,7 @@ export const chooseProject = (task: TaskRec, projectId: string | null, after: Af
   else if (after === "next") toProject(task, projectId);
   else if (after === "today") toToday(task, projectId);
   else if (after === "start") start(task, projectId);
+  else if (after === "machine") chooseMachine(task, projectId);
   else handOver(task, wishes, projectId);
 };
 

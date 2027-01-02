@@ -1,6 +1,5 @@
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { DeviceProblem } from "@hub/contracts/rpc";
 import { VERSION } from "@hub/server-core/Version";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,6 +16,7 @@ import * as DeviceConfig from "./DeviceConfig.ts";
 import * as HubServer from "./HubServer.ts";
 import * as Program from "./Program.ts";
 import * as Programs from "./Programs.ts";
+import * as ProjectCommands from "./ProjectCommands.ts";
 import * as SelfUpdate from "./SelfUpdate.ts";
 import * as Service from "./Service.ts";
 import * as SetupCommand from "./SetupCommand.ts";
@@ -86,7 +86,7 @@ const layerStarter = (directory: string, usualPort: number) =>
     Layer.provideMerge(DeviceConfig.layer(directory)),
   );
 /** Prints the reason alone, for whoever started this command. */
-const orExit = <A, R>(effect: Effect.Effect<A, DeviceProblem, R>) =>
+const orExit = <A, E extends { readonly message: string }, R>(effect: Effect.Effect<A, E, R>) =>
   effect.pipe(
     Effect.catch((problem) =>
       Effect.sync(() => {
@@ -129,6 +129,32 @@ const up = Command.make(
     SetupCommand.run({ directory, usualPort, home: address }).pipe(Effect.provide(layerStarter(directory, usualPort))),
 ).pipe(Command.withDescription("Connects this computer to the hub you have. It asks for the key, and then runs in the background."));
 
+const project = Command.make("project").pipe(
+  Command.withDescription("Says which projects have their folder on this computer, so that T3 Code can work on them here."),
+  Command.withSubcommands([
+    Command.make(
+      "add",
+      {
+        folder: Argument.String("folder").pipe(Argument.withDescription("Defaults to the one you're in."), Argument.withDefault(".")),
+        name: Flag.String("name").pipe(
+          Flag.withDescription("The project it's for, which is made if there's none. Without this, it's the one with the same repository or with the folder's name."),
+          Flag.optional,
+        ),
+        directory,
+      },
+      ({ folder, name, directory }) => orExit(ProjectCommands.add(directory, folder, Option.getOrUndefined(name))),
+    ).pipe(Command.withDescription("Gives a folder to its project, and adds the project if it's new.")),
+    Command.make(
+      "import",
+      {
+        auto: Flag.Literals("auto", ["on", "off"]).pipe(Flag.withDescription("Whether its new projects come here by themselves from now on."), Flag.optional),
+        directory,
+      },
+      ({ auto, directory }) => orExit(ProjectCommands.importT3(directory, Option.getOrUndefined(auto))),
+    ).pipe(Command.withDescription("Adds the projects that T3 Code has on this computer. One that you delete here doesn't come back.")),
+  ]),
+);
+
 const update = Command.make(
   "update",
   {
@@ -140,7 +166,7 @@ const update = Command.make(
 ).pipe(Command.withDescription("Installs another version, and starts the service in it. Only for a hub from install.sh."));
 
 serve.pipe(
-  Command.withSubcommands([key, setup, up, update, start, stop, status]),
+  Command.withSubcommands([key, setup, up, project, update, start, stop, status]),
   Command.run({ version: VERSION }),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain,

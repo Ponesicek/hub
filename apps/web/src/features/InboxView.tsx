@@ -13,7 +13,7 @@ import { StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
-import { cancel, dialog, finish, handOver, remove, start, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
+import { cancel, chooseMachine, dialog, finish, handOver, remove, start, t3Keys, toNote, toProject, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
 import { useShownState } from "../profile.ts";
 import { editName, enterPane, noTaskOpen } from "../ui/cursor.ts";
@@ -64,6 +64,7 @@ const useDecisions = (task: TaskRec | undefined, shown: HubState) => {
     today: () => toToday(task, suggested?.id ?? null),
     start: () => start(task, suggested?.id ?? null),
     t3: (wishes?: Rules.HandoffWishes) => handOver(task, wishes, suggested?.id ?? null),
+    machine: () => chooseMachine(task, suggested?.id ?? null),
     note: () => (suggested === undefined ? dialog.set({ type: "project", taskId: task.id, after: "note" }) : toNote(task, suggested.id)),
     priority: () => dialog.set({ type: "priority", taskId: task.id }),
     later: () => dialog.set({ type: "date", taskId: task.id }),
@@ -171,6 +172,7 @@ export const InboxView = () => {
           ["today", decide.today, noTaskOpen],
           ["start", decide.start, noTaskOpen],
           ...t3Keys.map((key): Binding => [key, () => decide.t3(wishesOf(key)), noTaskOpen]),
+          ["t3On", () => decide.machine(), noTaskOpen],
           ["note", decide.note, noTaskOpen],
           ["project", decide.choose, noTaskOpen],
           ["priority", decide.priority, noTaskOpen],

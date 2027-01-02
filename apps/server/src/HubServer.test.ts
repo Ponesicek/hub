@@ -39,11 +39,11 @@ const temporaryFolder = Effect.acquireRelease(
 );
 
 /** A real hub on its own folder and port, with a client signed in to it. */
-const makeHub = (name: string, github = "no-gh-in-tests", tailscale = "no-tailscale-in-tests") =>
+const makeHub = (name: string, github = "no-gh-in-tests", tailscale = "no-tailscale-in-tests", t3Home = "/no/t3/in/tests") =>
   Effect.gen(function* () {
     const directory = yield* temporaryFolder;
     yield* Layer.build(
-      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null, github, tailscale }).pipe(Layer.provide(NodeServices.layer)),
+      HubServer.layer({ directory, host: "127.0.0.1", port: 0, webRoot: null, github, tailscale, t3Home }).pipe(Layer.provide(NodeServices.layer)),
     );
     const read = (file: string) => JSON.parse(NodeFS.readFileSync(NodePath.join(directory, file), "utf8"));
     const { accessKey, deviceId } = read("identity.json") as { accessKey: string; deviceId: string };
@@ -302,6 +302,61 @@ describe("a hub on a computer", () => {
         assert.deepStrictEqual(t3.threads().map((thread) => thread.message), [
           'Bats\n\nsay "hi" & <go>\n%PATH%\n\nThis task was sent from Hub, the app where I keep the tasks and documents for my projects. It\'s part of the project "Cave".\n\nWhen you\'re finished, open a pull request.',
         ]);
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
+  it.live(
+    "gives folders to their projects, and takes over those of T3 Code once",
+    () =>
+      Effect.gen(function* () {
+        const root = yield* temporaryFolder;
+        const folder = (name: string, origin?: string) => {
+          const path = NodePath.join(root, name);
+          NodeFS.mkdirSync(path, { recursive: true });
+          if (origin !== undefined) {
+            NodeChildProcess.execFileSync("git", ["init", "-q"], { cwd: path });
+            NodeChildProcess.execFileSync("git", ["remote", "add", "origin", origin], { cwd: path });
+          }
+          return path;
+        };
+        const t3Home = folder("t3");
+        const database = new DatabaseSync(NodePath.join(folder("t3/userdata"), "statev2.sqlite"));
+        database.exec("CREATE TABLE projection_projects (project_id TEXT PRIMARY KEY, title TEXT, workspace_root TEXT, deleted_at TEXT, archived_at TEXT)");
+        const inT3 = (id: string, path: string, deletedAt: string | null = null) =>
+          database.prepare("INSERT INTO projection_projects VALUES (?, ?, ?, ?, NULL)").run(id, NodePath.basename(path), path, deletedAt);
+        yield* Effect.addFinalizer(() => Effect.sync(() => database.close()));
+
+        const hub = yield* makeHub("pcpc", undefined, undefined, t3Home);
+        yield* hub.act(Rules.createProject(emptyState, { name: "Cave game", color: "coral", repoUrl: "https://github.com/me/caves" }, Date.now(), "cave"));
+        const names = Effect.map(hub.state, (state) => [...state.project.values()].filter((item) => item.deletedAt === null).map((item) => item.name).sort());
+
+        const missing = yield* Effect.flip(hub.client.AddFolder({ path: NodePath.join(root, "nothing") }));
+        assert.strictEqual(missing._tag === "DeviceProblem" ? missing.reason : "", "folder-missing");
+        assert.deepStrictEqual(yield* hub.client.AddFolder({ path: folder("tools") }), { name: "tools", outcome: "added" });
+
+        inT3("1", folder("caves", "git@github.com:me/caves.git"));
+        inT3("2", folder("site"));
+        inT3("3", folder("old"), "2027-01-01");
+        inT3("4", folder("t3/scratch"));
+        inT3("5", NodePath.join(root, "gone"));
+        inT3("6", NodeOS.homedir());
+        inT3("7", folder("tools"));
+        assert.deepStrictEqual(yield* hub.client.ImportT3Projects(), { added: ["site"], linked: ["Cave game"] });
+        assert.deepStrictEqual(yield* names, ["Cave game", "site", "tools"]);
+        assert.strictEqual((yield* hub.state).checkout.get(`cave:${hub.deviceId}`)?.path, NodePath.join(root, "caves"));
+
+        // What you delete stays away. A new one comes, also when nobody asks.
+        const site = [...(yield* hub.state).project.values()].find((item) => item.name === "site");
+        yield* hub.act(Rules.editProject(site?.id ?? "", { deletedAt: Date.now() }));
+        inT3("8", folder("game"));
+        assert.deepStrictEqual(yield* hub.client.ImportT3Projects(), { added: ["game"], linked: [] });
+        assert.deepStrictEqual(yield* names, ["Cave game", "game", "tools"]);
+        assert.isTrue((yield* hub.client.FollowT3({ on: true })).followsT3);
+        assert.isFalse((yield* hub.client.FollowT3({ on: false })).followsT3);
+
+        const without = yield* makeHub("laptop");
+        assert.include((yield* Effect.flip(without.client.ImportT3Projects())).message, "Couldn't read T3 Code's projects");
       }).pipe(Effect.scoped),
     30_000,
   );

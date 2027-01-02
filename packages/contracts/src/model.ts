@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -263,6 +263,8 @@ export const Settings = Schema.Struct({
   asksAboutQuietProjects: Schema.Boolean,
   /** What Ctrl A asks an agent for. */
   goesUntil: GoesUntil,
+  /** The machine that T3 Code works on, for projects that don't name one. Null is the one you're at. */
+  defaultDeviceId: Schema.NullOr(Id),
   /** In here and not records of their own, because versions before 9 refuse a kind they don't know. */
   profiles: Schema.Array(Profile),
 });
@@ -310,7 +312,7 @@ export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
   note: { parentId: null, taskId: null, template: false, format: "markdown" },
   attachment: { noteId: null },
   device: { hiddenAt: null },
-  settings: { goesUntil: "merged", profiles: [] },
+  settings: { defaultDeviceId: null, goesUntil: "merged", profiles: [] },
 };
 
 const delta = <const K extends Kind, F extends Schema.Struct.Fields>(kind: K, struct: Schema.Struct<F>) =>

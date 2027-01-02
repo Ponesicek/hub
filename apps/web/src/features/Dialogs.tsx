@@ -5,7 +5,7 @@ import { profilesOf } from "@hub/domain/profiles";
 import { bigOf } from "@hub/domain/tasks";
 import { freeColor, visibleProjects } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
-import { Check, FileText, Layers } from "lucide-react";
+import { Check, Computer, FileText, Layers } from "lucide-react";
 import { useRef, useState, type ReactNode } from "react";
 
 import { Field, Modal, Toggle } from "~/components/form.tsx";
@@ -18,6 +18,7 @@ import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { chooseProject, dialog, handOver, linkPullRequest, setDate, swapToday, type AfterProject, type DialogState } from "../actions.ts";
 import { hub, useHubState, useServer, useToday } from "../hub.ts";
+import { isOn, useMachines } from "../machines.ts";
 import { currentProfileIds, useProfile, useShownState } from "../profile.ts";
 import { settleCursor } from "../ui/cursor.ts";
 import { exactDay, nextMondayAfter } from "../ui/format.ts";
@@ -89,6 +90,7 @@ const titles: Record<AfterProject, string> = {
   today: "Which project is it for?",
   start: "Which project is it for?",
   t3: "Which project should T3 Code work in?",
+  machine: "Which project should T3 Code work in?",
   note: "Which project should the document go in?",
 };
 
@@ -171,23 +173,64 @@ const NewProjectDialog = ({ taskId, after, wishes }: Extract<DialogState, { type
   );
 };
 
-const FolderDialog = ({ projectId, handOver: taskId, wishes, prompt }: Extract<DialogState, { type: "folder" }>) => {
+/** Which machine gets a task. One that doesn't have the project yet asks for its folder first. */
+const MachineDialog = ({ taskId, projectId }: Extract<DialogState, { type: "machine" }>) => {
+  const state = useHubState();
+  const server = useServer();
+  const machines = useMachines();
+  const task = state.task.get(taskId);
+  const ready = Rules.devicesFor(state, projectId);
+  const first = Rules.deviceFor(state, projectId, server?.deviceId ?? null, isOn);
+  const devices = Rules.shownDevices(state);
+  const inOrder = [...devices.filter(({ id }) => ready.includes(id)), ...devices.filter(({ id }) => !ready.includes(id))];
+  const about = (id: string): string =>
+    [
+      ...(ready.includes(id) ? [] : ["no folder yet"]),
+      ...(id !== server?.deviceId && machines?.get(id)?.isOn === false ? ["off"] : []),
+      ...(machines?.get(id)?.t3 === false ? ["no T3 Code"] : []),
+    ].join(", ");
+  return (
+    <Modal onClose={close} title="Which machine should T3 Code work on?">
+      <Choices
+        choices={inOrder.map(({ id, name }) => ({
+          id,
+          content: (
+            <>
+              <Computer className="size-3.5 text-fg-3" /> <span className="min-w-0 flex-1 truncate">{name}</span>
+              <span className="text-xs text-fg-3">{about(id)}</span>
+              {id === first && <Check aria-label="The usual one" className="size-3.5 text-fg-2" />}
+            </>
+          ),
+          pick: () => {
+            if (!ready.includes(id)) return dialog.set({ type: "folder", projectId, deviceId: id, handOver: taskId });
+            close();
+            if (task !== undefined) handOver(task, {}, projectId, id);
+          },
+        }))}
+      />
+    </Modal>
+  );
+};
+
+const FolderDialog = ({ projectId, deviceId: other, handOver: taskId, wishes, prompt }: Extract<DialogState, { type: "folder" }>) => {
   const state = useHubState();
   const server = useServer();
   const [folder, setFolder] = useState("");
   const project = state.project.get(projectId);
+  const deviceId = other ?? server?.deviceId ?? null;
+  const machine = other === undefined || other === server?.deviceId ? undefined : state.device.get(other)?.name;
   const submit = async () => {
-    if (server?.deviceId == null || folder.trim() === "" || !(await saveFolder(projectId, server.deviceId, folder.trim()))) return;
+    if (deviceId === null || folder.trim() === "" || !(await saveFolder(projectId, deviceId, folder.trim()))) return;
     close();
     const task = taskId === undefined ? undefined : hub.store.state.task.get(taskId);
     if (prompt === true) dialog.set({ type: "prompt", projectId });
-    else if (task !== undefined) handOver(task, wishes, projectId);
+    else if (task !== undefined) handOver(task, wishes, projectId, other);
     else await hub.call((rpc) => rpc.OpenProject({ projectId }));
   };
   return (
     <Modal onClose={close} title={`Where is ${project?.name ?? "the project"}'s code?`}>
       <form className="grid gap-4" onSubmit={(event) => { event.preventDefault(); submit().catch(sayProblem); }}>
-        <FolderField value={folder} onChange={setFolder} />
+        <FolderField value={folder} onChange={setFolder} machine={machine} />
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={close}>Cancel</Button>
           <Button type="submit">{prompt === true ? "Save" : taskId === undefined ? "Save and open" : "Save and give to T3 Code"}</Button>
@@ -367,6 +410,8 @@ export const Dialogs = () => {
       return <ProjectDialog {...current} />;
     case "new-project":
       return <NewProjectDialog {...current} />;
+    case "machine":
+      return <MachineDialog {...current} />;
     case "folder":
       return <FolderDialog {...current} />;
     case "split":

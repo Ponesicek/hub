@@ -153,6 +153,15 @@ A client keeps a cursor: the highest `seq` it has seen. It pushes its changes, t
 
 `SCHEMA_VERSION` goes up when a field is added, or can have new values. A computer refuses to sync to an older server, because that server would drop the fields it doesn't know. A client that's older than the server drops them too, for example a tab that stayed open during an update. So browsers and computers keep a cursor for each version, and a new version reads everything once.
 
+## Folders on a computer
+
+Where a project's folder is on a computer is a record (`checkout`), so any device can write it for any computer, also from a phone. Only that computer can look whether the folder is there. Otherwise a task that's given to it says so.
+
+`ProjectFolders.ts` does it on the computer itself, for `hub project add` and for T3 Code's projects. `addFolder` (`domain/folders.ts`) decides which project a folder belongs to. Both sync first, because a computer that was just connected doesn't know your projects yet and would add them again.
+
+- T3 Code's command line can't list its projects, so `T3Code.projects` reads them from its database, without changing anything. That isn't an interface T3 Code promises: when it changes, the import says that it couldn't read them.
+- `t3.projects` in the database has the ones that were seen, so each comes once. Without it, what you delete in the hub would be back five minutes later.
+
 ## Handing a task to T3 Code
 
 The place `t3` means "in progress", whoever does it. Only a task with a `handoff` is T3 Code's; ask `isHandedOver`. What you start yourself has none, and the worker never looks at it.
@@ -161,7 +170,7 @@ Pressing `A` only writes a record: "queued, for this computer". `HandoffWorker` 
 
 That holds also when a task moves to another machine while the first one is coming back. What you press at a computer itself (`from`) starts at once, also offline. For anything else the machine first claims the task at the home hub, which says yes to one machine only. Moving a task takes it back, unless it's claimed. Machines before 0.4.0 don't ask, so nothing can be taken from them. What was waiting when a computer left its home hub stays waiting (`handoff.elsewhere`), because only that hub knows whether another machine has it. Give the task again to start it.
 
-`deviceFor` chooses the machine: the project's usual one, the one you're at, then the latest with the folder. One that's off comes last.
+`deviceFor` chooses the machine: the project's usual one, your default one (`defaultDeviceId` in the settings), the one you're at, then the latest with the folder. One that's off comes last. `Alt A` asks instead (`MachineDialog`).
  If the hub dies in between, the task says so instead of trying again, because the thread may already exist.
 
 `Shift A`, `Ctrl A` and `Alt Shift A`, which is both, write the same record with `worktree`, `until` or both, so they too work from a phone. Trying again asks for the same.

@@ -56,6 +56,8 @@ const RETRY_DETACH_MS = 5 * 60_000;
 const ELSEWHERE = "handoff.elsewhere";
 /** The backups here are of the data that another hub's replaced. */
 const OLD_BACKUPS = "backups.old";
+/** Which of T3 Code's projects this hub has seen. Another hub's data hasn't. */
+export const T3_PROJECTS = "t3.projects";
 /** Someone may be writing while the data is set aside, and then the copy has to be made again. */
 const COPIES_TO_TRY = 5;
 /** Rounds come at least every minute, so this is once in each. */
@@ -637,7 +639,7 @@ const make = Effect.gen(function* () {
     for (let copies = 0; copies < COPIES_TO_TRY; copies += 1) {
       const ifHead = yield* records.head;
       const folder = yield* aside.keep;
-      const done = yield* records.startOver({ empty: true, ifHead, meta: { ...meta, [REPLACED]: "1", [OLD_BACKUPS]: "1", [ELSEWHERE]: "{}" } });
+      const done = yield* records.startOver({ empty: true, ifHead, meta: { ...meta, [REPLACED]: "1", [OLD_BACKUPS]: "1", [ELSEWHERE]: "{}", [T3_PROJECTS]: "[]" } });
       if (done) return;
       yield* aside.drop(folder);
     }

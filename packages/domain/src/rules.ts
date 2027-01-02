@@ -22,7 +22,7 @@ const project = (id: string, fields: Partial<Project>): Change => ({ kind: "proj
 // ---- Lists --------------------------------------------------------------------------------------
 
 export const settingsOf = (state: HubState): Settings =>
-  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged", profiles: [] };
+  state.settings.get(SETTINGS_ID) ?? { todayLimit: 3, asksAboutQuietProjects: true, goesUntil: "merged", defaultDeviceId: null, profiles: [] };
 
 export const liveTasks = (state: HubState): ReadonlyArray<Rec<"task">> => {
   const known = live.get(state.task);
@@ -301,6 +301,10 @@ export const splitTask = (state: HubState, id: string, titles: ReadonlyArray<str
 
 // ---- T3 Code ------------------------------------------------------------------------------------
 
+/** Every device that isn't hidden, by name. */
+export const shownDevices = (state: HubState): ReadonlyArray<Rec<"device">> =>
+  [...state.device.values()].filter((device) => device.hiddenAt === null).sort((a, b) => a.name.localeCompare(b.name));
+
 /** The devices that have the project's folder, the one where it was chosen last first. Hidden ones aren't among them. */
 export const devicesFor = (state: HubState, projectId: string | null): ReadonlyArray<string> =>
   [...state.checkout.values()]
@@ -309,8 +313,8 @@ export const devicesFor = (state: HubState, projectId: string | null): ReadonlyA
     .map((item) => item.deviceId);
 
 /**
- * Which device starts the thread: the project's usual one, else this one, else the latest that has
- * the folder. One that's known to be off comes last. Undefined stands for a device that can't say.
+ * Which device starts the thread: the project's usual one, else your default one, else this one, else
+ * the latest that has the folder. One that's known to be off comes last. Undefined stands for a device that can't say.
  */
 export const deviceFor = (
   state: HubState,
@@ -320,7 +324,8 @@ export const deviceFor = (
 ): string | undefined => {
   const usual = projectId === null ? null : (state.project.get(projectId)?.usualDeviceId ?? null);
   const devices = devicesFor(state, projectId);
-  const inOrder = [...devices.filter((id) => id === usual), ...devices.filter((id) => id === thisDevice), ...devices];
+  const wanted = [usual, settingsOf(state).defaultDeviceId, thisDevice];
+  const inOrder = [...wanted.flatMap((wish) => devices.filter((id) => id === wish)), ...devices];
   // You're at this one, so it's on, whatever the home hub heard last.
   return inOrder.find((id) => id === thisDevice || isOn(id) !== false) ?? inOrder[0];
 };
