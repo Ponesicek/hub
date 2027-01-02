@@ -11,9 +11,9 @@ import { ProjectMark } from "~/components/project-mark.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { dialog, handOverAgain, reopen } from "../actions.ts";
+import { copyPrompt, dialog, handOverAgain, reopen } from "../actions.ts";
 import { hub, useHubState, useToday } from "../hub.ts";
-import { noTaskOpen } from "../ui/cursor.ts";
+import { currentId, noTaskOpen } from "../ui/cursor.ts";
 import { dayLabel } from "../ui/format.ts";
 import { useKeys } from "../ui/keys.ts";
 import { QuietField } from "../ui/QuietField.tsx";
@@ -36,7 +36,10 @@ export const TaskPage = ({ taskId }: { readonly taskId: string }) => {
   const task = state.task.get(taskId);
   const links = useMemo(() => backlinksTo(state, { kind: "task", id: taskId }), [state, taskId]);
   const [wasThere] = useState(task?.deletedAt === null);
-  useKeys([["edit", focusEditor, noTaskOpen]]);
+  useKeys([
+    ["edit", focusEditor, noTaskOpen],
+    ["copyPrompt", () => task !== undefined && void copyPrompt(task), () => currentId() === undefined],
+  ]);
 
   if (task === undefined || task.deletedAt !== null) {
     // You just deleted it here, so there's nothing to explain.

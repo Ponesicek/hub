@@ -172,6 +172,8 @@ That holds also when a task moves to another machine while the first one is comi
 
 The first message (`domain/handoff.ts`) starts with the task, because T3 Code takes the thread's title from the first line. A big task brings its plan and what's left of it; a part brings the plan of the whole, and is told to do only its part. After that come the documents that belong to it. Then it says that it was sent from Hub, and gives the project's name, goal, "finished when" and "where I stopped".
 
+`Ctrl Shift C` copies that same message, for any other agent. The page writes it itself, so that works offline too. Only the pictures need the hub of the computer you're at (`SavePictures`), because an agent gets them as files. Elsewhere the copy goes without them, and says so.
+
 While tasks are in T3 Code, the worker runs `t3 thread list --json` every 30 seconds and reads the pull requests from it. Merged finishes the task; closed without merging returns it to Next.
 
 A quick prompt (`Q`) isn't a hand-over. It calls `SendPrompt`, which runs `t3 thread start` with only your text and answers with the thread's address. Nothing about it is stored, so there's nothing to sync or to follow: if it fails, you still have the text in front of you. That's also why it only works in the hub of a computer, and only in folders of that computer.

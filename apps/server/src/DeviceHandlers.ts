@@ -12,6 +12,7 @@ import { Doors } from "./Doors.ts";
 import { Git } from "./Git.ts";
 import { GitHub } from "./GitHub.ts";
 import { GitWorker } from "./GitWorker.ts";
+import { HandoffWorker } from "./HandoffWorker.ts";
 import { Hosting } from "./Hosting.ts";
 import { Programs } from "./Programs.ts";
 import { Sync } from "./Sync.ts";
@@ -27,6 +28,7 @@ export const layer = DeviceRpcs.toLayer(
     const git = yield* Git;
     const gitWorker = yield* GitWorker;
     const t3 = yield* T3Code;
+    const handoffs = yield* HandoffWorker;
     const sync = yield* Sync;
     const hosting = yield* Hosting;
     const github = yield* GitHub;
@@ -89,6 +91,7 @@ export const layer = DeviceRpcs.toLayer(
         const threads = yield* Effect.orElseSucceed(t3.threads(folder), () => []);
         return { threadUrl: threads.find((thread) => thread.threadId === threadId)?.url ?? null };
       }),
+      SavePictures: ({ hashes }) => serverProblem("saving pictures for an agent")(Effect.map(handoffs.savePictures(hashes), Object.fromEntries<string>)),
       GetDeviceSettings: () => storage(preferences.get),
       SaveDeviceSettings: (settings) => storage(preferences.save(settings)).pipe(Effect.tap(Effect.forkDetach(sync.lookForT3))),
       CheckT3: () => Effect.map(t3.version, (version) => ({ version })),

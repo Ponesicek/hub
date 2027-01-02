@@ -127,6 +127,22 @@ describe("a project from the keyboard", { timeout: 40_000 }, () => {
     await expect.poll(cursor).toContain("task b renamed");
   });
 
+  it("copies the prompt of a task, with what you were typing", async () => {
+    await page.context().grantPermissions(["clipboard-read", "clipboard-write"]);
+    const copied = () => page.evaluate(() => navigator.clipboard.readText());
+    await press("g", "g", "j", "Control+Shift+c");
+    await expect.poll(copied).toMatch(/^task b\n\nThis task was sent from Hub, .+ project "Cave game"\.$/);
+    await press("Enter");
+    await panel("task b").waitFor();
+    await press("i");
+    await page.keyboard.type(" renamed");
+    await press("Control+Shift+c");
+    await expect.poll(copied).toMatch(/^task b renamed\n/);
+    // It only copies: the task is where it was.
+    await panel("task b renamed").getByRole("button", { name: "Next", exact: true }).waitFor();
+    await press("Escape");
+  });
+
   it("acts on the row you point at", async () => {
     await press("g", "g");
     await row("task c").hover();

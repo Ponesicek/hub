@@ -2,7 +2,7 @@ import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, ChartGantt, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, ChartGantt, Copy, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -10,7 +10,7 @@ import { PriorityIcon } from "~/components/priority-icon.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { askForDays, canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, canMoveOn, cancel, copyPrompt, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { canMove } from "../ui/arrange.ts";
 import { settleCursor } from "../ui/cursor.ts";
@@ -51,6 +51,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
             .filter(({ id }) => id !== handoff?.deviceId)
             .map(({ id, name, isOff }) => ({ title: `Give it to ${name} instead${isOff ? " (off)" : ""}`, icon: <Computer />, run: () => moveOn(task, id) }))
         : []),
+      key("copyPrompt", <Copy />, () => void copyPrompt(task)),
       ...(place === "today" || place === "t3" ? [key("putBack", <StatusIcon place="next" />, () => putBack(task))] : []),
       ...(isOver ? [] : [key("cancel", <StatusIcon place="canceled" />, () => { openTask(undefined); cancel(task); })]),
       ...(hasPlan(hub.store.state, task) ? [{ title: "Open as a page", icon: <Maximize2 />, starts: true as const, run: () => void navigate({ to: "/tasks/$taskId", params: { taskId: task.id } }) }] : []),
