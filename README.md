@@ -90,6 +90,14 @@ The sidebar, Today, search and everything else then show only that profile's pro
 
 Your profiles are the same on all your devices, but each device remembers which one it shows.
 
+### Task IDs
+
+Every task in a project has a short ID, such as `HUB-12`, to use in a commit, a branch or a message. You see it in the lists, on the board and above an open task, where a click copies it. Type it in search to go to the task.
+
+Each project counts its own tasks, and its IDs start with its own letters. The hub takes them from the name; the project's settings let you choose others. A task that you move to another project gets an ID there. Its older IDs still lead to it, in search and for [agents](#agents).
+
+T3 Code gets the ID with the task. Your home hub gives the IDs, so a task that you add offline has none until you're back online. In the Inbox it has none either.
+
 ### Labels
 
 A label is for tasks of one project that have something in common, such as "Art" or "Demo for friends". Press `Shift L` on a task to give it one. Give the label a date if it has to be finished by a day.

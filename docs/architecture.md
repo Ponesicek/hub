@@ -111,6 +111,15 @@ There is one table, `records`. A row is a kind, an id, its fields as JSON, and a
 
 **Canceled tasks.** A canceled task has the place `done`, and a `canceledAt` that equals its `doneAt`. A place of its own would be a new value, which versions before 9 refuse; they show it as done instead. It also means that everything that asks whether a task is still open needs nothing extra. Ask `isCanceled` (`domain/state.ts`) or `statusOf` where the difference matters: it's no work that was done, so history, labels and big tasks don't count it.
 
+**Short ids**, such as `HUB-12`, are the first of a project's `keys` and the task's number in that project, from its `numbers` (`domain/numbers.ts`). Only the home hub gives them, in `Records.push`, because two devices that are apart would both take the next. Everyone else waits, so ask `shortIdOf`, which can have no answer.
+
+- They're written after the head that `push` returns, so that whoever sent the task pulls them.
+- A task keeps its number of every project it was in, and a project its earlier keys. So `taskByShortId` finds a task by an id it had before, and one that moves back has its first id again.
+- The home hub keeps the numbers that a task has there, whatever comes in. A computer on its own is a home hub too, so after connecting or combining some of its tasks get other ones. Of two projects with the same key, the one that comes in gets another.
+- You can change a key, and nothing but the home hub sets `numbers`. `createProject` and `createTask` leave both out.
+- A number is never used again, also when its task is gone for good (`tasks.lastNumbers`).
+- It's for people and agents. Records, links and addresses go by the real id.
+
 **Planned days** are `planned` on a task, one field with both days, so that two devices can't make a period that ends before it starts. Ask `plannedOf` (`domain/tasks.ts`): a big task goes by its planned sub-tasks, and its own days only count while it has none. `planTask` moves all of them. `date` is something else, a reminder, which goes away when the task moves to Today.
 
 **Labels** belong to one project. A task keeps their ids in `labelIds`, but ask `labelsOf` (`domain/labels.ts`): a sub-task has the labels of its big task, and a label of another project or in the bin doesn't count. A label with a date is one you work towards; nothing else about it is different.

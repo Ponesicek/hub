@@ -4,6 +4,7 @@ import { dayOf } from "@hub/domain/days";
 import { newId } from "@hub/domain/ids";
 import { labelProgress, labelsIn, labelsOf } from "@hub/domain/labels";
 import { documentsOf, homeId, isHome, isOwned, isPlan, nameOf, noteBody, noteVersions, planId, titleOf, type DocumentNode } from "@hub/domain/notes";
+import { shortIdOf, taskByShortId } from "@hub/domain/numbers";
 import { isFromThread, readPullRequest } from "@hub/domain/pull-requests";
 import * as Rules from "@hub/domain/rules";
 import { sortOf, sortTasks } from "@hub/domain/sorts";
@@ -37,8 +38,9 @@ const refuse = (message: string): never => {
 };
 const quoted = (names: ReadonlyArray<string>): string => names.map((name) => `"${name}"`).join(", ");
 
+/** By its id, or the short one that the user says. */
 const taskIn = (state: HubState, id: string): Task => {
-  const task = state.task.get(id);
+  const task = state.task.get(id) ?? taskByShortId(state, id);
   if (task === undefined) return refuse(`There's no task with the id "${id}". Find it with search or list_tasks.`);
   return task.deletedAt === null ? task : refuse(`"${task.title}" is in the bin. The user can bring it back in the hub.`);
 };
@@ -91,7 +93,7 @@ const documentIn = (state: HubState, id: string): Document => {
   const note = state.note.get(id);
   if (isPlan(id)) {
     const task = taskIn(state, id.slice(planId("").length));
-    return { id, title: task.title, projectId: task.projectId, format: "markdown", text: planOf(state, task) };
+    return { id: planId(task.id), title: task.title, projectId: task.projectId, format: "markdown", text: planOf(state, task) };
   }
   if (isHome(id)) {
     const project = projectIn(state, id.slice(homeId("").length));
@@ -117,8 +119,10 @@ const taskLine = (state: HubState, task: Task): TaskLine => {
   const labels = labelsOf(state, task).map((label) => label.name);
   const progress = progressOf(state, task.id);
   const planned = plannedOf(state, task);
+  const shortId = shortIdOf(state, task);
   return {
     id: task.id,
+    ...(shortId === undefined ? {} : { shortId }),
     title: task.title,
     place: placeName(statusOf(state, task)),
     ...projectName(state, task.projectId),
@@ -153,6 +157,7 @@ const projectLine = (state: HubState, project: Project) => {
   return {
     id: project.id,
     name: project.name,
+    ...(project.keys[0] === undefined ? {} : { key: project.keys[0] }),
     status: project.status,
     goal: project.goal,
     stoppedAt: project.stoppedAt,
@@ -207,8 +212,9 @@ const listTasks = (
 // ---- What the agent changes ---------------------------------------------------------------------
 
 /** The same rules as in the interface. Where that would ask something, this says what to decide. */
-const moveTask = (state: HubState, now: number, id: string, place: "next" | "today" | "in_progress" | "done" | "canceled", swapWith: string | undefined): Rules.Changes => {
-  const task = taskIn(state, id);
+const moveTask = (state: HubState, now: number, ref: string, place: "next" | "today" | "in_progress" | "done" | "canceled", swapWith: string | undefined): Rules.Changes => {
+  const task = taskIn(state, ref);
+  const { id } = task;
   if (place === "done") return task.place === "done" && !isCanceled(task) ? [] : Rules.complete(state, id, now);
   if (place === "canceled") return isCanceled(task) ? [] : Rules.cancel(state, id, now);
   if (task.projectId === null) return refuse("This task is in the Inbox. Give it a project with update_task first; it then goes to Next.");
@@ -221,7 +227,8 @@ const moveTask = (state: HubState, now: number, id: string, place: "next" | "tod
   if (task.place === "today") return [];
   if (!Rules.todayIsFull(state)) return Rules.putInToday(state, id, now);
   const there = Rules.todayTasks(state);
-  if (swapWith !== undefined && there.some((item) => item.id === swapWith)) return Rules.putInToday(state, id, now, { replacing: swapWith });
+  const leaves = swapWith === undefined ? undefined : there.find((item) => item.id === swapWith || item.id === taskByShortId(state, swapWith)?.id);
+  if (leaves !== undefined) return Rules.putInToday(state, id, now, { replacing: leaves.id });
   return refuse(`Today is full. Name the one that goes back to Next in swapWith: ${there.map((item) => `${item.id} (${item.title})`).join(", ")}.`);
 };
 
@@ -309,9 +316,11 @@ const handlers = tools.toLayer(
         read(withoutCommits, (state) => ({
           results: search(state, query).map(({ kind, id, title, projectId }) => {
             const task = kind === "task" ? state.task.get(id) : undefined;
+            const shortId = task === undefined ? undefined : shortIdOf(state, task);
             return {
               kind: kind === "note" ? ("document" as const) : kind,
               id,
+              ...(shortId === undefined ? {} : { shortId }),
               title,
               ...(kind === "project" ? {} : projectName(state, projectId)),
               ...(task === undefined ? {} : { place: placeName(statusOf(state, task)) }),
@@ -351,9 +360,10 @@ const handlers = tools.toLayer(
           ];
         });
       },
-      update_task: ({ id, title, details, links, labels, documents, priority, date, planned, project, partOf, pullRequest }) =>
-        changeTask(id, (state, now) => {
-          const task = taskIn(state, id);
+      update_task: ({ id: ref, title, details, links, labels, documents, priority, date, planned, project, partOf, pullRequest }) =>
+        changeTask(ref, (state, now) => {
+          const task = taskIn(state, ref);
+          const { id } = task;
           const target = project === undefined ? undefined : projectIn(state, project);
           const big = typeof partOf === "string" ? taskIn(state, partOf) : partOf === null || target !== undefined ? undefined : bigOf(state, task);
           if (big !== undefined && labels !== undefined) return refuse(`A sub-task has the labels of its big task, ${big.id} (${big.title}).`);
@@ -375,12 +385,13 @@ const handlers = tools.toLayer(
           ];
         }),
       move_task: ({ id, place, swapWith }) => changeTask(id, (state, now) => moveTask(state, now, id, place, swapWith)),
-      delete_task: ({ id }) => {
+      delete_task: ({ id: ref }) => {
         let deleted: ReadonlyArray<string> = [];
         return change(
           (state, now) => {
-            deleted = [taskIn(state, id), ...subTasks(state, id)].map((task) => task.title);
-            return Rules.removeTask(state, id, now);
+            const task = taskIn(state, ref);
+            deleted = [task, ...subTasks(state, task.id)].map(({ title }) => title);
+            return Rules.removeTask(state, task.id, now);
           },
           () => ({ deleted }),
         );

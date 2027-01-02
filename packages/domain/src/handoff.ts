@@ -1,12 +1,14 @@
 import type { GoesUntil } from "@hub/contracts/model";
 
 import { nameOf, noteBody, plainText } from "./notes.ts";
+import { shortIdOf } from "./numbers.ts";
 import type { HubState, Rec } from "./state.ts";
 import { bigOf, openSubTasks, plainPlan, planOf } from "./tasks.ts";
 
 /** Tells the agent, which knows nothing about the hub, where the task comes from and what it's part of. */
-const background = (project: Rec<"project"> | undefined): string => {
-  const source = "This task was sent from Hub, the app where I keep the tasks and documents for my projects.";
+const background = (state: HubState, task: Rec<"task">, project: Rec<"project"> | undefined): string => {
+  const id = shortIdOf(state, task);
+  const source = `This task${id === undefined ? "" : `, ${id},`} was sent from Hub, the app where I keep the tasks and documents for my projects.`;
   if (project === undefined) return source;
   const facts = [
     ["Goal", project.goal],
@@ -86,7 +88,7 @@ export const handoffMessage = (
       const opening = note.id === task.noteId ? `This task comes from my document "${nameOf(state, note)}":` : `A document that belongs to this task, "${nameOf(state, note)}":`;
       return text === "" ? "" : `${opening}\n\n${note.format === "html" ? fenced(text) : text}`;
     }),
-    background(project),
+    background(state, task, project),
     ending(task, project),
   ]
     .filter((part) => part !== "")

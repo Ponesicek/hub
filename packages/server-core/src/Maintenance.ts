@@ -80,7 +80,8 @@ export const restoreChanges = (
       const current = state[kind].get(id) as Record<string, unknown> | undefined;
       const fields: Record<string, unknown> = {};
       for (const [name, value] of Object.entries(record)) {
-        if (name === "id") continue;
+        // What's here keeps its short id, also when the backup is from before it had one.
+        if (name === "id" || ((name === "numbers" || name === "keys") && current !== undefined)) continue;
         if (current === undefined || JSON.stringify(current[name]) !== JSON.stringify(value)) fields[name] = value;
       }
       if (Object.keys(fields).length > 0) changes.push({ kind, id, fields } as Change);

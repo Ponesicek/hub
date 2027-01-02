@@ -23,7 +23,7 @@ import { Plan, SubTasks } from "./BigTask.tsx";
 import { TaskLabels } from "./Labels.tsx";
 import { TaskPlanned } from "./Planned.tsx";
 import { TaskPriority } from "./Priority.tsx";
-import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
+import { CopyShortId, Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, value, WrittenIn } from "./TaskFacts.tsx";
 import { pictureHandlers, TaskFields } from "./TaskFields.tsx";
 import { TaskIcon } from "./TaskIcon.tsx";
 import { useOpenTask } from "./TaskRow.tsx";
@@ -101,6 +101,7 @@ export const TaskPanel = ({ taskId }: { readonly taskId: string }) => {
         <span className="flex min-w-0 flex-1 items-center gap-1.5 text-fg-3">
           {project !== undefined && <ProjectMark color={project.color} />}
           <span className="truncate">{project?.name ?? "Inbox"}</span>
+          <CopyShortId task={task} />
         </span>
         {isPlanned && <IconButton label="Open as a page" shortcut="open" onClick={openPage}><Maximize2 /></IconButton>}
         <IconButton label="Delete task" shortcut="remove" onClick={() => { open(undefined); remove(task); }}><Trash2 /></IconButton>

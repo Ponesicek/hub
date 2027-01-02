@@ -1,8 +1,9 @@
+import { shortIdOf } from "@hub/domain/numbers";
 import { hasPlan, isBig, isHandedOver } from "@hub/domain/tasks";
 import type { TaskRec } from "@hub/domain/views";
 import { useNavigate } from "@tanstack/react-router";
 import { createMenuController, MenuContextTrigger } from "@ui-sdk/react/menu";
-import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, ChartGantt, FilePlus, GitFork, GitPullRequest, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpRight, Bot, Computer, Box, Calendar, ChartGantt, FilePlus, GitFork, GitPullRequest, Hash, ListTree, Maximize2, Rocket, Tag, Trash2, Undo2 } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 
 import { KeyHint } from "~/components/keys.tsx";
@@ -10,7 +11,7 @@ import { PriorityIcon } from "~/components/priority-icon.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "~/components/ui/dropdown-menu.tsx";
 
-import { askForDays, canMoveOn, cancel, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
+import { askForDays, canMoveOn, cancel, copyShortId, dialog, finish, handOver, machinesFor, moveOn, moveTask, nameOfKey, putBack, remove, reopen, start, t3Keys, toToday, wishesOf } from "../actions.ts";
 import { hub, useHubState } from "../hub.ts";
 import { canMove } from "../ui/arrange.ts";
 import { settleCursor } from "../ui/cursor.ts";
@@ -36,6 +37,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
   return (task) => {
     const { place, handoff, pullRequest } = task;
     const isOver = place === "done";
+    const shortId = shortIdOf(hub.store.state, task);
     const key = (shortcut: KeyId, icon: ReactNode, run: () => void, title = nameOfKey(hub.store.state, shortcut)): TaskAction => ({ title, icon, shortcut, run: () => { run(); settleCursor(); } });
     const link = (title: string, icon: ReactNode, url: string): TaskAction => ({ title, icon, run: () => void window.open(url, "_blank", "noreferrer") });
     return [
@@ -65,6 +67,7 @@ export const useTaskActions = (): ((task: TaskRec) => ReadonlyArray<TaskAction>)
       ...(canMove(task.id, 1) ? [key("moveDown", <ArrowDown />, () => moveTask(task, 1), "Move down")] : []),
       ...(handoff?.threadUrl == null ? [] : [link("Open thread", <ArrowUpRight />, handoff.threadUrl)]),
       ...(pullRequest === null ? (isOver ? [] : [{ title: "Link a pull request", icon: <GitPullRequest />, run: () => dialog.set({ type: "pull-request", taskId: task.id }) }]) : [link(`Open pull request #${pullRequest.number}`, <GitPullRequest />, pullRequest.url)]),
+      ...(shortId === undefined ? [] : [{ title: `Copy ${shortId}`, icon: <Hash />, run: () => copyShortId(shortId) }]),
       { ...key("remove", <Trash2 />, () => { openTask(undefined); remove(task); }), starts: true, deletes: true },
     ];
   };
