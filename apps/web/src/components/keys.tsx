@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Kbd } from "~/components/ui/kbd.tsx";
 
 import { nameOfKey } from "../actions.ts";
+import { hasOwnWindow } from "../desktop.ts";
 import { useHubState } from "../hub.ts";
 import { keys, type KeyId } from "../ui/keys.ts";
 
@@ -58,6 +59,7 @@ export const KeyList = () => {
               </Line>
             ))}
             {title === "Inbox" && <Line name="Move to that project"><Kbd>1</Kbd><span className="text-fg-3">to</span><Kbd>9</Kbd></Line>}
+            {title === "Go to" && hasOwnWindow() && <Line name="A project in the sidebar"><Caps hotkey="Mod+1" /><span className="text-fg-3">to</span><Kbd>9</Kbd></Line>}
           </dl>
         </section>
       ))}

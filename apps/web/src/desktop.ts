@@ -44,6 +44,9 @@ declare global {
 
 export const desktop: HubDesktop | undefined = window.hubDesktop;
 
+/** Whether the hub has a window of its own. In a browser's tab some keys, such as Ctrl 1, are the browser's. */
+export const hasOwnWindow = (): boolean => desktop !== undefined || window.matchMedia("(display-mode: standalone)").matches;
+
 /** Null in a normal browser, and until the app has answered. */
 export const useUpdate = (): Update | null => {
   const [update, setUpdate] = useState<Update | null>(null);

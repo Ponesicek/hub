@@ -189,6 +189,8 @@ If no device is signed in any more, change `HUB_KEY` on Cloudflare, in the setti
 
 The hub works without a mouse, with Vim's keys: `j` `k` to move, `Enter` to open, `c` to add something, `Esc` to close or stop typing, `dd` to delete, `u` to undo, `g t` to go to Today. Press `?` for all of them.
 
+`Ctrl 1` to `Ctrl 9` (`⌘` on a Mac) open the projects in the sidebar, from the top. Hold `Ctrl` to see their numbers. This works in the desktop app and in the hub installed from a browser. In a normal tab these keys stay with the browser, which switches tabs with them.
+
 `Ctrl +` and `Ctrl -` make everything in the app bigger or smaller, and `Ctrl 0` puts it back.
 
 ## Put it on Cloudflare

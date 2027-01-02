@@ -1,4 +1,6 @@
-import { getHotkeyManager, hotkey, useHotkeys, type HotkeyChord, type RegisterableHotkey, type UseHotkeyDefinition } from "@tanstack/react-hotkeys";
+import { getHotkeyManager, hotkey, useHotkeyHint, useHotkeys, type HotkeyChord, type RegisterableHotkey, type UseHotkeyDefinition } from "@tanstack/react-hotkeys";
+
+import { hasOwnWindow } from "../desktop.ts";
 
 interface Key {
   readonly hotkey: RegisterableHotkey;
@@ -131,4 +133,13 @@ const digits = ["1", "2", "3", "4", "5", "6", "7", "8", "9"] as const satisfies 
 /** The keys 1 to 9, for a list whose items show their number. */
 export const useNumbers = (picks: ReadonlyArray<() => void>, when?: () => boolean): void => {
   useHotkeys(digits.slice(0, picks.length).map((digit, index) => definition({ hotkey: digit, name: `Choose ${digit}` }, () => picks[index]?.(), when)));
+};
+
+/**
+ * Ctrl 1 to Ctrl 9, or with ⌘ on a Mac, for the projects in the sidebar. A browser's tab leaves them to the
+ * browser, which switches tabs with them. Says whether to show the numbers: while you hold Ctrl.
+ */
+export const useProjectNumbers = (picks: ReadonlyArray<() => void>): boolean => {
+  useHotkeys(digits.slice(0, picks.length).map((digit, index) => definition({ hotkey: `Mod+${digit}`, name: `Open project ${digit}` }, () => picks[index]?.(), hasOwnWindow)));
+  return useHotkeyHint("Mod+1");
 };

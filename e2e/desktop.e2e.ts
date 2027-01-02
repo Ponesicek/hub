@@ -11,7 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vite-plus/test";
 
 import { desktopPort } from "../scripts/dev-ports.ts";
 import * as Endpoint from "../apps/server/src/Endpoint.ts";
-import { createNote, createTask } from "../packages/domain/src/rules.ts";
+import { createNote, createProject, createTask } from "../packages/domain/src/rules.ts";
 import { makeClock } from "../packages/domain/src/clock.ts";
 import { emptyState, stamp } from "../packages/domain/src/state.ts";
 import { serveHub } from "./server.ts";
@@ -44,7 +44,7 @@ const launch = async (isNew = false) => {
     if (await notNow.isVisible()) await notNow.click();
     await start.click();
   }
-  await main.getByRole("heading", { name: "Today" }).waitFor({ timeout: 10_000 });
+  await main.getByRole("heading", { level: 1, name: "Today" }).waitFor({ timeout: 10_000 });
 };
 
 beforeAll(() => launch(true), 40_000);
@@ -182,6 +182,40 @@ describe("the desktop app", { timeout: 30_000 }, () => {
     await main.getByRole("button", { name: "Open in your browser" }).click();
     await expect.poll(() => hub.evaluate(() => (globalThis as { opened?: string }).opened)).toContain("#key=");
     await main.getByRole("link", { name: "Inbox" }).first().click();
+  });
+
+  it("opens the projects with Ctrl and their number", async () => {
+    const { accessKey } = JSON.parse(readFileSync(join(root, "data/identity.json"), "utf8")) as { accessKey: string };
+    const clock = makeClock("test");
+    for (const [name, color] of [["Cave game", "coral"], ["Garden", "mint"]] as const) {
+      const records = stamp(createProject(emptyState, { name, color }, Date.now()), clock, Date.now());
+      await Endpoint.call(Endpoint.endpointOf(service())!, accessKey, "Push", { records });
+    }
+    const links = main.getByRole("navigation", { name: "Main" }).locator('a[href^="/projects/"]');
+    await expect.poll(() => links.count()).toBe(2);
+    const mod = process.platform === "darwin" ? "Meta" : "Control";
+    await main.keyboard.down(mod);
+    await expect.poll(() => links.locator("kbd").allTextContents()).toEqual(["1", "2"]);
+    await main.keyboard.up(mod);
+    await expect.poll(() => links.locator("kbd").count()).toBe(0);
+    const [first, second] = (await links.locator(".truncate").allTextContents()) as [string, string];
+    const opens = (name: string) => main.getByRole("main").getByRole("heading", { level: 1, name, exact: true }).waitFor();
+    await main.keyboard.press(`${mod}+2`);
+    await opens(second);
+    // Also while you type.
+    await main.keyboard.press("v");
+    await main.getByLabel("New task").fill("half a task");
+    await main.keyboard.press(`${mod}+1`);
+    await opens(first);
+    // Not behind a dialog, and not for a project that isn't there.
+    await main.getByRole("link", { name: "Inbox" }).first().click();
+    await main.keyboard.press("c");
+    await main.getByRole("dialog").waitFor();
+    await main.keyboard.press(`${mod}+1`);
+    await main.keyboard.press("Escape");
+    await main.getByRole("dialog").waitFor({ state: "detached" });
+    await main.keyboard.press(`${mod}+3`);
+    expect(main.url()).toContain("/inbox");
   });
 
   it("zooms with the keyboard, but not the capture box", async () => {
