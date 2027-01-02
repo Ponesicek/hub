@@ -304,6 +304,15 @@ describe("the sidebar", { timeout: 40_000 }, () => {
   const link = () => page.getByRole("navigation", { name: "Main" }).getByRole("link", { name: "Cave game" });
   const hasRing = () => link().evaluate((element) => element.matches(":focus-visible"));
 
+  it("leaves Ctrl and a number to the browser in a tab", async () => {
+    await press("g", "t");
+    await heading("Today");
+    await page.evaluate(() => window.addEventListener("keydown", (event) => { if (event.key === "1") document.documentElement.dataset["taken"] = String(event.defaultPrevented); }));
+    await press("Control+1");
+    expect(await page.evaluate(() => document.documentElement.dataset["taken"])).toBe("false");
+    await heading("Today");
+  });
+
   it("shows no focus ring on what you clicked, also after you press a key", async () => {
     await page.goto(`${base}/`);
     await link().click();

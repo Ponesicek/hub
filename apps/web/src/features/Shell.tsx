@@ -10,6 +10,7 @@ import { IconButton } from "~/components/icon-button.tsx";
 import { NextKeys } from "~/components/keys.tsx";
 import { ProjectMark } from "~/components/project-mark.tsx";
 import { StatusIcon } from "~/components/status-icon.tsx";
+import { Kbd } from "~/components/ui/kbd.tsx";
 import { Toaster } from "~/components/ui/toast.tsx";
 
 import { askForDays, cancel, dialog, finish, handOver, moveTask, openPrompt, putBack, remove, reopen, start, stoppedQuestion, t3Keys, toToday, wishesOf } from "../actions.ts";
@@ -19,7 +20,7 @@ import { useFreshMachines } from "../machines.ts";
 import { useShownState } from "../profile.ts";
 import { currentId, editName, followRow, goToRow, isOnRow, keepCursor, leaveField, moveBy, moveHalfPage, moveToEnd, noTaskOpen, openRow } from "../ui/cursor.ts";
 import { isInOrder } from "../ui/arrange.ts";
-import { useKeys, type Binding } from "../ui/keys.ts";
+import { useKeys, useProjectNumbers, type Binding } from "../ui/keys.ts";
 import { say, undoLast } from "../ui/toast.ts";
 import { CaptureDialog } from "./CaptureBox.tsx";
 import { Dialogs } from "./Dialogs.tsx";
@@ -97,6 +98,8 @@ const Sidebar = () => {
   const inbox = useMemo(() => inboxView(state, today).tasks.length, [state, today]);
   const projects = useMemo(() => activeProjects(state, today), [state, today]);
   const activity = useMemo(() => activityOf(state), [state]);
+  const navigate = useNavigate();
+  const showsNumbers = useProjectNumbers(projects.map(({ id }) => () => void navigate({ to: "/projects/$projectId", params: { projectId: id } })));
   return (
     <nav aria-label="Main" className="hidden w-61 shrink-0 flex-col px-3 pt-2.5 pb-2 md:flex">
       <div className="mb-3 flex h-7 items-center gap-0.5 pl-1.5">
@@ -121,7 +124,7 @@ const Sidebar = () => {
       )}
       {/* The space around the links is for their focus ring, which this would cut off. */}
       <div className="-mx-1 grid min-h-0 flex-1 scroll-py-0.5 content-start gap-px overflow-y-auto px-1 pt-0.5 pb-2">
-        {projects.map((project) => {
+        {projects.map((project, index) => {
           const inT3 = activity.get(project.id)?.inT3 ?? 0;
           return (
             <Link key={project.id} to="/projects/$projectId" params={{ projectId: project.id }} activeOptions={{ includeSearch: false }} {...nav}>
@@ -132,6 +135,7 @@ const Sidebar = () => {
                   <StatusIcon place="t3" className="size-3" /> {inT3}
                 </span>
               )}
+              {showsNumbers && index < 9 && <Kbd>{index + 1}</Kbd>}
             </Link>
           );
         })}

@@ -235,6 +235,7 @@ An agent may have written an HTML document, or copied it from somewhere. So its 
 The keys follow Vim and run on [TanStack Hotkeys](https://tanstack.com/hotkeys).
 
 - `ui/keys.ts` lists every key once. The bindings, the labels on buttons, the `?` help and Settings all read it. Bind with `useKeys`, never with `keydown`.
+- The numbers are in `ui/keys.ts` too: `1` to `9` for a list that shows them (`useNumbers`), and with `Ctrl` for the projects in the sidebar (`useProjectNumbers`). The second only work where the hub has its own window (`hasOwnWindow`), because in a tab they're the browser's.
 - The innermost place wins: an open dialog or menu turns off all keys outside it, a page's keys (scope `page`) win over the hub's own in `Shell.tsx`.
 - `ui/cursor.ts` knows where you are. A list takes part when its rows have `data-row`. Task keys act on the open task, or else on the row with the focus. Pointing at a row gives it the focus, so a key always acts on the row it’s shown on.
 - `features/Board.tsx` shows a project's tasks in columns, and `tasksByColumn` (`domain/board.ts`) says what's in them, for the list as well. Dropping a card does what the keys do (`moveToColumn`), in one step to undo. An element with `data-column` keeps `j` and `k` inside it. The board has a key scope of its own, because `h` and `l` mean something else elsewhere.
