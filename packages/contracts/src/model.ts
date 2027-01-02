@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 import * as Struct from "effect/Struct";
 
 /** Bump when a record gains or changes a field. A device won't sync to a server older than itself. */
-export const SCHEMA_VERSION = 9;
+export const SCHEMA_VERSION = 10;
 
 /** Milliseconds since the epoch. */
 export const Instant = Schema.Int;
@@ -41,8 +41,13 @@ export type ProjectStatus = typeof ProjectStatus.Type;
 export const TaskSort = Schema.Literals(["manual", "priority", "date", "newest"]);
 export type TaskSort = typeof TaskSort.Type;
 
+/** What the short ids of a project's tasks start with. */
+export const ProjectKey = Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9]{0,6}$/));
+
 export const Project = Schema.Struct({
   name: Name,
+  /** The one it has now comes first, then those it had before. The home hub gives it one, and sees to it that no two are the same. */
+  keys: Schema.Array(ProjectKey),
   color: ProjectColor,
   goal: Text,
   finishedWhen: Text,
@@ -113,8 +118,17 @@ export type Priority = typeof Priority.Type;
 export const Period = Schema.Struct({ from: Day, until: Day });
 export type Period = typeof Period.Type;
 
+/** A task's number in one project. */
+export const TaskNumber = Schema.Struct({ projectId: Id, number: Schema.Int.check(Schema.isGreaterThan(0)) });
+export type TaskNumber = typeof TaskNumber.Type;
+
 export const Task = Schema.Struct({
   title: Name,
+  /**
+   * One for each project it has been in, so that an older short id still leads to it. Ask `shortIdOf`.
+   * Only the home hub gives them, so the one for its project is missing until the task has been there.
+   */
+  numbers: Schema.Array(TaskNumber),
   details: Text,
   links: Schema.Array(WebUrl),
   place: Place,
@@ -305,8 +319,8 @@ export const kinds = Object.keys(structs) as ReadonlyArray<Kind>;
  * complete without them; every other field has to be there.
  */
 export const laterFields: { readonly [K in Kind]?: Partial<Models[K]> } = {
-  project: { sort: "manual", usualDeviceId: null, profileIds: [] },
-  task: { canceledAt: null, documentIds: [], labelIds: [], parentId: null, planned: null, priority: null, todayOrder: null },
+  project: { keys: [], sort: "manual", usualDeviceId: null, profileIds: [] },
+  task: { canceledAt: null, documentIds: [], labelIds: [], numbers: [], parentId: null, planned: null, priority: null, todayOrder: null },
   note: { parentId: null, taskId: null, template: false, format: "markdown" },
   attachment: { noteId: null },
   device: { hiddenAt: null },

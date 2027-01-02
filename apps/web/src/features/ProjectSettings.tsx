@@ -1,4 +1,5 @@
 import type { CustomColor, NamedColor, ProjectColor } from "@hub/contracts/model";
+import { keyProblem, withKey } from "@hub/domain/numbers";
 import * as Rules from "@hub/domain/rules";
 import type { ProjectRec } from "@hub/domain/views";
 import { cn } from "cn";
@@ -111,6 +112,7 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
   const deviceId = server?.deviceId ?? null;
   const saved = state.checkout.get(`${project.id}:${deviceId}`)?.path ?? "";
   const [name, setName] = useState(project.name);
+  const [key, setKey] = useState(project.keys[0] ?? "");
   const [color, setColor] = useState(project.color);
   const [repoUrl, setRepoUrl] = useState(project.repoUrl);
   const [siteUrl, setSiteUrl] = useState(project.siteUrl);
@@ -123,7 +125,10 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
   const submit = async () => {
     const urls = { repoUrl: asUrl(repoUrl), siteUrl: asUrl(siteUrl) };
     if (Object.values(urls).some((url) => url !== "" && (!URL.canParse(url) || /\s/.test(url)))) return sayProblem("One of the links isn't a web address.");
-    hub.act(Rules.editProject(project.id, { name: name.trim() || project.name, color, ...urls, asksForPullRequest: asks, usualDeviceId: usual, profileIds }), `Changed ${project.name}`);
+    const isNewKey = key !== (project.keys[0] ?? "");
+    const problem = isNewKey ? keyProblem(state, project.id, key) : undefined;
+    if (problem !== undefined) return sayProblem(problem);
+    hub.act(Rules.editProject(project.id, { name: name.trim() || project.name, color, ...urls, asksForPullRequest: asks, usualDeviceId: usual, profileIds, ...(isNewKey ? { keys: withKey(project, key) } : {}) }), `Changed ${project.name}`);
     if (deviceId !== null && folder.trim() !== saved && !(await saveFolder(project.id, deviceId, folder.trim()))) return;
     onClose();
   };
@@ -138,6 +143,7 @@ export const ProjectSettings = ({ project, onClose }: { readonly project: Projec
         }}
       >
         <Field label="Name" value={name} onChange={(event) => setName(event.target.value)} />
+        <Field label="Prefix of its task IDs" value={key} onChange={(event) => setKey(event.target.value.trim().toUpperCase())} maxLength={7} spellCheck={false} hint={`Its tasks are ${key || "ABC"}-1, ${key || "ABC"}-2 and so on. IDs with an earlier prefix still work.`} />
         <ColorPicker value={color} onChange={setColor} />
         <ProfilePicks value={profileIds} onChange={setProfileIds} />
         {deviceId !== null && <FolderField value={folder} onChange={setFolder} />}

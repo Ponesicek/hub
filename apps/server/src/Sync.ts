@@ -687,6 +687,8 @@ const make = Effect.gen(function* () {
         const target = yield* remote;
         if (Option.isSome(target)) yield* leaveHandoffs(target.value);
         for (const key of ["sync.url", "sync.key", NEXT_KEY, OWN_ADDRESS, DETACHES, DATABASE]) yield* records.setMeta(key, "");
+        // From now on this is the home hub.
+        yield* records.giveShortIds;
         yield* SubscriptionRef.set(progress, off);
         yield* hosting.forget();
       }),

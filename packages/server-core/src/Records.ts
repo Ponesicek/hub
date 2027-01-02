@@ -1,9 +1,10 @@
-import type { Delta, DeltaOf, Kind, NoteVersion } from "@hub/contracts/model";
+import type { Delta, DeltaOf, Kind, NoteVersion, TaskNumber } from "@hub/contracts/model";
 import { ClockAhead } from "@hub/contracts/rpc";
 import { clockMs, makeClock } from "@hub/domain/clock";
 import { DAY_MS, dayOf } from "@hub/domain/days";
 import { isComplete, mergeEntry, sameClocks, type Entry } from "@hub/domain/merge";
 import { newId } from "@hub/domain/ids";
+import { giveKeys, giveNumbers } from "@hub/domain/numbers";
 import { BIN_DAYS, type Changes } from "@hub/domain/rules";
 import { applyDeltas, emptyReplica, stamp, type HubState } from "@hub/domain/state";
 import * as Clock from "effect/Clock";
@@ -16,6 +17,8 @@ import type { SqlError } from "effect/sql/SqlError";
 
 import { Announcer } from "./Server.ts";
 
+/** The highest number a task ever got here, for each project. */
+const LAST_NUMBERS = "tasks.lastNumbers";
 const PAGE_ROWS = 500;
 const PAGE_BYTES = 2_000_000;
 /**
@@ -56,11 +59,16 @@ export class Records extends Context.Service<
     readonly database: string;
     readonly head: Effect.Effect<number, SqlError>;
     readonly pull: (options: { since: number; withHistory: boolean; withDeleted?: boolean }) => Effect.Effect<Page, SqlError>;
-    /** Merges the records in one transaction and returns the new head. */
+    /**
+     * Merges the records in one transaction and returns the new head. The short ids that it
+     * gave come after that head, so whoever sent the tasks still has to pull them.
+     */
     readonly push: <E = never>(
       records: ReadonlyArray<Delta>,
       options?: PushOptions & Guarded<E>,
     ) => Effect.Effect<{ readonly before: number; readonly head: number }, SqlError | ClockAhead | E>;
+    /** Gives what short ids are made of to all that have none, if this is the home hub. What comes in later gets its own by itself. */
+    readonly giveShortIds: Effect.Effect<void, SqlError>;
     /** Runs a domain rule on the current state and saves what it changes. */
     readonly act: (
       kinds: ReadonlyArray<Kind>,
@@ -143,6 +151,58 @@ const make = Effect.gen(function* () {
     } satisfies Entry;
   });
 
+  /** What came in, as far as short ids go: the projects, and the tasks with the numbers they had here. */
+  interface Arrived {
+    readonly projects: Set<string>;
+    readonly tasks: Map<string, ReadonlyArray<TaskNumber>>;
+  }
+  const numbersOf = (entry: Entry | undefined) => (entry?.fields["numbers"] ?? []) as ReadonlyArray<TaskNumber>;
+
+  /** Writes the keys and numbers that are missing or taken, after `seq`, and returns where that ends. */
+  const writeShortIds = Effect.fnUntraced(function* (seq: number, arrived: Arrived) {
+    // Only one hub can know what's free. A connected computer hears it from there.
+    if (Option.getOrElse(yield* getMeta("sync.url"), () => "") !== "") return seq;
+    const at = clock.next(yield* Clock.currentTimeMillis);
+    let end = seq;
+    const set = Effect.fnUntraced(function* (kind: "project" | "task", id: string, field: string, value: unknown) {
+      const entry = yield* readEntry(kind, id);
+      if (entry === undefined) return;
+      yield* write(kind, id, { fields: { ...entry.fields, [field]: value }, clocks: { ...entry.clocks, [field]: at } }, (end += 1), false);
+    });
+    const list = (text: string | null) => JSON.parse(text ?? "[]");
+
+    const projects = yield* sql<{ id: string; name: string; keys: string | null }>`
+      SELECT id, json_extract(fields, '$.name') AS name, json_extract(fields, '$.keys') AS keys FROM records
+      WHERE kind = 'project' AND json_extract(fields, '$.deletedAt') IS NULL ORDER BY json_extract(fields, '$.createdAt'), seq`;
+    const keys = giveKeys(projects.map((item) => ({ ...item, keys: list(item.keys) as ReadonlyArray<string> })), arrived.projects);
+    for (const [id, value] of keys) yield* set("project", id, "keys", value);
+
+    const tasks = yield* sql<{ id: string; projectId: string | null; numbers: string | null }>`
+      SELECT id, json_extract(fields, '$.projectId') AS projectId, json_extract(fields, '$.numbers') AS numbers FROM records
+      WHERE kind = 'task' ORDER BY json_extract(fields, '$.createdAt'), seq`;
+    const before = Option.getOrElse(yield* getMeta(LAST_NUMBERS), () => "{}");
+    const { changed, last } = giveNumbers(
+      tasks.map((item) => ({ ...item, numbers: list(item.numbers) as ReadonlyArray<TaskNumber> })),
+      arrived.tasks,
+      JSON.parse(before) as Readonly<Record<string, number>>,
+    );
+    for (const [id, value] of changed) yield* set("task", id, "numbers", value);
+    if (JSON.stringify(last) !== before) yield* setMeta(LAST_NUMBERS, JSON.stringify(last));
+    return end;
+  });
+
+  const giveShortIds = Effect.gen(function* () {
+    const [before, after] = yield* Effect.gen(function* () {
+      const start = yield* head;
+      const end = yield* writeShortIds(start, { projects: new Set(), tasks: new Map() });
+      if (end !== start) yield* setMeta("head", String(end));
+      return [start, end] as const;
+    }).pipe(sql.withTransaction);
+    if (after !== before) yield* announcer.announce(after);
+  }).pipe(Effect.withSpan("Records.giveShortIds"));
+  // Those from before there were short ids.
+  yield* giveShortIds;
+
   const push = Effect.fn("Records.push")(function* <E = never>(records: ReadonlyArray<Delta>, options: PushOptions & Guarded<E> = {}) {
     yield* Effect.annotateCurrentSpan({ count: records.length });
     const now = yield* Clock.currentTimeMillis;
@@ -155,10 +215,11 @@ const make = Effect.gen(function* () {
       if (aheadMs > MAX_AHEAD_MS) return yield* new ClockAhead({ aheadMs });
       clock.observe(newest);
     }
-    const [before, after] = yield* Effect.gen(function* () {
+    const [before, after, end] = yield* Effect.gen(function* () {
       if (options.guard !== undefined) yield* options.guard;
       const start = yield* head;
       let seq = start;
+      const arrived: Arrived = { projects: new Set(), tasks: new Map() };
       for (const record of records) {
         const current = yield* readEntry(record.kind, record.id);
         let merged = mergeEntry(current, record);
@@ -179,13 +240,21 @@ const make = Effect.gen(function* () {
             merged = { fields: { ...merged.fields, superseded: true }, clocks: { ...merged.clocks, superseded: by } };
           }
         }
+        // What comes from the home hub has its short id from there.
+        if (options.fromCloud !== true) {
+          if (record.kind === "project") arrived.projects.add(record.id);
+          const [had, has, projectId] = [numbersOf(current), numbersOf(merged), merged.fields["projectId"]];
+          const isNews = JSON.stringify(has) !== JSON.stringify(had) || (projectId !== null && has.every((item) => item.projectId !== projectId));
+          if (record.kind === "task" && isNews && !arrived.tasks.has(record.id)) arrived.tasks.set(record.id, had);
+        }
         const synced = options.fromCloud === true && sameClocks(merged.clocks, record.clocks);
         yield* write(record.kind, record.id, merged, (seq += 1), synced);
       }
-      if (seq !== start) yield* setMeta("head", String(seq));
-      return [start, seq] as const;
+      const last = arrived.projects.size + arrived.tasks.size === 0 ? seq : yield* writeShortIds(seq, arrived);
+      if (last !== start) yield* setMeta("head", String(last));
+      return [start, seq, last] as const;
     }).pipe(sql.withTransaction);
-    if (after !== before) yield* announcer.announce(after);
+    if (end !== before) yield* announcer.announce(end);
     return { before, head: after };
   });
 
@@ -345,6 +414,7 @@ const make = Effect.gen(function* () {
     head,
     pull,
     push,
+    giveShortIds,
     act,
     load,
     noteHistory,

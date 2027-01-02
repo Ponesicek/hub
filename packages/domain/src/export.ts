@@ -1,6 +1,7 @@
 import { dayOf } from "./days.ts";
 import { labelsOf } from "./labels.ts";
 import { documentsOf, homeId, noteBody, picturesIn, plainMarkdown, plainText, planId, titleOf, type DocumentNode } from "./notes.ts";
+import { shortIdOf } from "./numbers.ts";
 import { liveTasks, projectLinks } from "./rules.ts";
 import { isCanceled, type HubState } from "./state.ts";
 import { bigOf, plainPlan, plannedOf, statusOf } from "./tasks.ts";
@@ -53,7 +54,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
   };
   const taskTable = (projectId: string | null) =>
     [
-      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels", "Priority", "Planned from", "Planned until"],
+      ["Title", "Details", "State", "Date", "Links", "Added", "Done", "Thread", "Pull request", "Part of", "Labels", "Priority", "Planned from", "Planned until", "ID"],
       ...liveTasks(state)
         .filter((task) => task.projectId === projectId)
         .map((task) => [
@@ -71,6 +72,7 @@ export const exportFiles = (state: HubState): Readonly<Record<string, string>> =
           task.priority ?? "",
           plannedOf(state, task)?.from ?? "",
           plannedOf(state, task)?.until ?? "",
+          shortIdOf(state, task) ?? "",
         ]),
     ]
       .map((row) => row.map(cell).join(","))

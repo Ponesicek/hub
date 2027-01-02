@@ -128,6 +128,33 @@ describe("the hub for agents", () => {
     }).pipe(Effect.scoped),
   );
 
+  it.live("knows a task by the short id that the user says", () =>
+    Effect.gen(function* () {
+      const { use, refusal, act } = yield* makeAgent;
+      yield* act((state, now) => Rules.createProject(state, { name: "Cave game", color: "coral" }, now, "cave"));
+      const big = yield* use("create_task", { title: "Bats", project: "cave" });
+      assert.strictEqual(big["shortId"], "CAV-1");
+      const part = yield* use("create_task", { title: "Wings", partOf: "CAV-1" });
+      assert.deepInclude(part, { shortId: "CAV-2", partOf: { id: big.id, title: "Bats" } });
+      assert.strictEqual((yield* use("get_task", { id: "cav-2" })).id, part.id);
+      assert.deepInclude(yield* use("update_task", { id: "CAV-2", title: "Two wings", priority: "high", planned: { from: "2027-01-04", until: "2027-01-05" } }), { id: part.id, title: "Two wings", priority: "high" });
+      assert.strictEqual((yield* use("update_document", { id: "plan:CAV-1", append: "Leather" })).id, planId(big.id));
+      yield* use("update_task", { id: "CAV-1", details: "Soft leather" });
+      assert.strictEqual((yield* use("get_task", { id: big.id }))["details"], "Soft leather");
+      const others = yield* Effect.forEach(["a", "b", "c"], (title) => use("create_task", { title, project: "cave" }));
+      for (const { id } of others) yield* use("move_task", { id, place: "today" });
+      assert.strictEqual((yield* use("move_task", { id: "CAV-2", place: "today", swapWith: "CAV-4" })).place, "today");
+      assert.strictEqual((yield* use("get_task", { id: others[1]!.id })).place, "next");
+      yield* act((state, now) => Rules.createProject(state, { name: "Tea", color: "mint" }, now, "tea"));
+      assert.strictEqual((yield* use("update_task", { id: "CAV-3", project: "Tea" }))["shortId"], "TEA-1");
+      assert.strictEqual((yield* use("get_task", { id: "CAV-3" })).id, others[0]!.id);
+      const { results } = yield* use<{ results: Array<Line> }>("search", { query: "CAV-5" });
+      assert.deepStrictEqual(results.map((item) => [item.title, item["shortId"]]), [["c", "CAV-5"]]);
+      assert.deepStrictEqual(yield* use<unknown>("delete_task", { id: "CAV-1" }), { deleted: ["Bats", "Two wings"] });
+      assert.include(yield* refusal("get_task", { id: "CAV-99" }), 'no task with the id "CAV-99"');
+    }).pipe(Effect.scoped),
+  );
+
   it.live("cancels a task, which is then neither open nor done", () =>
     Effect.gen(function* () {
       const { use } = yield* makeAgent;

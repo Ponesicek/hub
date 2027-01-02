@@ -1,4 +1,5 @@
 import type { PullRequest } from "@hub/contracts/model";
+import { shortIdOf } from "@hub/domain/numbers";
 import { isCanceled } from "@hub/domain/state";
 import { isHandedOver } from "@hub/domain/tasks";
 import type { ProjectRec, TaskRec } from "@hub/domain/views";
@@ -106,6 +107,12 @@ export const HandoffNote = ({ task }: { readonly task: TaskRec }) => {
   );
 };
 
+/** What you call it elsewhere. A task made offline gets it once it has been at the home hub, and one in the Inbox with its project. */
+export const ShortId = ({ task, className = "" }: { readonly task: TaskRec; readonly className?: string }) => {
+  const id = shortIdOf(useHubState(), task);
+  return id === undefined ? null : <span className={`shrink-0 text-xs text-fg-4 tabular-nums ${className}`}>{id}</span>;
+};
+
 /** How much it matters, if you said so. */
 export const PriorityMark = ({ task: { priority } }: { readonly task: TaskRec }) =>
   priority === null ? null : <span role="img" aria-label={`${priorityNames[priority]} priority`} title={`${priorityNames[priority]} priority`}><PriorityIcon priority={priority} /></span>;
@@ -185,6 +192,7 @@ export const TaskRow = memo(({ task, project, pictures = 0, handle, actions = tr
       {pictures > 0 && <Paperclip size={13} className="shrink-0 text-fg-4" aria-label="Has pictures" />}
       {!isOver && <TaskDate task={task} />}
       {progress !== undefined && <span className="shrink-0 text-xs text-fg-3 tabular-nums">{progress.done} of {progress.all}</span>}
+      <ShortId task={task} className="max-md:hidden" />
       {fold}
       {project !== undefined && (
         <span className="flex w-28 shrink-0 items-center gap-1.5 text-xs text-fg-3 max-md:w-auto">

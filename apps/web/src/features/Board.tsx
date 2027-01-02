@@ -21,7 +21,7 @@ import { say } from "../ui/toast.ts";
 import { LabelChips } from "./Labels.tsx";
 import { useFinishQuestion } from "./TaskList.tsx";
 import { TaskMenuArea } from "./TaskMenu.tsx";
-import { HandoffNote, PriorityMark, PullRequestLink, StatusButton, TaskDate, useOpenTask } from "./TaskRow.tsx";
+import { HandoffNote, PriorityMark, PullRequestLink, ShortId, StatusButton, TaskDate, useOpenTask } from "./TaskRow.tsx";
 
 /** The rest of what's done is in the project's history. */
 const DONE_SHOWN = 20;
@@ -64,6 +64,7 @@ const CardContent = ({ task }: { readonly task: TaskRec }) => {
       <span className="flex items-start gap-2">
         <span className="grid h-5 place-items-center">{progress === undefined || isDone ? <StatusButton task={task} /> : <ProgressIcon {...progress} />}</span>
         <span className={`line-clamp-4 min-w-0 flex-1 font-medium wrap-anywhere ${isDone ? "text-fg-3" : ""}`}>{task.title}</span>
+        <ShortId task={task} className="leading-5" />
       </span>
       <span className="mt-1.5 flex min-h-5.5 flex-wrap items-center gap-x-2 gap-y-1 pl-5.5 empty:hidden">
         {!isDone && <PriorityMark task={task} />}

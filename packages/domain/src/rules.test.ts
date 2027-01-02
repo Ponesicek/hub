@@ -10,6 +10,7 @@ import { ganttOf } from "./gantt.ts";
 import { handoffMessage } from "./handoff.ts";
 import { backlinksTo, documentsOf, homeId, pathTo, plainMarkdown, wordsOf } from "./notes.ts";
 import { labelProgress, labelsIn, labelsOf } from "./labels.ts";
+import { giveKeys, giveNumbers, keyProblem, shortIdOf, taskByShortId, withKey } from "./numbers.ts";
 import { profilesOf, removeProfile, saveProfile, shownIn } from "./profiles.ts";
 import { readPullRequest } from "./pull-requests.ts";
 import * as Rules from "./rules.ts";
@@ -66,6 +67,72 @@ describe("capture", () => {
   it("suggests the project a task mentions", () => {
     expect(suggestProject(state, "Emails with pictures open slowly")?.id).toBe("email");
     expect(suggestProject(state, "buy milk")).toBeUndefined();
+  });
+});
+
+describe("the short id of a task", () => {
+  type Numbers = Readonly<Record<string, number>>;
+  const list = (numbers: Numbers) => Object.entries(numbers).map(([projectId, number]) => ({ projectId, number }));
+  const give = (tasks: ReadonlyArray<readonly [string, string | null, Numbers]>, arrived: Readonly<Record<string, Numbers>> = {}, last: Numbers = {}) => {
+    const given = giveNumbers(tasks.map(([id, projectId, numbers]) => ({ id, projectId, numbers: list(numbers) })), new Map(Object.entries(arrived).map(([id, had]) => [id, list(had)])), last);
+    return { ...Object.fromEntries([...given.changed].map(([id, numbers]) => [id, Object.fromEntries(numbers.map((item) => [item.projectId, item.number]))])), last: given.last };
+  };
+
+  it("counts in each project, up from the highest number there ever was", () => {
+    expect(give([["a", "hub", {}], ["b", "tea", {}], ["c", "hub", {}], ["inbox", null, {}]])).toEqual({ a: { hub: 1 }, b: { tea: 1 }, c: { hub: 2 }, last: { hub: 2, tea: 1 } });
+    expect(give([["a", "hub", {}], ["b", "hub", { hub: 4 }]], {}, { hub: 9 })).toEqual({ a: { hub: 10 }, last: { hub: 10 } });
+  });
+
+  it("is another one in another project, and the first one again when it's back", () => {
+    expect(give([["a", "tea", { hub: 3 }]])).toEqual({ a: { hub: 3, tea: 1 }, last: { hub: 3, tea: 1 } });
+    expect(give([["a", "hub", { hub: 3, tea: 1 }]])).toEqual({ last: { hub: 3, tea: 1 } });
+  });
+
+  it("stays what it is here, and a number that's taken goes to nobody else", () => {
+    // Another hub's task is older, but comes in with a number that one here has.
+    expect(give([["theirs", "hub", { hub: 1 }], ["ours", "hub", { hub: 1 }], ["free", "hub", { hub: 7 }]], { theirs: {}, free: {} })).toEqual({ theirs: { hub: 8 }, last: { hub: 8 } });
+    // A computer that was on its own gave other numbers to what both have, and one in another project.
+    expect(give([["a", "hub", { hub: 2, tea: 5 }], ["b", "hub", { hub: 1 }]], { a: { hub: 1 }, b: { hub: 2 } })).toEqual({ a: { hub: 1, tea: 5 }, b: { hub: 2 }, last: { hub: 2, tea: 5 } });
+    expect(give([["a", "hub", {}]], { a: { hub: 3 } })).toEqual({ a: { hub: 3 }, last: { hub: 3 } });
+  });
+
+  it("starts with a key that no other project has", () => {
+    const keys = (projects: ReadonlyArray<readonly [string, ReadonlyArray<string>]>, ...arrived: ReadonlyArray<string>) =>
+      Object.fromEntries(giveKeys(projects.map(([name, known]) => ({ id: name, name, keys: known })), new Set(arrived)));
+    expect(keys([["Hub", []], ["hub!", []], ["Hubble", []], ["Čaj 2", []], ["3D printer", []], ["日本", []]])).toEqual({ Hub: ["HUB"], "hub!": ["HUB2"], Hubble: ["HUBB"], "Čaj 2": ["CAJ"], "3D printer": ["DPR"], 日本: ["TAS"] });
+    expect(keys([["New", ["TEA", "OLD"]], ["Here", ["TEA"]]], "New")).toEqual({ New: ["NEW", "OLD"] });
+    // An earlier key still belongs to older ids.
+    expect(keys([["Tea", []], ["Coffee", ["COF", "TEA"]]])).toEqual({ Tea: ["TEA2"] });
+  });
+
+  it("finds the task, also by the ids it had before, and goes along to T3 Code and the spreadsheet", () => {
+    const hub = withTasks("a", "b");
+    expect(shortIdOf(hub.state, hub.task("a"))).toBeUndefined();
+    hub.act([
+      { kind: "project", id: "cave", fields: { keys: ["CAV"] } },
+      { kind: "project", id: "email", fields: { keys: ["EMA"] } },
+      { kind: "task", id: "a", fields: { numbers: [{ projectId: "cave", number: 12 }] } },
+      { kind: "task", id: "b", fields: { numbers: [{ projectId: "cave", number: 1 }], title: "Like CAV-12" } },
+    ]);
+    expect(search(hub.state, "cav-12").map((item) => item.id)).toEqual(["a", "b"]);
+    expect(taskByShortId(hub.state, "EMA-12")).toBeUndefined();
+    expect(handoffMessage(hub.state, hub.task("a"), [])).toContain("This task, CAV-12, was sent from Hub, the app");
+    expect(exportFiles(hub.state)["Cave game/Tasks.csv"]).toMatch(/^a,.*,CAV-12$/m);
+
+    expect(keyProblem(hub.state, "cave", "EMA")).toContain("Email app has");
+    expect(keyProblem(hub.state, "cave", "1A")).toContain("starts with a letter");
+    expect(keyProblem(hub.state, "cave", "BAT")).toBeUndefined();
+    hub.act(Rules.editProject("cave", { keys: withKey(hub.state.project.get("cave")!, "BAT") }));
+    expect(shortIdOf(hub.state, hub.task("a"))).toBe("BAT-12");
+    expect(keyProblem(hub.state, "email", "CAV")).toContain("Older task IDs of Cave game");
+    hub.act(Rules.changeProject(hub.state, "a", "email"));
+    // Until the home hub gave it a number there.
+    expect(shortIdOf(hub.state, hub.task("a"))).toBeUndefined();
+    hub.act([{ kind: "task", id: "a", fields: { numbers: [...hub.task("a").numbers, { projectId: "email", number: 1 }] } }]);
+    expect(shortIdOf(hub.state, hub.task("a"))).toBe("EMA-1");
+    expect(["cav-12", " bat-12 ", "EMA-1"].map((id) => taskByShortId(hub.state, id)?.id)).toEqual(["a", "a", "a"]);
+    hub.act(Rules.removeTask(hub.state, "a", NOW));
+    expect(taskByShortId(hub.state, "EMA-1")).toBeUndefined();
   });
 });
 

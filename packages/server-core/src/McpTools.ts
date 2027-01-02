@@ -22,6 +22,8 @@ const Named = Schema.Struct({ id: Schema.String, title: Schema.String });
 
 const taskFields = {
   id: Schema.String,
+  /** What the user calls it, such as HUB-12. Not there in the Inbox, and until the task has been at the home hub. */
+  shortId: maybe(Schema.String),
   title: Schema.String,
   place: Place,
   project: maybe(Schema.String),
@@ -54,6 +56,8 @@ const TaskInFull = Schema.Struct({
 const projectFields = {
   id: Schema.String,
   name: Schema.String,
+  /** What the short ids of its tasks start with. */
+  key: maybe(Schema.String),
   status: ProjectStatus,
   goal: Schema.String,
   stoppedAt: Schema.String,
@@ -80,7 +84,7 @@ const DocumentLine = Schema.Struct({ ...Named.fields, format: NoteFormat, projec
 
 const filled = Schema.isPattern(/\S/);
 const ProjectRef = about(Schema.String, "The project's id or its exact name.");
-const TaskRef = about(Schema.String, "The task's id.");
+const TaskRef = about(Schema.String, "The task's id, or its short one such as HUB-12.");
 const Title = about(Task.fields.title.check(filled), "Short, on one line.");
 const Details = about(Task.fields.details, "Markdown. Replaces all of it, so start from what get_task returned.");
 const Links = about(Task.fields.links, "Web addresses.");
@@ -147,7 +151,7 @@ export const tools = Toolkit.make(
       description: "Finds projects, tasks and documents that have all the words, in their title or text.",
       parameters: Schema.Struct({ query: Schema.String.check(filled) }),
       success: Schema.Struct({
-        results: Schema.Array(Schema.Struct({ kind: Schema.Literals(["project", "task", "document"]), ...Named.fields, project: maybe(Schema.String), place: maybe(Place) })),
+        results: Schema.Array(Schema.Struct({ kind: Schema.Literals(["project", "task", "document"]), ...Named.fields, project: maybe(Schema.String), place: maybe(Place), shortId: maybe(Schema.String) })),
       }),
       failure,
     }),
@@ -289,4 +293,4 @@ export const instructions = `The Hub is where the user keeps the tasks and docum
 
 A task is in one place: the Inbox (no project yet), Next (waiting, in order), Today (the few the user chose for today), in progress, done, or canceled. A task with sub-tasks is a big one, and its details are its plan. Documents are Markdown, or HTML for what has to be seen and not only read.
 
-Most tools want an id: get it from list_tasks, search or get_project. Move a task to in_progress when you start on it and to done only when it's really finished. Cancel one only when the user decided against it. Today is the user's own choice, so put something there only when they ask.`;
+Most tools want an id: get it from list_tasks, search or get_project. A task in a project also has a short one, such as HUB-12, which is what the user sees and says; use it when you talk about the task. It changes when the task moves to another project, and the older one still finds it. Move a task to in_progress when you start on it and to done only when it's really finished. Cancel one only when the user decided against it. Today is the user's own choice, so put something there only when they ask.`;

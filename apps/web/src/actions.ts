@@ -427,3 +427,9 @@ export const resume = (project: ProjectRec): void => {
   hub.act(Rules.resumeProject(project.id, now()), `Restarted ${project.name}`);
   sayDone(`${project.name} is active again`);
 };
+
+/** Browsers only allow this on https and on this computer itself. */
+export const copyShortId = (id: string): void => {
+  const copy = async () => navigator.clipboard.writeText(id);
+  void copy().then(() => say(`Copied ${id}`), () => sayProblem(`Couldn’t copy ${id}`));
+};

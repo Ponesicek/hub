@@ -25,7 +25,7 @@ import { Empty, Page, PageTitle } from "./Page.tsx";
 import { Pictures } from "./Pictures.tsx";
 import { TaskPlanned } from "./Planned.tsx";
 import { TaskPriority } from "./Priority.tsx";
-import { Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, WrittenIn } from "./TaskFacts.tsx";
+import { CopyShortId, Property, T3Properties, TaskPullRequest, TaskDocuments, TaskStatus, WrittenIn } from "./TaskFacts.tsx";
 import { TaskLinks } from "./TaskFields.tsx";
 import { TaskMenuItems } from "./TaskMenu.tsx";
 
@@ -63,6 +63,7 @@ export const TaskPage = ({ taskId }: { readonly taskId: string }) => {
             </>
           )}
           <PageTitle>{task.title}</PageTitle>
+          <CopyShortId task={task} />
           {!readOnly && (
             <DropdownMenu>
               <DropdownMenuTrigger render={<IconButton label="Task options" size="icon-sm"><Ellipsis /></IconButton>} />

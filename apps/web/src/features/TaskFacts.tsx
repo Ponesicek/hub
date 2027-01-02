@@ -1,5 +1,6 @@
 /** What is known about a task, one fact on each line. Its panel and its page both show these. */
 import { isHome, nameOf, titleOf } from "@hub/domain/notes";
+import { shortIdOf } from "@hub/domain/numbers";
 import { isFromThread } from "@hub/domain/pull-requests";
 import type { Rec } from "@hub/domain/state";
 import { isBig, isHandedOver, statusOf, type Status } from "@hub/domain/tasks";
@@ -14,7 +15,7 @@ import { placeNames, StatusIcon } from "~/components/status-icon.tsx";
 import { Button } from "~/components/ui/button.tsx";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "~/components/ui/dropdown-menu.tsx";
 
-import { cancel, canMoveOn, dialog, finish, handOver, machinesFor, moveOn, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
+import { cancel, canMoveOn, copyShortId, dialog, finish, handOver, machinesFor, moveOn, putBack, reopen, setDocuments, start, toToday, unlinkPullRequest } from "../actions.ts";
 import { useHubState } from "../hub.ts";
 import { useMachines } from "../machines.ts";
 import { PullRequestLink } from "./TaskRow.tsx";
@@ -34,6 +35,14 @@ const DocumentLink = ({ note, name }: { readonly note: Rec<"note">; readonly nam
     <Link to="/projects/$projectId" params={{ projectId: note.projectId ?? "" }} className={className}>{content}</Link>
   ) : (
     <Link to="/documents/$noteId" params={{ noteId: note.id }} className={className}>{content}</Link>
+  );
+};
+
+/** The task's short id. Pressing it copies it, for a commit or a message. */
+export const CopyShortId = ({ task }: { readonly task: TaskRec }) => {
+  const id = shortIdOf(useHubState(), task);
+  return id === undefined ? null : (
+    <Button variant="ghost" size="sm" aria-label={`Copy ${id}`} title={`Copy ${id}`} className="shrink-0 px-1.5 font-normal text-fg-3 tabular-nums" onClick={() => copyShortId(id)}>{id}</Button>
   );
 };
 

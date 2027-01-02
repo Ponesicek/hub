@@ -2,6 +2,7 @@ import type { Delta } from "@hub/contracts/model";
 import { HubRpcs } from "@hub/contracts/rpc";
 import { makeClock } from "@hub/domain/clock";
 import { currentVersions } from "@hub/domain/notes";
+import { shortIdOf } from "@hub/domain/numbers";
 import * as Rules from "@hub/domain/rules";
 import { applyDeltas, emptyReplica, emptyState, stamp, type HubState } from "@hub/domain/state";
 import * as NodeServices from "@effect/platform-node/NodeServices";
@@ -300,7 +301,7 @@ describe("a hub on a computer", () => {
         yield* hub.act(Rules.editTask("bats", { details: "changed" }));
         yield* Effect.sleep("400 millis");
         assert.deepStrictEqual(t3.threads().map((thread) => thread.message), [
-          'Bats\n\nsay "hi" & <go>\n%PATH%\n\nThis task was sent from Hub, the app where I keep the tasks and documents for my projects. It\'s part of the project "Cave".\n\nWhen you\'re finished, open a pull request.',
+          'Bats\n\nsay "hi" & <go>\n%PATH%\n\nThis task, CAV-1, was sent from Hub, the app where I keep the tasks and documents for my projects. It\'s part of the project "Cave".\n\nWhen you\'re finished, open a pull request.',
         ]);
       }).pipe(Effect.scoped),
     30_000,
@@ -487,6 +488,41 @@ describe("starting on one data folder", () => {
 });
 
 describe("the first start", () => {
+  it.live(
+    "gives a task the same short id on every computer, also after they were apart",
+    () =>
+      Effect.gen(function* () {
+        const [pc, home, laptop] = yield* Effect.all([makeHub("pcpc"), makeHub("home"), makeHub("laptop")]);
+        const project = (hub: typeof pc, id: string) => hub.act(Rules.createProject(emptyState, { name: "Tea", color: "mint" }, Date.now(), id));
+        const task = (hub: typeof pc, id: string, projectId = "tea") => hub.act(Rules.createTask(emptyState, { title: id, projectId }, Date.now(), id));
+        const ids = (state: HubState) => JSON.stringify([...state.task.values()].map((item) => [item.id, shortIdOf(state, item)] as const).sort(([a], [b]) => (a < b ? -1 : 1)));
+        const to = (hub: typeof pc) => ({ url: hub.url, key: hub.accessKey });
+        const all = (expected: Readonly<Record<string, string>>) =>
+          Effect.forEach([home, pc, laptop], (hub) => hub.until(JSON.stringify(expected), (state) => ids(state) === JSON.stringify(Object.entries(expected))));
+        yield* project(pc, "tea");
+        yield* task(pc, "a");
+        yield* pc.client.ConnectSync(to(home));
+        yield* laptop.client.ConnectSync(to(home));
+        yield* laptop.until("the project", (state) => state.project.has("tea"));
+        yield* task(laptop, "b");
+        yield* all({ a: "TEA-1", b: "TEA-2" });
+        // On its own, the computer gives the next ones, and so does the home hub.
+        yield* pc.client.DisconnectSync();
+        yield* project(pc, "tea2");
+        yield* task(pc, "c");
+        yield* task(pc, "x", "tea2");
+        yield* project(laptop, "tea3");
+        yield* task(laptop, "d");
+        yield* task(laptop, "y", "tea3");
+        for (const [hub, ...both] of [[pc, "c", "x"], [laptop, "d", "y"]] as const) {
+          yield* hub.until("ids of its own", (state) => both.map((id) => shortIdOf(state, state.task.get(id)!)).join() === "TEA-3,TEA2-1");
+        }
+        yield* pc.client.ConnectSync(to(home));
+        yield* all({ a: "TEA-1", b: "TEA-2", c: "TEA-4", d: "TEA-3", x: "TEA3-1", y: "TEA2-1" });
+      }).pipe(Effect.scoped),
+    30_000,
+  );
+
   it.live(
     "never mixes two hubs without being asked",
     () =>

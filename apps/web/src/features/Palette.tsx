@@ -1,3 +1,4 @@
+import { shortIdOf } from "@hub/domain/numbers";
 import { profilesOf } from "@hub/domain/profiles";
 import { bigOf, type Status } from "@hub/domain/tasks";
 import { search, visibleProjects, type SearchResult } from "@hub/domain/views";
@@ -120,10 +121,12 @@ const PaletteContent = () => {
       const place = result.place as Status;
       const found = result.kind === "task" ? state.task.get(result.id) : undefined;
       const big = found === undefined ? undefined : bigOf(state, found);
+      const where = big?.title ?? project?.name ?? placeNames[place];
+      const shortId = found === undefined ? undefined : shortIdOf(state, found);
       return {
         id: `${result.kind}:${result.id}`,
         title: result.title,
-        hint: result.kind === "project" ? "Project" : result.kind === "note" ? (project?.name ?? "Document") : (big?.title ?? project?.name ?? placeNames[place]),
+        hint: result.kind === "project" ? "Project" : result.kind === "note" ? (project?.name ?? "Document") : (shortId === undefined ? where : `${shortId} · ${where}`),
         icon: found !== undefined ? <TaskIcon task={found} /> : result.kind === "note" ? <FileText /> : <ProjectMark color={project?.color} />,
         run: () => open(result),
       };

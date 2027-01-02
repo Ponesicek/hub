@@ -2,6 +2,7 @@ import type { Delta } from "@hub/contracts/model";
 import { HubRpcs } from "@hub/contracts/rpc";
 import { makeClock } from "@hub/domain/clock";
 import { DAY_MS } from "@hub/domain/days";
+import { shortIdOf } from "@hub/domain/numbers";
 import * as Rules from "@hub/domain/rules";
 import { applyDeltas, emptyReplica, emptyState, stamp } from "@hub/domain/state";
 import { assert, describe, it } from "@effect/vitest";
@@ -156,6 +157,46 @@ describe("records", () => {
         yield* records.markSynced((yield* records.unsynced).seqs);
         yield* records.push(phone(Rules.createTask(emptyState, { title: "p" }, NOW, "p")), { fromCloud: true });
         assert.strictEqual(yield* records.countUnsynced, 0);
+      }),
+    ),
+  );
+
+  it.effect("gives short ids where the sender still sees them, and keeps them", () =>
+    withServices(
+      Effect.gen(function* () {
+        const records = yield* Records.Records;
+        const [pc, old] = [makeWriter("pcpc"), makeWriter("old")];
+        const ids = Effect.map(records.load(["project", "task"]), (state) => Object.fromEntries([...state.task.values()].map((task) => [task.id, shortIdOf(state, task)])));
+        const project = (id: string, name: string) => Rules.createProject(emptyState, { name, color: "coral" }, NOW, id);
+        const create = (id: string, projectId = "cave") => Rules.createTask(emptyState, { title: id, projectId }, NOW, id);
+        const { head } = yield* records.push(pc([...project("cave", "Cave"), ...project("tea", "Tea"), ...create("a"), ...create("b")]));
+        const news = yield* records.pull({ since: head, withHistory: false });
+        assert.sameMembers(news.records.map((item) => item.id), ["cave", "tea", "a", "b"]);
+        assert.deepStrictEqual(yield* ids, { a: "CAV-1", b: "CAV-2" });
+        // Nothing to give, so there's nothing more to pull.
+        const edited = yield* records.push(pc([...Rules.editTask("a", { title: "A" }), ...Rules.editProject("cave", { goal: "Bats" })]));
+        assert.strictEqual(yield* records.head, edited.head);
+        // Another hub's project and task, and numbers that a computer gave while it was on its own.
+        const numbers = (id: string, number: number) => ({ kind: "task", id, fields: { numbers: [{ projectId: "cave", number }] } }) as const;
+        yield* records.push(old([...project("cave2", "Cave"), { kind: "project", id: "cave2", fields: { keys: ["CAV"] } }, ...create("other", "cave2"), ...create("c"), numbers("c", 1), numbers("b", 9)]));
+        assert.deepStrictEqual(yield* ids, { a: "CAV-1", b: "CAV-2", c: "CAV-3", other: "CAVE-1" });
+        yield* records.push(pc([{ kind: "task", id: "a", fields: { projectId: "tea" } }]));
+        assert.strictEqual((yield* ids)["a"], "TEA-1");
+        yield* records.push(pc([{ kind: "task", id: "a", fields: { projectId: "cave" } }]));
+        assert.strictEqual((yield* ids)["a"], "CAV-1");
+
+        yield* records.setMeta("sync.url", "https://hub.test");
+        yield* records.push(pc(create("d")));
+        assert.isUndefined((yield* ids)["d"]);
+        yield* records.setMeta("sync.url", "");
+        yield* records.giveShortIds;
+        assert.strictEqual((yield* ids)["d"], "CAV-4");
+        // The last one is long gone, and its number isn't used again.
+        yield* records.push(pc([{ kind: "task", id: "d", fields: { deletedAt: NOW } }]));
+        yield* TestClock.setTime(NOW + 366 * DAY_MS);
+        assert.strictEqual(yield* records.collectGarbage({ keepUnsynced: false }), 1);
+        yield* records.push(pc(create("e")));
+        assert.strictEqual((yield* ids)["e"], "CAV-5");
       }),
     ),
   );
@@ -567,7 +608,7 @@ describe("over HTTP", () => {
       });
       const zip = new Uint8Array(yield* Effect.promise(async () => (await call("/api/export").pipe(Effect.runPromise)).arrayBuffer()));
       assert.include(strFromU8(unzipSync(zip)["Inbox.csv"]!), "Bats & caves");
-      assert.match(strFromU8(unzipSync(zip)["Cave/Tasks.csv"]!), /^Bat sprite,.*,Demo,,,$/m);
+      assert.match(strFromU8(unzipSync(zip)["Cave/Tasks.csv"]!), /^Bat sprite,.*,Demo,,,,CAV-\d+$/m);
     }).pipe(Effect.scoped),
   );
 

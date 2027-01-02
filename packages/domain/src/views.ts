@@ -2,6 +2,7 @@ import { NamedColor, type ProjectColor } from "@hub/contracts/model";
 
 import { addDays, dayOf, daysBetween, startOfWeek } from "./days.ts";
 import { documentsOf, homeId, isOwned, noteBody, noteVersions, titleOf, wordsOf } from "./notes.ts";
+import { taskByShortId } from "./numbers.ts";
 import { byOrder } from "./order.ts";
 import {
   ASK_AFTER_INBOX_DAYS,
@@ -251,7 +252,7 @@ export interface SearchResult {
   readonly place: string;
 }
 
-/** Finds everything containing all the typed words. Titles that start with them come first. */
+/** Finds everything containing all the typed words. Titles that start with them come first, and a task's short id before anything else. */
 export const search = (state: HubState, query: string, limit = 30): ReadonlyArray<SearchResult> => {
   const terms = query.toLowerCase().split(/\s+/).filter((term) => term !== "");
   if (terms.length === 0) return [];
@@ -272,12 +273,11 @@ export const search = (state: HubState, query: string, limit = 30): ReadonlyArra
       0,
     );
   }
+  const named = taskByShortId(state, query);
   for (const task of liveTasks(state)) {
-    consider(
-      { kind: "task", id: task.id, title: task.title, projectId: task.projectId, place: statusOf(state, task) },
-      planOf(state, task),
-      task.place === "done" ? 5 : 1,
-    );
+    const result: SearchResult = { kind: "task", id: task.id, title: task.title, projectId: task.projectId, place: statusOf(state, task) };
+    if (task === named) found.push({ result, score: -1 });
+    else consider(result, planOf(state, task), task.place === "done" ? 5 : 1);
   }
   for (const { note } of documentsOf(state).byId.values()) {
     const body = noteBody(state, note.id);
